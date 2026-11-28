@@ -1,9 +1,11 @@
 import type { ReferenceDefinition } from './content-reference-definitions-live'
 import { html_no_markdown_tags, html_void_tags } from './content-html'
+import { front_matter_line_count } from './content-markdown-source'
 import { CONTENT_PLACEHOLDER_TEXT } from './content-placeholder'
 import { content_name_key, content_ref_suffix, content_title_key, decode_content_destination, format_attachment_ref, format_story_ref, link_file_name_illegal_chars, parse_content_ref } from './content-reference'
 import { scan_reference_definitions } from './content-reference-definitions-live'
 
+export { front_matter_line_count } from './content-markdown-source'
 export { link_file_name_illegal_chars } from './content-reference'
 
 // 蠢猪档案 story markdown notation.
@@ -448,20 +450,6 @@ export function story_markdown_template() {
     '---',
     '',
   ].join('\n')
-}
-
-/** Lines occupied by the leading front matter block (0 when absent). */
-export function front_matter_line_count(markdown: string) {
-  const lines = markdown.split('\n')
-  if (lines[0]?.trim() !== '---') {
-    return 0
-  }
-  for (let i = 1; i < lines.length; i ++) {
-    if (lines[i]?.trim() === '---') {
-      return i + 1
-    }
-  }
-  return 0
 }
 
 /** Remove the front matter block, leaving only the markdown body. */

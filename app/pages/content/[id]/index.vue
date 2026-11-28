@@ -54,6 +54,10 @@ import { format_event_range } from '~/features/content/event'
 import { useContentStories, useContentStory } from '~/features/content/stories'
 import { story_front_cover_url } from '~/features/content/story-cover'
 
+// The HTML and hydration payload contain the current viewer's Markdown projection.
+if (import.meta.server)
+  useResponseHeader('Cache-Control').value = 'private, no-store'
+
 const route = useRoute()
 const { user } = useAuth()
 const time_context = useDisplayTimeContext()

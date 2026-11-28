@@ -3,6 +3,20 @@ export interface ContentMarkdownSource {
   offsets: number[]
 }
 
+/** Lines occupied by the leading front matter block (0 when absent). */
+export function front_matter_line_count(markdown: string) {
+  const lines = markdown.split('\n')
+  if (lines[0]?.trim() !== '---') {
+    return 0
+  }
+  for (let i = 1; i < lines.length; i ++) {
+    if (lines[i]?.trim() === '---') {
+      return i + 1
+    }
+  }
+  return 0
+}
+
 /** CommonMark normalization with original UTF-16 positions for source edits. */
 export function content_markdown_source(text: string, front_matter_end = 0): ContentMarkdownSource {
   const offsets: number[] = []

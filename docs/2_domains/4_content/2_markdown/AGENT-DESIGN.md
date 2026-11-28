@@ -38,6 +38,8 @@ B 站 iframe 的地址参数和 `#…` 原样保留，用浏览器原生的懒�
 
 只有空标签的附件引用渲染成文件卡片或文件夹卡片。写了标签的附件引用显示普通链接条，沿用作者写的文字。图片有 caption 时，按行内 Markdown 渲染在图片下方。
 
+链接标签允许嵌套 Markdown，包括其他链接和机密内容。标签渲染出可操作的内层项目时，外层原生链接覆盖卡片上除内层控件外的区域，末尾图标标示外层目标。悬停时由指针所在的链接提供亮度反馈。内外层各有自己的键盘焦点。
+
 文件夹卡片显示 `N 项`。`folder_item_count()` 汇合附件路径和显式文件夹路径，按第一层子路径去重。直属文件和子文件夹各算一项，空子文件夹也计入。
 
 正文和编辑预览中的卡片、图片框及无权／失败占位使用同一套明暗纯色底，不画虚线；caption 使用另一底色。可打开的链接和引用卡片统一用 4px 实线底边：默认取图标灰色，档案卡片取品牌色，机密和删减版卡片分别用琥珀色和蓝色；文件与文件夹卡片共用文件主体和末尾跳转图标。悬停只改变整体亮度，浅色主题变暗、深色主题变亮；占位不画底边。卡片底色使用 `global.css` 的 `--content-card-surface`，中性、机密和删减版强调色使用 `--content-accent-*`，这些强调色由附件行、机密确认和 Markdown 样式共用。文件夹卡片始终保留可交互样式和键盘语义；宿主能展开附件列表时触发 `folder-open`，否则提示预览中无法打开附件列表。
@@ -84,7 +86,9 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 
 ## 正文里的机密内容
 
-`<good>` 可单独成块、可在行内、可嵌套。服务端在下发前对无权者把整段换成占位，原文不出服务端。有 `private_read` 的人看到和附件同底色的圆角区域，顶部复用附件的锁形标条，文案为「机密内容」，下面按普通 Markdown 排版。行内的 `<good>` 作为一个整体随段落换行。未闭合的 `<good>` 当普通文字，编辑器和保存时报错。
+`<good>` 可单独成块、可在行内、可嵌套。有 `private_read` 的人看到和附件同底色的圆角区域，顶部复用附件的锁形标条，文案为「机密内容」，下面按普通 Markdown 排版。行内的 `<good>` 作为一个整体随段落换行。
+
+机密边界按原文位置统一识别。Markdown 代码、注释和 HTML 属性值里的字面标签不参与配对。服务端公开投影和编辑器『微服私访』在渲染前把机密原文换成占位。若能确认起点而缺少结束标签，公开投影从起点遮到正文末尾。标签交错、畸形或解析范围无法确认时，正文整体换成占位。编辑器和服务端发布校验对这些问题报错。
 
 ## 正文里的机密附件
 
@@ -108,6 +112,7 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 - 预览里的标题按层级吸顶，遇到同级或更高级的标题就被推走（`preview/sticky-headings.ts`）。
 - 预览有两个视角：「天子上朝」看全文；「微服私访」按没有『机密可读』的人的视角裁掉机密内容，只是模拟，不改变权限（`Editor.vue`、`preview.ts`）。
 - 实时检查 Front Matter、HTML 闭合、引用有效、标题重名、大小上限；保存时服务端再查一遍。引用类问题（档案、附件、文件夹不存在，普通链接误写成 `iframe://`）的诊断来源都叫 `outer-refs`（`editor/iframe-lint.ts`）。
+- 正文行内代码、粗体、斜体、删除线、链接、空标签卡片、图片与嵌入视频卡片、行内机密标记和行内轮播紧贴相邻文字或半角标点时，编辑器标出缺空白的一侧（`editor/inline-spacing-lint.ts`）。图片和链接都支持引用式写法。成对的行内 `<a href>` 按链接检查，即使标签内容随档案权限变化。机密标记与轮播沿用预览解析器的完整范围，嵌套内容各自检查。块级卡片由块结构分隔，继续检查其中的行内内容。空格、换行、Tab、全角标点及容器的语法边界都可分隔。相邻卡片可连续排版，轮播里的媒体项目间距由作者控制。这类警告允许发布。
 - markdownlint 加载前先补上 `Intl.Segmenter`；生产构建用 Babel 转换 `/v` 正则，兼顾旧浏览器（`editor/markdownlint.ts`、`config/browser-transforms.ts`）。
 - 补全提示框标记、档案标题、附件名；支持查找替换。标签建议及其来源失败提示只在文档开头的 Front Matter `label:` 行显示，正文、代码和 HTML 示例中的同名行不触发。
 - `Body.vue` 用固定的渲染函数提供初始 HTML，避免水合把动态 `innerHTML` 重新赋值并替换服务端媒体节点。后续正文变化仍由 DOM patcher 更新相应片段，保留图片、低清层和运行时状态。
@@ -130,5 +135,6 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 | 图片带与卡片混排、占位进图片带、缺失附件显示占位 | `render/carousel.test.ts` |
 | 机密解析与裁剪 | `server/shared/content-private.test.ts` |
 | Front Matter 与语法检查 | `server/shared/content-markdown.test.ts`、`editor/lint*.test.ts` |
+| 行内格式间距警告与定位 | `editor/inline-spacing-lint.test.ts`、`editor/lint.test.ts` |
 | 补全、编辑器状态 | `editor/completions.test.ts`、`editor/view-state.test.ts` |
 | 生产 CSS 下的占位样式 | `tests/e2e/css-production-markdown.spec.ts` |

@@ -19,6 +19,86 @@ function render(source: string, attachments = files) {
   return { root, images: env.images, md }
 }
 
+it('renders the exact documented nested attachment label with independent links', () => {
+  const attachments = [
+    { ... files[1]!, file_name: '刀剑神域_16.5章.txt', url: '/inner' },
+    { ... files[1]!, file_name: '懒得编名字了.txt', url: '/outer' },
+  ]
+  const source = '[[<good>对的对的</good> 这期神了](att://刀剑神域_16.5章.txt)](att://懒得编名字了.txt)'
+  const { root } = render(source, attachments)
+  const group = root.querySelector('p > .link-group')!
+  const inner = group.querySelector('.link-card-label > a[href="/inner"]')!
+  const outer = group.querySelector(':scope > .link-group-action > a[href="/outer"]')!
+  expect(inner.querySelector('.private-content-body')?.textContent).toBe('对的对的')
+  expect(inner.textContent).toContain('这期神了')
+  expect(outer.getAttribute('aria-label')).toBe('打开外层链接')
+  expect(outer.getAttribute('data-attachment-url')).toBe('/outer')
+  expect(root.textContent).not.toContain('](att://')
+  expect(root.querySelector('a a')).toBeNull()
+  const public_view = render(redact_private_content(source), attachments).root
+  expect(public_view.querySelectorAll('.link-group a[href]')).toHaveLength(2)
+  expect(public_view.querySelector('a[href="/inner"] .content-placeholder-denied')).not.toBeNull()
+  expect(public_view.textContent).not.toContain('对的对的')
+})
+
+it.each([
+  ['[<good>[内](att://docs/file.txt)</good> 外](https://example.com/out)', '/file', '.private-content-body'],
+  ['[<carousel>[内](att://docs/file.txt)</carousel> 外](https://example.com/out)', '/file', '.image-carousel'],
+  ['[![图片[内](att://docs/file.txt)](att://image.png)](https://example.com/out)', '/file', '.carousel-caption'],
+  ['[<a href="/raw">内</a> 外](https://example.com/out)', '/raw', '.link-card-label'],
+  ['<a href="https://example.com/out">外 [内](att://docs/file.txt)</a>', '/file', '.link-card-label'],
+  ['<a href="https://example.com/out">\n[内](att://docs/file.txt)\n</a>', '/file', '.link-card-label'],
+  ['[[内](att://docs/file.txt)][outer]\n\n[outer]: https://example.com/out', '/file', '.link-card-label'],
+])('keeps independently actionable descendants in %j', (source, inner_href, container) => {
+  const { root, images } = render(source)
+  const group = root.querySelector('.link-group')!
+  expect([... group.querySelectorAll('a[href]')].map(link => link.getAttribute('href'))).toEqual([inner_href, 'https://example.com/out'])
+  expect(group.querySelector(`${container} a[href="${inner_href}"]`)).not.toBeNull()
+  expect(group.querySelector('a a')).toBeNull()
+  expect(images).toEqual(source.includes('att://image.png') ? ['/image'] : [])
+})
+
+it('keeps private attachment restrictions for either level of a nested link', () => {
+  const denied = { ... files[2]!, url: null }
+  const attachments = [files[1]!, denied]
+  const inner_denied = render('[[秘密](att://secret.png)](att://docs/file.txt)', attachments).root
+  expect(inner_denied.querySelectorAll('a')).toHaveLength(1)
+  expect(inner_denied.querySelector('a[href="/file"] .content-placeholder-denied')).not.toBeNull()
+  expect(inner_denied.textContent).not.toContain('秘密')
+  const outer_denied = render('[[公开](att://docs/file.txt)](att://secret.png)', attachments).root
+  expect(outer_denied.querySelector('a')).toBeNull()
+  expect(outer_denied.querySelector('.content-placeholder-denied')).not.toBeNull()
+  expect(outer_denied.textContent).not.toContain('公开')
+})
+
+it('keeps a single full-width link target when the label contains no other controls', () => {
+  const { root } = render('[<good>秘密</good> <!-- <a> --> <span title="example tabindex=1">文字</span>](att://docs/file.txt)')
+  expect(root.querySelector('.link-group')).toBeNull()
+  expect(root.querySelector('a[href="/file"] .private-content-body')?.textContent).toBe('秘密')
+  expect(root.querySelector('a[href="/file"] [title="example tabindex=1"]')?.textContent).toBe('文字')
+})
+
+it('keeps a nested link together beside adjacent cards in a carousel', () => {
+  const source = '<carousel>\n[[内](att://docs/file.txt)](https://example.com/out)[](att://empty) ![](att://image.png)\n</carousel>'
+  const { root, images } = render(source)
+  const strip = root.querySelector('.image-carousel')!
+  expect([... strip.children].map(child => ['link-group', 'folder-card', 'carousel-space', 'carousel-item'].find(name => child.classList.contains(name)))).toEqual([
+    'link-group',
+    'folder-card',
+    'carousel-space',
+    'carousel-item',
+  ])
+  expect(strip.firstElementChild?.querySelectorAll('a[href]')).toHaveLength(2)
+  expect(images).toEqual(['/image'])
+})
+
+it('keeps the destinations of three levels and the next sibling in reading order', () => {
+  const { root } = render('[前[一](/one)[[二](/two) 中](/middle) 后](/outer)[三](/three)')
+  expect([... root.querySelectorAll('a[href]')].map(link => link.getAttribute('href'))).toEqual(['/one', '/two', '/middle', '/outer', '/three'])
+  expect(root.querySelectorAll('.link-group')).toHaveLength(2)
+  expect(root.querySelector('a a')).toBeNull()
+})
+
 it.each(['<carousel>one two</carousel>', 'before <carousel>one two</carousel> after'])('keeps the next arrow alongside a two-line first-scroll hint: %s', (source) => {
   const { root } = render(source)
   const next = root.querySelector('.carousel-next')!

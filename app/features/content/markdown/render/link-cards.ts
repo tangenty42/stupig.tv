@@ -76,19 +76,70 @@ function folder_card_open_tag(md: MarkdownIt, _ctx: StoryMarkdownContext, folder
   return `<span class="${classes}" data-folder-card="${escaped_path}" role="button" tabindex="0" aria-label="在附件中展开：${escaped_name}">`
 }
 
-/** Replaces a link, including its label, with the shared placeholder. */
-function placeholder_link(tokens: Token[], idx: number, kind: ContentPlaceholderKind, text: string) {
+function link_close_index(tokens: Token[], idx: number) {
   const level = tokens[idx]!.level
   for (let index = idx + 1; index < tokens.length; index ++) {
+    if (tokens[index]!.type === 'link_close' && tokens[index]!.level === level)
+      return index
+  }
+  return tokens.length
+}
+
+export function consume_inline_tokens(tokens: Token[], from: number, to: number) {
+  for (let index = from; index < to; index ++) {
     const token = tokens[index]!
-    if (token.type === 'link_close' && token.level === level) {
-      token.meta = { ... token.meta, placeholder: true }
-      break
-    }
     token.type = 'text'
     token.content = ''
   }
+}
+
+/** Replaces a link, including its label, with the shared placeholder. */
+function placeholder_link(tokens: Token[], idx: number, kind: ContentPlaceholderKind, text: string) {
+  const end = link_close_index(tokens, idx)
+  consume_inline_tokens(tokens, idx + 1, end)
+  const close = tokens[end]
+  if (close)
+    close.meta = { ... close.meta, placeholder: true }
   return content_placeholder_open(kind, 'inline', text)
+}
+
+// These tokens can produce independent controls, including through a nested
+// render inside a private span, a carousel, or an image caption.
+const interactive_label_tokens = new Set(['link_open', 'image', 'html_inline', 'content_private_inline', 'content_carousel_inline'])
+const link_label_brand = '<span class="link-card-icon iconify i-lucide:link" aria-hidden="true"></span><span class="link-card-tag">链接</span>'
+const link_open_icon = '<span class="link-card-open iconify i-lucide:external-link" aria-hidden="true"></span>'
+const html_controls = new Set(['a', 'button', 'details', 'iframe'])
+
+function html_has_attribute(tag: string, names: string[]) {
+  const attributes = tag.matchAll(/\s([^\s"'<>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g)
+  for (const [, name] of attributes) {
+    if (names.includes(name!.toLowerCase()))
+      return true
+  }
+  return false
+}
+
+function label_has_control(html: string) {
+  const tags = html.matchAll(/<!--[\s\S]*?(?:-->|$)|<([a-z][\w-]*)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi)
+  for (const [tag, name] of tags) {
+    if (name && (html_controls.has(name.toLowerCase()) || html_has_attribute(tag, ['controls', 'tabindex'])))
+      return true
+  }
+  return false
+}
+
+function link_group(label: string, action: string, tag: 'span' | 'div' = 'span') {
+  return `<${tag} class="link-card link-chip link-group">${link_label_brand}<${tag} class="link-card-label">${label}</${tag}><span class="link-group-action">${action}</span></${tag}>`
+}
+
+/** Keeps the raw anchor's authored attributes on its independent action. */
+export function render_html_anchor(open: string, label: string, close: string, tag: 'span' | 'div' = 'span') {
+  if (! label_has_control(label))
+    return open + label + close
+  if (! html_has_attribute(open, ['href']))
+    return open + close + label
+  const action = `${open}${link_open_icon}<span class="sr-only">打开外层链接</span>${close}`
+  return link_group(label, action, tag)
 }
 
 // Label-off links (`[](dest)`) render as cards — story reference cards for
@@ -186,22 +237,36 @@ export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
     }
     const file_card = token?.meta?.file_card as FileCardData | undefined
     // Plain-link labels can wrap inside their boxes.
-    if (! file_card)
-      token!.attrJoin('class', 'link-chip')
+    if (file_card)
+      return default_link_rule(tokens, idx, options, env, self) + file_card_body_open(md, file_card)
 
-    const rendered_link = default_link_rule(tokens, idx, options, env, self)
-    if (! file_card) {
-      // Plain link: a chain icon marks it as a link on the left; wrap the
-      // label so it can truncate; link_close closes the span and appends the
-      // out icon at the END of the label.
-      return `${rendered_link}<span class="link-card-icon iconify i-lucide:link" aria-hidden="true"></span><span class="link-card-tag">链接</span><span class="link-card-label">`
+    token!.attrJoin('class', 'link-chip')
+    const end = link_close_index(tokens, idx)
+    const label = tokens.slice(idx + 1, end)
+    let rendered_label = ''
+    if (label.some(child => interactive_label_tokens.has(child.type))) {
+      rendered_label = self.renderInline(label, options, env)
+      consume_inline_tokens(tokens, idx + 1, end)
+      const close = tokens[end]
+      if (close && label_has_control(rendered_label)) {
+        // A link may contain another link in the source. Keep the label and
+        // its controls outside the destination anchor to preserve their tab
+        // stops and prevent the browser from repairing invalid nested anchors.
+        close.meta = { ... close.meta, link_group: true }
+        token!.attrs?.splice(token!.attrIndex('class'), 1)
+        token!.attrSet('aria-label', '打开外层链接')
+        const action = default_link_rule(tokens, idx, options, env, self)
+        return link_group(rendered_label, `${action}${link_open_icon}</a>`)
+      }
     }
-    return rendered_link + file_card_body_open(md, file_card)
+    return `${default_link_rule(tokens, idx, options, env, self)}${link_label_brand}<span class="link-card-label">${rendered_label}`
   }
 
   const default_link_close_rule = md.renderer.rules.link_close
     ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
   md.renderer.rules.link_close = (tokens, idx, options, env, self) => {
+    if (tokens[idx]?.meta?.link_group)
+      return ''
     if (tokens[idx]?.meta?.placeholder) {
       return '</span>'
     }
@@ -216,7 +281,7 @@ export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
     }
     const file_card = tokens[idx]?.meta?.file_card as FileCardData | undefined
     if (! file_card) {
-      return `</span><span class="link-card-open iconify i-lucide:external-link" aria-hidden="true"></span>${default_link_close_rule(tokens, idx, options, env, self)}`
+      return `</span>${link_open_icon}${default_link_close_rule(tokens, idx, options, env, self)}`
     }
     return `${file_card_body_close(file_card, true)}${default_link_close_rule(tokens, idx, options, env, self)}`
   }

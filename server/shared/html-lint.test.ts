@@ -64,8 +64,6 @@ describe('build_html_diagnostics', () => {
   })
 
   describe('private (good) elements', () => {
-    // `<good>` is a plain custom element, so private tags lint like any
-    // other element with no special handling.
     it('accepts a closed inline private element', () => {
       expect(messages('before <good>222</good> after\n')).toEqual([])
     })
@@ -82,9 +80,20 @@ describe('build_html_diagnostics', () => {
       expect(messages('before <good>222\n')).toEqual(['缺少闭合标签 </good>'])
     })
 
-    it('reports a mismatched close on a private element', () => {
-      expect(messages('<good>\nx\n</span>\n'))
-        .toEqual(['闭合标签 </span> 与 <good> 不匹配，应为 </good>'])
+    it('reports malformed private markers as errors at the marker name', () => {
+      const source = '😀 前文 <good title="标记">正文</good>'
+      const [diagnostic] = build_html_diagnostics(source)
+      expect(diagnostic).toMatchObject({ severity: 'error', source: 'html', from: source.indexOf('good') })
+      expect(diagnostic?.message).toContain('不带属性')
+    })
+
+    it('reports the private boundary once when an unrelated tag tries to close it', () => {
+      const source = '<good>\nx\n</span>\n'
+      const diagnostics = build_html_diagnostics(source)
+      expect(diagnostics).toHaveLength(1)
+      const [diagnostic] = diagnostics
+      expect(diagnostic?.message).toContain('good')
+      expect(source.slice(diagnostic!.from, diagnostic!.to)).toContain('good')
     })
 
     it('keeps diagnostics offsets aligned with the original document', () => {
@@ -92,6 +101,27 @@ describe('build_html_diagnostics', () => {
       const [diagnostic] = build_html_diagnostics(doc)
       // The reported range must point at `good` in the ORIGINAL text.
       expect(doc.slice(diagnostic!.from, diagnostic!.to)).toBe('good')
+    })
+
+    it.each([
+      '<good>\n```html\n</good>\n<div>\n```\n正文\n</good>',
+      '<div>\n<good>\n```html\n</good>\n<div>\n```\n正文\n</good>\n</div>',
+      '<good>\n<!-- </good> -->\n<span title="</good>">正文</span>\n</good>',
+      '<good>\n<script>const marker = "</good>"</script>\n正文\n</good>',
+    ])('ignores literal or quoted good tags within a real private element: %s', (source) => {
+      expect(build_html_diagnostics(source)).toEqual([])
+    })
+
+    it('does not mistake an inline code span for the close of a private block', () => {
+      const source = '😀\r\n\r\n<good>\r\n正文\r\n`</good>`\r\n'
+      const [diagnostic] = build_html_diagnostics(source)
+      expect(diagnostic).toMatchObject({ severity: 'error', source: 'html' })
+      expect(source.slice(diagnostic!.from, diagnostic!.to)).toContain('good')
+      expect(diagnostic!.to).toBeLessThan(source.indexOf('正文'))
+    })
+
+    it('still checks ordinary HTML inside a private element', () => {
+      expect(messages('<good>\n</aside>\n</good>')).toContainEqual(expect.stringContaining('</aside>'))
     })
   })
 })

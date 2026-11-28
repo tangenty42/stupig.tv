@@ -9,6 +9,7 @@ import { tags } from '@lezer/highlight'
 import { content_carousel_marks } from '@shared/content-carousel-language'
 import { html_table_tags } from '@shared/content-html'
 import { create_content_markdown_parser } from '@shared/content-markdown-syntax'
+import { content_private_plugin } from '@shared/content-private'
 import { html_markdown_wrapper_tags } from '../html'
 
 // lezer-markdown's built-in HTMLBlock looks for the blank line that ends a
@@ -31,6 +32,82 @@ const html_block_style: [RegExp, RegExp][] = [
 ]
 
 type MarkdownExtensionConfig = Exclude<NonNullable<NonNullable<Parameters<typeof markdown_lang>[0]>['extensions']>, readonly unknown[]>
+
+// Lezer's default delimiter parser rejects outer links with balanced brackets
+// in their labels. Use the renderer's inline tokenizer for those boundaries.
+const link_parser = create_content_markdown_parser().use(content_private_plugin)
+type LinkParserState = InstanceType<typeof link_parser.inline.State>
+const link_states = new WeakMap<object, LinkParserState | null>()
+const reference_id_pattern = /^(?:\\[\s\S]|[^\\[\]])*$/
+const content_links: MarkdownExtensionConfig = {
+  parseInline: [{
+    name: 'ContentLink',
+    before: 'Link',
+    parse(cx, next, start) {
+      if (next !== 0x5B)
+        return - 1
+      let state = link_states.get(cx)
+      if (state === undefined) {
+        state = cx.text.includes('](') || cx.text.includes('][') ? new link_parser.inline.State(cx.text, link_parser, {}, []) : null
+        link_states.set(cx, state)
+      }
+      if (! state)
+        return - 1
+
+      const open = start - cx.offset
+      const label_end = link_parser.helpers.parseLinkLabel(state, open, false)
+      if (label_end < 0)
+        return - 1
+      const suffix = label_end + 1
+      const label = cx.text.slice(open + 1, label_end)
+      const explicit = cx.text[suffix] === '('
+      let end: number
+      if (explicit) {
+        state.pos = open
+        link_parser.inline.skipToken(state)
+        end = state.pos
+      }
+      else if (cx.text[suffix] === '[' && label.includes('[')) {
+        // The lint pass resolves definitions. Retain the usual LinkLabel
+        // node for a complex label followed by a potential reference id.
+        const reference_end = link_parser.helpers.parseLinkLabel(state, suffix, false)
+        if (reference_end < 0 || cx.text[reference_end + 1] === '('
+          || ! reference_id_pattern.test(cx.text.slice(suffix + 1, reference_end))) {
+          return - 1
+        }
+        end = reference_end + 1
+      }
+      else {
+        return - 1
+      }
+      if (end <= suffix + 1)
+        return - 1
+
+      const children = [
+        cx.elt('LinkMark', start, start + 1),
+        ... cx.parser.parseInline(label, start + 1),
+        cx.elt('LinkMark', cx.offset + label_end, cx.offset + suffix),
+      ]
+      if (explicit) {
+        children.push(cx.elt('LinkMark', cx.offset + suffix, cx.offset + suffix + 1))
+        const destination_start = cx.skipSpace(cx.offset + suffix + 1) - cx.offset
+        const destination = link_parser.helpers.parseLinkDestination(cx.text, destination_start, end - 1)
+        if (destination.ok) {
+          children.push(cx.elt('URL', cx.offset + destination_start, cx.offset + destination.pos))
+          const title_start = cx.skipSpace(cx.offset + destination.pos) - cx.offset
+          const title = link_parser.helpers.parseLinkTitle(cx.text, title_start, end - 1)
+          if (title.ok)
+            children.push(cx.elt('LinkTitle', cx.offset + title_start, cx.offset + title.pos))
+        }
+        children.push(cx.elt('LinkMark', cx.offset + end - 1, cx.offset + end))
+      }
+      else {
+        children.push(cx.elt('LinkLabel', cx.offset + suffix, cx.offset + end))
+      }
+      return cx.addElement(cx.elt('Link', start, cx.offset + end, children))
+    },
+  }],
+}
 
 const front_matter: MarkdownExtensionConfig = {
   defineNodes: [{ name: 'FrontMatter', block: true }, { name: 'FrontMatterMark', style: tags.processingInstruction }],
@@ -246,10 +323,21 @@ const editor_html_lang = html_lang({
   nestedLanguages: markdown_inside_html_tags,
 })
 
+// Keep the renderer's strikethrough syntax without the other extensions in
+// CodeMirror's extended preset. Tables use the MultiMarkdown parser above.
+const story_markdown_extensions = [
+  { remove: ['Table', 'TaskList', 'Autolink', 'Subscript', 'Superscript', 'Emoji'] },
+  content_links,
+  content_carousel_marks,
+  container_aware_html_block,
+  tables,
+]
+
 // Markdown nested inside HTML wrappers treats their indentation as cosmetic,
 // matching the renderer's dedenting, so this parser drops IndentedCode.
 const editor_nested_markdown_lang = markdown_lang({
-  extensions: [content_carousel_marks, container_aware_html_block, tables, { remove: ['IndentedCode'] }],
+  base: markdownLanguage,
+  extensions: [... story_markdown_extensions, { remove: ['IndentedCode'] }],
   htmlTagLanguage: editor_html_lang,
 })
 
@@ -261,7 +349,8 @@ for (const entry of markdown_inside_html_tags) {
 // document level), sharing the same html language so HTML it contains re-nests
 // into the nested markdown parser above.
 export const editor_markdown_lang = markdown_lang({
-  extensions: [front_matter, content_carousel_marks, container_aware_html_block, tables],
+  base: markdownLanguage,
+  extensions: [front_matter, ... story_markdown_extensions],
   htmlTagLanguage: editor_html_lang,
 })
 

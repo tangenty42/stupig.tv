@@ -10,10 +10,15 @@ import { content_private_plugin } from './content-private'
 export { content_carousel_plugin } from './content-carousel'
 
 export function create_content_markdown_parser() {
-  return new MarkdownIt({ html: true, linkify: false })
+  const md = new MarkdownIt({ html: true, linkify: false })
     .use(content_carousel_plugin)
     // Caption-derived IDs can be empty for CJK captions.
     .use(multimd_table, { rowspan: true, autolabel: false })
+  const parse_link_label = md.helpers.parseLinkLabel
+  // The story dialect allows links in labels. The preview renders their
+  // destinations as separate controls so anchors never contain other anchors.
+  md.helpers.parseLinkLabel = (state, start) => parse_link_label(state, start, false)
+  return md
 }
 
 // HTML wrappers that are allowed to contain markdown: every element except
@@ -96,27 +101,48 @@ export function dedent_html_inner(text: string) {
   return lines.map(line => line.slice(min_indent)).join('\n').trim()
 }
 
-/** Complete carousel bodies, mapped back through HTML wrappers and Markdown containers. */
-export function content_carousel_content_ranges(source: string, env: object = {}) {
-  const ranges: { from: number, to: number, content: string, offsets: number[] }[] = []
-  const md = create_content_markdown_parser().use(content_private_plugin)
+/** Rendered containers, mapped back through wrappers, captions and Markdown containers. */
+export function content_markdown_container_ranges(source: string, env: object = {}, front_matter_end = 0) {
+  const ranges: { kind: 'carousel' | 'private', inline: boolean, from: number, to: number, open_from: number, close_to: number, content: string, offsets: number[] }[] = []
+  let carousel_depth = 0
+  const md = create_content_markdown_parser().use(content_private_plugin, () => carousel_depth > 0)
+  const rules = md.inline.ruler.getRules('')
+  md.inline.ruler.disable('image')
+  const remaining = md.inline.ruler.getRules('')
+  const image_rule = rules.find(rule => ! remaining.includes(rule))!
+  md.inline.ruler.enable('image')
+  md.inline.ruler.at('image', (state, silent) => {
+    const start = state.pos
+    const accepted = image_rule(state, silent)
+    if (accepted && ! silent) {
+      // Image children are parsed against a fresh buffer starting at the label.
+      state.tokens.at(- 1)!.meta = { label_start: start + 2, end: state.pos }
+    }
+    return accepted
+  })
   const container = (current: ContentMarkdownSource, token: ReturnType<typeof md.parse>[number], start = 0) => {
     const body = content_markdown_token_body(current, token, start)
-    if (token.type.startsWith('content_carousel'))
-      ranges.push({ from: body.from, to: body.to, content: token.content, offsets: body.source.offsets })
-    scan(body.source)
+    const kind = token.type.startsWith('content_carousel') ? 'carousel' : 'private'
+    const is_inline = token.type.endsWith('_inline')
+    ranges.push({ kind, inline: is_inline, from: body.from, to: body.to, open_from: body.open_from, close_to: body.close_to, content: token.content, offsets: body.source.offsets })
+    carousel_depth += Number(kind === 'carousel')
+    if (is_inline)
+      inline(body.source, md.parseInline(body.source.text, env)[0]?.children ?? [])
+    else
+      scan(body.source)
+    carousel_depth -= Number(kind === 'carousel')
     return body.end
   }
-  const inline = (current: ContentMarkdownSource, children: ReturnType<typeof md.parse>) => {
+  function inline(current: ContentMarkdownSource, children: ReturnType<typeof md.parse>) {
     let cursor = 0
     for (const child of children) {
       if (['content_carousel_inline', 'content_private_inline'].includes(child.type)) {
         cursor = container(current, child, cursor)
       }
-      else if (child.children && child.content) {
-        const at = current.text.indexOf(child.content, cursor)
-        if (at >= 0)
-          inline(content_markdown_fragment(current, child.content, at), child.children)
+      else if (child.type === 'image' && child.meta && child.children) {
+        const { label_start, end } = child.meta as { label_start: number, end: number }
+        inline(content_markdown_fragment(current, child.content, label_start), child.children)
+        cursor = end
       }
       else if (child.type === 'html_inline') {
         const at = current.text.indexOf(child.content, cursor)
@@ -131,20 +157,23 @@ export function content_carousel_content_ranges(source: string, env: object = {}
       if (current.text[index] === '\n')
         starts.push(index + 1)
     }
+    const inline_starts = new Map<number, number>()
     for (const token of md.parse(current.text, env)) {
       if (! token.map)
         continue
-      if (token.type === 'content_carousel_block') {
-        container(current, token, starts[token.map[0]])
-      }
-      else if (token.type === 'content_private_block') {
-        container(current, token, starts[token.map[0]])
+      const [line, end_line] = token.map
+      if (token.type === 'content_carousel_block' || token.type === 'content_private_block') {
+        inline_starts.set(end_line - 1, container(current, token, starts[line]))
       }
       else if (token.type === 'inline') {
-        inline(content_markdown_fragment(current, token.content, starts[token.map[0]]), token.children ?? [])
+        const start = inline_starts.get(line) ?? starts[line]
+        const fragment = content_markdown_fragment(current, token.content, start)
+        inline(fragment, token.children ?? [])
+        // Multiple table cells can share a source line and contain identical markup.
+        inline_starts.set(line, current.offsets.indexOf(fragment.offsets.at(- 1)!, start))
       }
       else if (token.type === 'html_block') {
-        const block = content_markdown_fragment(current, token.content, starts[token.map[0]]!)
+        const block = content_markdown_fragment(current, token.content, starts[line])
         let cursor = 0
         for (const chunk of split_html_wrappers(block.text) ?? []) {
           const at = block.text.indexOf(chunk.source, cursor)
@@ -156,6 +185,13 @@ export function content_carousel_content_ranges(source: string, env: object = {}
       }
     }
   }
-  scan(content_markdown_source(source))
+  scan(content_markdown_source(source, front_matter_end))
   return ranges
+}
+
+/** Complete carousel bodies for their other source-level consumers. */
+export function content_carousel_content_ranges(source: string, env: object = {}) {
+  return content_markdown_container_ranges(source, env)
+    .filter(range => range.kind === 'carousel')
+    .map(({ from, to, content, offsets }) => ({ from, to, content, offsets }))
 }
