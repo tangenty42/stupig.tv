@@ -141,7 +141,7 @@
         <div
           v-show="fullscreen || editor_mode === 'preview'"
           :class="[
-            fullscreen ? 'min-h-0 min-w-0 overflow-hidden rounded-r-sm border border-l-0 border-slate-200 dark:border-slate-700' : 'section-card-collapse',
+            fullscreen ? 'min-h-0 min-w-0 overflow-hidden rounded-r-sm border border-l-0 border-slate-200 dark:border-slate-700' : undefined,
             { 'editor-mode-enter': ! fullscreen && mode_has_switched && editor_mode === 'preview' },
           ]"
           :style="fullscreen ? { flex: `${1 - split_ratio} 1 0%` } : undefined"

@@ -1,5 +1,5 @@
 <template>
-  <MyHeightSection tag="section" class="section-card-collapse">
+  <MyHeightSection tag="section">
     <div class="w-full flex flex-wrap justify-between gap-y-6">
       <OverlayBadge :severity="avatar_badge_severity" :value="avatar_badge_label" class="avatar-online-badge">
         <MyAvatar :user="profile" size="xlarge" previewable />
@@ -113,7 +113,7 @@
     </div>
   </MyHeightSection>
 
-  <MyHeightSection v-if="profile.is_admin || profile.permissions.length" tag="section" class="section-card-collapse">
+  <MyHeightSection v-if="profile.is_admin || profile.permissions.length" tag="section">
     <h2 class="mb-6">
       权限
     </h2>

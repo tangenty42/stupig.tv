@@ -8,7 +8,7 @@ import { login, ready, set_page_visibility, test } from '../support/e2e-browser'
 async function expect_run_layout(page: Page, columns: 1 | 2) {
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { level: 2 })).toHaveText(['异常概况', 'TODO', '仪表盘', '异常明细'])
-  const metrics = main.getByRole('region', { name: '异常概况', exact: true }).locator('.p-card')
+  const metrics = main.getByRole('region', { name: '异常概况', exact: true }).locator('.card')
   await expect(metrics).toHaveCount(3)
   for (const metric of await metrics.all())
     await expect(metric.locator('.my-height-transition')).toHaveCount(1)
@@ -19,7 +19,7 @@ async function expect_run_layout(page: Page, columns: 1 | 2) {
     expect(box.right).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
   }
   const details = main.getByRole('region', { name: '仪表盘', exact: true })
-  const cards = details.locator('.p-card').filter({ has: page.getByRole('heading', { level: 3 }) })
+  const cards = details.locator('.card').filter({ has: page.getByRole('heading', { level: 3 }) })
   await expect(cards).toHaveCount(4)
   const titles = ['后台任务', '存储审计', '当前进程', '处理用时']
   if (columns === 1)
@@ -219,10 +219,10 @@ test('the console combines runtime status, keeps legacy links and loads storage 
     expect(mismatches).toEqual([])
     const command = main.getByRole('region', { name: '命令', exact: true })
     const list = main.getByRole('region', { name: '用户列表', exact: true })
-    const input = command.locator('.p-card .p-autocomplete-input')
+    const input = command.locator('.card .p-autocomplete-input')
     await expect(input).toBeVisible()
     await expect(command.locator('.my-height-transition')).toHaveCount(1)
-    const list_card = list.locator('.p-card').first()
+    const list_card = list.locator(':scope > .card')
     await expect(list_card.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
     await expect(list_card.getByRole('group', { name: '批量操作' })).toBeVisible()
     await expect(list_card.locator('.p-paginator')).toBeVisible()
@@ -440,7 +440,7 @@ test('nonzero status examples show separate incident rows at desktop and mobile 
   await transitions.dispose()
   const overview = main.getByRole('region', { name: '异常概况', exact: true })
   for (const [index, value] of ['1', '1', '3'].entries())
-    await expect(overview.locator('.p-card').nth(index).getByText(value, { exact: true })).toBeVisible()
+    await expect(overview.locator('.card').nth(index).getByText(value, { exact: true })).toBeVisible()
   await expect(main).not.toContainText('sweep_failed')
   const content = main.locator(':scope > div')
   const settled = () => expect.poll(() => content.locator('.my-height-transition').evaluateAll(items => Math.max(... items.map((item) => {

@@ -4,28 +4,27 @@
       异常概况
     </h2>
     <div role="group" aria-label="异常概况" class="grid grid-cols-3 gap-1.5 sm:gap-3">
-      <Card
-        v-for="metric in metrics" :key="metric.kind" class="metric" :class="[metric.kind, { 'has-issues': metric.value, 'unknown': metric.value === null }]"
-        :pt="{ body: { class: '!px-2 !py-2.5 sm:!px-4 sm:!py-3' } }"
+      <div
+        v-for="metric in metrics" :key="metric.kind"
+        class="card min-w-0 bg-slate-50 px-2 py-2.5 text-slate-700 dark:bg-slate-800/50 dark:text-slate-300 sm:px-4 sm:py-3"
+        :class="[metric.kind, { 'has-issues': metric.value, 'unknown': metric.value === null }]"
       >
-        <template #content>
-          <MyHeightTransition>
-            <dl>
-              <dt class="text-xs font-medium text-slate-700 dark:text-slate-300 sm:text-sm">
-                <MyIcon :name="metric.icon" aria-hidden="true" class="metric-icon me-1 sm:me-1.5" />
-                {{ metric.label }}
-              </dt>
-              <dd class="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
-                <strong
-                  class="min-w-0 max-w-full break-all font-medium leading-none tabular-nums"
-                  :class="(metric.value ?? 0) >= 100000 ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-4xl'"
-                >{{ metric.value ?? '—' }}</strong>
-                <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ metric.unit }}</span>
-              </dd>
-            </dl>
-          </MyHeightTransition>
-        </template>
-      </Card>
+        <MyHeightTransition>
+          <dl>
+            <dt class="text-xs font-medium text-slate-700 dark:text-slate-300 sm:text-sm">
+              <MyIcon :name="metric.icon" aria-hidden="true" class="metric-icon me-1 sm:me-1.5" />
+              {{ metric.label }}
+            </dt>
+            <dd class="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+              <strong
+                class="min-w-0 max-w-full break-all font-medium leading-none tabular-nums"
+                :class="(metric.value ?? 0) >= 100000 ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-4xl'"
+              >{{ metric.value ?? '—' }}</strong>
+              <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ metric.unit }}</span>
+            </dd>
+          </dl>
+        </MyHeightTransition>
+      </div>
     </div>
   </section>
 
@@ -39,7 +38,7 @@
       </p>
       <div v-else-if="! stale && status" class="space-y-3">
         <ul v-if="issues.length" class="space-y-3">
-          <li v-for="issue in issues" :key="issue.id" class="issue-card flex items-center justify-between gap-2 rounded-sm border border-l-[3px] border-slate-200 bg-white/80 py-3 pl-4 pr-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/50 sm:gap-4" :class="issue.kind">
+          <li v-for="issue in issues" :key="issue.id" class="card issue-card flex items-center justify-between gap-2 border-l-[3px] py-3 pl-4 pr-3 sm:gap-4" :class="issue.kind">
             <div class="min-w-0 break-words">
               <h3 class="font-semibold text-slate-900 dark:text-slate-100">
                 {{ issue.title }}
@@ -99,7 +98,6 @@ const metrics = computed(() => {
 </script>
 
 <style scoped>
-.metric { @apply min-w-0 rounded-sm border border-slate-200 bg-slate-50 text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300; }
 .metric-icon, .unknown strong { @apply text-slate-500 dark:text-slate-400; }
 .has-issues strong { @apply font-semibold text-slate-900 dark:text-slate-100; }
 .has-issues.blocked .metric-icon { @apply text-amber-700 dark:text-amber-400; }

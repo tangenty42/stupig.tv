@@ -1,8 +1,6 @@
 import type { AdminBackgroundStatus } from '~/features/admin/status'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import Card from 'primevue/card'
 import { afterEach, expect, it } from 'vitest'
-import MyHeightTransition from '../MyHeightTransition.vue'
 import RunIssues from './RunIssues.vue'
 
 const wrappers: { unmount: () => void }[] = []
@@ -31,11 +29,11 @@ it('offers only object details from the summary when the viewer can read them', 
   expect(sections).toHaveLength(2)
   for (const section of sections)
     expect(section.attributes('aria-labelledby')).toBe(section.get('h2').attributes('id'))
-  const cards = wrapper.findAllComponents(Card)
+  const cards = sections[0]!.findAll('.card')
   expect(cards).toHaveLength(3)
   expect(cards.map(card => card.get('dt [aria-hidden="true"]').attributes('name'))).toEqual(['lucide:circle-pause', 'lucide:zap', 'lucide:database'])
   for (const card of cards)
-    expect(card.getComponent(MyHeightTransition).find('dd').exists()).toBe(true)
+    expect(card.get('.my-height-transition').find('dd').exists()).toBe(true)
   expect(wrapper.find('details').exists()).toBe(false)
   const issue = sections[1]!.get('li')
   expect(issue.get('h3').text()).toBe('找不到引用的文件')

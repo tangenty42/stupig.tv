@@ -1,5 +1,5 @@
 <template>
-  <MyHeightSection tag="section" class="story-header section-card-collapse">
+  <MyHeightSection tag="section" class="story-header">
     <div class="flex min-w-0 flex-col gap-3">
       <div v-if="back || (editable && storyId) || $slots.actions" class="mx-auto flex w-full max-w-5xl flex-wrap items-end gap-3 px-4">
         <Button v-if="back" class="aspect-square" outlined aria-label="返回" @click="router.back()">

@@ -146,10 +146,14 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | `MyDialog` | 对话框；`pending` 或 `closable=false` 时禁用 X、遮罩和 Esc 关闭。父组件仍可主动更新 `visible`，例如提交成功后关窗 |
 | `MyIcon` | 图标，统一用 Iconify 名称 |
 | `MyFormField`、`MyFilteredInput`、`MyFileNameInput`、`MyInputOtp`、`MyOtpButton` | 表单字段和输入 |
-| `MyHeightSection`、`MyHeightTransition` | 高度变化的过渡 |
+| `MyHeightSection`、`MyHeightTransition` | 高度变化的过渡。系统开启『减少动态效果』时，立即结束进行中的过渡，内容按自然高度排版 |
 | `MyImagePreview` | 图片查看器 |
 | `MyAvatar`、`MyAvatarCropUpload`、`MyProfileHoverCard`、`MyBadge`、`MyPermissionBadge` | 用户相关的展示，业务规则见 `SID#2.1` |
 | `MyDivider`、`MySpacedText` | 排版 |
+
+普通卡片用 [`.card`](../../../app/assets/css/global.css) 共用圆角、边框、明暗底色和阴影。卡片容器负责内边距和局部外观。档案封面、正文引用和附件行按各自的内容与交互排版。
+
+内容会因加载、翻页或展开而改变高度时，把变化的内容放在持续挂载的 `MyHeightTransition` 内。需要外层语义标签或用 `.el` 定位时用 `MyHeightSection`。卡片的边框和阴影放在过渡容器外面。一个区块一般只设一层高度过渡，分页结果和卡片内容有各自的变化时可以分别处理。整块的进出由 Vue `Transition` 负责。
 
 ## 配置
 

@@ -1,5 +1,5 @@
 <template>
-  <MyHeightSection tag="section" class="section-card-collapse">
+  <MyHeightSection tag="section">
     <h2 class="mb-6">
       修改密码
     </h2>
@@ -59,7 +59,7 @@
     </Form>
   </MyHeightSection>
 
-  <MyHeightSection ref="phone_form_section" tag="section" class="section-card-collapse">
+  <MyHeightSection ref="phone_form_section" tag="section">
     <h2 class="mb-6">
       更换手机号
     </h2>
