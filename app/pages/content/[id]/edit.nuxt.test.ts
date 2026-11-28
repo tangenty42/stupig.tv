@@ -357,7 +357,7 @@ it('shows the story delete dialog only on a successful reference check', async (
     second.resolve({ targets: [], sources: [] })
     await flushPromises()
     expect(button.element.disabled).toBe(false)
-    expect(body.get(dialog).text()).toContain('未发现引用')
+    expect(body.get(dialog).text()).toContain('未发现相关引用，但也请三思而后行！')
     expect(f.command_draft.mock.calls.some(([command]) => command.kind === 'delete')).toBe(false)
   }
   finally {

@@ -7,7 +7,7 @@ afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 async function open() {
   const wrapper = await mountSuspended(DeleteImpact, {
-    props: { visible: true, impact: null, draftChecked: true },
+    props: { visible: true, impact: null },
     global: { stubs: { MyDialog: { props: ['visible', 'header'], template: '<div v-if="visible" :data-header="header"><slot /><slot name="footer" /></div>' }, MyIcon: { props: ['name'], template: '<span :data-icon="name" />' } } },
   })
   wrappers.push(wrapper)
@@ -28,8 +28,18 @@ it('shows both reference sources and confirms when impact is available', async (
   expect(draft.text()).toContain('当前未保存的修改')
   expect(draft.text()).toContain('第 7 行')
   expect(wrapper.findAll('section')).toHaveLength(2)
-  expect(wrapper.find('button[aria-label="仍然删除"] [data-icon="lucide:check"]').exists()).toBe(true)
-  await wrapper.get('button[aria-label="仍然删除"]').trigger('click')
+  const buttons = wrapper.findAll('button')
+  expect(buttons.map(button => button.attributes('aria-label'))).toEqual(['仍然删除', '取消'])
+  const [remove, cancel] = buttons
+  expect(remove!.classes()).toEqual(expect.arrayContaining(['p-button-text', 'p-button-danger']))
+  expect(remove!.find('[data-icon]').exists()).toBe(false)
+  expect(cancel!.classes()).not.toContain('p-button-text')
+  expect(cancel!.attributes('autofocus')).toBeDefined()
+  expect(cancel!.find('[data-icon="lucide:check"]').exists()).toBe(true)
+  await cancel!.trigger('click')
+  expect(wrapper.emitted('update:visible')).toEqual([[false]])
+  expect(wrapper.emitted('confirm')).toBeUndefined()
+  await remove!.trigger('click')
   expect(wrapper.emitted('confirm')).toHaveLength(1)
 })
 
@@ -57,17 +67,15 @@ it('requires impact before enabling deletion', async () => {
   expect(wrapper.emitted('confirm')).toBeUndefined()
 })
 
-it('shows only the applicable reference notice, or a scoped empty result', async () => {
+it('shows an inline warning for an empty result and lists any local draft reference', async () => {
   const wrapper = await open()
   const impact = { targets: [], sources: [] }
   await wrapper.setProps({ impact })
   expect(wrapper.find('section').exists()).toBe(false)
-  expect(wrapper.find('[data-icon="lucide:circle-check"]').exists()).toBe(true)
-  expect(wrapper.text()).toContain('未保存的修改')
-  await wrapper.setProps({ draftChecked: false })
-  expect(wrapper.text()).not.toContain('未保存的修改')
-  await wrapper.setProps({ draftChecked: true })
+  expect(wrapper.get('p.text-sm').text()).toBe('未发现相关引用，但也请三思而后行！')
+  expect(wrapper.find('[data-icon="lucide:circle-check"]').exists()).toBe(false)
   await wrapper.setProps({ draft: [{ target: 'a', line: 1, effect: 'missing' }] })
+  expect(wrapper.get('p.text-sm').text()).toBe('尚未删除，请核对受影响的引用：')
   expect(wrapper.get('section[aria-label="草稿引用"]').text()).toContain('第 1 行')
   expect(wrapper.find('section[aria-label="正文引用"]').exists()).toBe(false)
 })

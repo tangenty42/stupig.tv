@@ -5,20 +5,11 @@
     </template>
 
     <p class="text-sm">
-      尚未删除，请核对受影响的引用：
+      {{ impact && ! has_references ? '未发现相关引用，但也请三思而后行！' : '尚未删除，请核对受影响的引用：' }}
     </p>
 
     <template v-if="impact">
-      <div v-if="! impact.sources.length && ! impact.cloud_draft_references && ! draft.length" class="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/[0.025]">
-        <p class="text-sm font-medium">
-          <MyIcon name="lucide:circle-check" class="mr-2 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          未发现引用
-        </p>
-        <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          {{ draftChecked ? '未发现可见正文、云端草稿或当前未保存的修改中的引用' : '未发现可见正文或云端草稿的引用' }}
-        </p>
-      </div>
-      <div v-else class="mt-4 space-y-4">
+      <div v-if="has_references" class="mt-4 space-y-4">
         <section v-if="impact.sources.length" class="space-y-2" aria-label="正文引用">
           <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h3 class="text-sm font-medium">
@@ -60,8 +51,8 @@
     </template>
     <template #footer>
       <div class="flex w-full items-center justify-end gap-2 pt-4 dark:border-white/10">
-        <Button label="取消" severity="secondary" text :disabled="pending" @click="$emit('update:visible', false)" />
-        <Button label="仍然删除" severity="danger" :loading="pending" :disabled="disabled || ! impact" @click="$emit('confirm')">
+        <Button label="仍然删除" severity="danger" text :loading="pending" :disabled="disabled || ! impact" @click="$emit('confirm')" />
+        <Button label="取消" autofocus :disabled="pending" @click="$emit('update:visible', false)">
           <template #icon>
             <MyIcon name="lucide:check" />
           </template>
@@ -74,10 +65,12 @@
 <script setup lang="ts">
 import type { ContentDeleteImpact, ContentDeleteReference } from '@shared/types/content-delete-impact'
 
-const props = withDefaults(defineProps<{ visible: boolean, impact: ContentDeleteImpact | null, draft?: ContentDeleteReference[], draftChecked?: boolean, pending?: boolean, disabled?: boolean }>(), {
-  draft: () => [], draftChecked: false, pending: false, disabled: false,
+const props = withDefaults(defineProps<{ visible: boolean, impact: ContentDeleteImpact | null, draft?: ContentDeleteReference[], pending?: boolean, disabled?: boolean }>(), {
+  draft: () => [], pending: false, disabled: false,
 })
 defineEmits<{ 'update:visible': [value: boolean], 'confirm': [] }>()
+
+const has_references = computed(() => !! (props.impact?.sources.length || props.impact?.cloud_draft_references || props.draft.length))
 
 // Attachment deletes only check their own story, so its title adds nothing.
 const attachment_scope = computed(() => props.impact?.targets.some(target => target.kind !== 'story') ?? false)
