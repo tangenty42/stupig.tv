@@ -9,6 +9,7 @@ import { htmlLanguage } from '@codemirror/lang-html'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { content_carousel_marks } from './content-carousel-language'
 import { content_carousel_content_ranges } from './content-markdown-syntax'
+import { private_content_boundary_scan } from './content-private'
 
 export interface HtmlLintDiagnostic {
   /** Absolute offset in the document. */
@@ -41,8 +42,21 @@ function html_region_has_unclosed(region_text: string) {
 }
 
 const markdown_parser = markdown({ base: markdownLanguage, extensions: [content_carousel_marks] }).language.parser
-// An enclosing raw HTML block can absorb even a well-formed carousel. Keep
-// the offsets used by HTML diagnostics but remove tag syntax in its code.
+
+// HTML block nodes can include Markdown code and other literal text. Mask
+// only the initial angle bracket so diagnostics still use original offsets.
+function mask_private_literals(source: string, ranges: readonly { from: number, to: number }[]) {
+  let masked: string[] | undefined
+  for (const { from, to } of ranges) {
+    for (let at = from; at < to; at ++) {
+      if (source[at] === '<')
+        (masked ??= source.split(''))[at] = ' '
+    }
+  }
+  return masked?.join('') ?? source
+}
+
+// An enclosing raw HTML block can absorb a well-formed carousel too.
 function mask_carousel_code(source: string) {
   if (! /<carousel[\s>]/i.test(source))
     return source
@@ -66,8 +80,15 @@ function mask_carousel_code(source: string) {
 }
 
 export function build_html_diagnostics(doc_text: string): HtmlLintDiagnostic[] {
-  const diagnostics: HtmlLintDiagnostic[] = []
-  const source = mask_carousel_code(doc_text)
+  const private_boundary = private_content_boundary_scan(doc_text)
+  const diagnostics = private_boundary.diagnostics.map((issue): HtmlLintDiagnostic => ({
+    ... issue,
+    severity: 'error',
+    source: 'html',
+  }))
+  const private_issue_positions = new Set(diagnostics.map(issue => issue.from))
+  const has_private_error = private_issue_positions.size > 0
+  const source = mask_carousel_code(mask_private_literals(doc_text, private_boundary.literal_ranges))
   const tree = markdown_parser.parse(source)
   const html_nodes: { from: number, to: number }[] = []
   tree.iterate({ enter: (n) => {
@@ -122,8 +143,10 @@ export function build_html_diagnostics(doc_text: string): HtmlLintDiagnostic[] {
       if (name === 'OpenTag' && ! n.node.getChild('EndTag')) {
         // Unclosed open tag: a missing `>` or an unterminated attribute quote.
         const tag = n.node.getChild('TagName')
+        if (has_private_error && tag && region_text.slice(tag.from, tag.to).toLowerCase() === 'good')
+          return
         const { from, to } = to_doc(tag?.from ?? n.from, tag?.to ?? n.to)
-        if (from >= 0) {
+        if (from >= 0 && ! private_issue_positions.has(from)) {
           diagnostics.push({
             from,
             to: Math.max(to, from + 1),
@@ -137,8 +160,12 @@ export function build_html_diagnostics(doc_text: string): HtmlLintDiagnostic[] {
         const parent_tag = n.node.parent?.getChild('OpenTag')?.getChild('TagName')
         const expected = parent_tag ? region_text.slice(parent_tag.from, parent_tag.to) : null
         const close_text = region_text.slice(n.from, n.to)
+        // The shared scanner owns errors at private boundaries. Keep ordinary
+        // HTML diagnostics when the private boundaries themselves are sound.
+        if (has_private_error && (expected?.toLowerCase() === 'good' || /^<\/good(?:[\s/>]|$)/i.test(close_text)))
+          return
         const { from, to } = to_doc(n.from, n.to)
-        if (from >= 0) {
+        if (from >= 0 && ! private_issue_positions.has(from)) {
           diagnostics.push({
             from,
             to: Math.max(to, from + 1),
@@ -157,8 +184,10 @@ export function build_html_diagnostics(doc_text: string): HtmlLintDiagnostic[] {
         if (open && open.getChild('EndTag') && ! close && last?.type.name !== 'MismatchedCloseTag') {
           const tag = open.getChild('TagName')
           const tag_name = tag ? region_text.slice(tag.from, tag.to) : '?'
+          if (has_private_error && tag_name.toLowerCase() === 'good')
+            return
           const { from, to } = to_doc(tag?.from ?? open.from, tag?.to ?? open.to)
-          if (from >= 0) {
+          if (from >= 0 && ! private_issue_positions.has(from)) {
             diagnostics.push({
               from,
               to: Math.max(to, from + 1),

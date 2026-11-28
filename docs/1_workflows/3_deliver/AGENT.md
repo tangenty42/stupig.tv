@@ -39,6 +39,12 @@
 - 生产 ESA 路由预检通过，当前回调为 `/api/content/authorize`，候选回调为 `/api/hooks/esa/authorize`。维护窗口须覆盖应用和 ESA 两端切换以及附件读取冒烟。
 - `pnpm settings:check`、`pnpm env:check` 和 31 项定向工具测试通过。密文校验通过 `.env.dev` 中的项目口令完成。维护计划 ID 在候选提交触发 Deploy 并通过服务器预检后生成。
 
+### 2026-11-27 生产维护验收
+
+- 北京时间 00:52 完成发布。应用和 MQTT 容器均健康，镜像与提交 `8fc73f44209661de0d6acadb4b05bc4e690c88cd` 的维护计划一致。备份通过隔离恢复验证，5 项迁移账本均为 `completed`，已清除旧 bcrypt 哈希。[Maintenance Deploy](https://github.com/tangenty42/stupig.tv/actions/runs/45862501317)
+- ESA 版本 `1795711946567852432` 已发布至 100%，授权回调为 `/api/hooks/esa/authorize`。公网首页、档案列表、档案详情、健康探针和 MQTT 自动验收通过。公开图片完整及重复 GET、HEAD 返回 200，Range 返回 206，无签名请求返回 403。
+- 测试账号待管理员设新密码，随后用用户名验证登录。真实账号下的草稿编辑和附件写入仍待验收。
+
 ## 历史证据与已接受的边界
 
 | 日期及来源 | 可继承的记录 | 保留边界 |

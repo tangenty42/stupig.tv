@@ -393,7 +393,7 @@ export function useStoryEditor(options: StoryEditorOptions) {
     const char_before = from > 0 ? doc.sliceString(from - 1, from) : ''
     const char_after = to < doc.length ? doc.sliceString(to, to + 1) : ''
     const inline = mode === 'inline' || (mode === 'auto' && (char_before === ' ' || char_before === '\t'))
-    const prefix = ! inline && char_before && char_before !== '\n' ? '\n' : ''
+    const prefix = ! inline && char_before && char_before !== '\n' && (mode === 'block' || from === doc.lineAt(from).to) ? '\n' : ''
     const suffix = ! inline && (to >= doc.length || (char_after && char_after !== '\n')) ? '\n' : ''
     const insert_text = `${prefix}${text}${suffix}`
     const end = from + insert_text.length

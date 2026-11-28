@@ -1,5 +1,5 @@
 <template>
-  <MyHeightSection v-if="active" tag="section" class="section-card-collapse">
+  <MyHeightSection v-if="active" tag="section">
     <div class="mb-6 flex flex-wrap items-center justify-between gap-2">
       <h2>
         登录记录
@@ -29,7 +29,7 @@
       <div
         v-for="record in visible_sessions"
         :key="record.id"
-        class="mb-4 break-inside-avoid rounded-lg border border-slate-200/80 bg-white/70 px-6 py-6 last:mb-0 dark:border-slate-700 dark:bg-slate-900/50"
+        class="card mb-4 break-inside-avoid p-6 [box-shadow:none] last:mb-0"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="w-full min-w-0">

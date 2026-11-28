@@ -3,13 +3,11 @@
     <h2 :id="id" ref="heading" tabindex="-1" class="mb-4 [scroll-margin-top:calc(var(--app-header-height,0px)+1rem)]">
       {{ title }}
     </h2>
-    <Card class="min-w-0 rounded-sm border border-slate-200 bg-white/80 shadow-sm dark:border-slate-700 dark:bg-slate-900/50">
-      <template #content>
-        <MyHeightTransition>
-          <slot />
-        </MyHeightTransition>
-      </template>
-    </Card>
+    <div class="card min-w-0 p-5 text-slate-700 dark:text-white">
+      <MyHeightTransition>
+        <slot />
+      </MyHeightTransition>
+    </div>
     <slot name="after" />
   </section>
 </template>

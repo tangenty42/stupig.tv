@@ -269,6 +269,8 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | `MyAdminRunDetails`、`MyAdminStorageFindings` | 展示仪表盘与存储审计。明细区常驻，点击读取时才挂载明细组件并开始查询 |
 | [SectionCard.vue](../../../app/components/MyAdmin/SectionCard.vue)、[RunDetailCard.vue](../../../app/components/MyAdmin/RunDetailCard.vue) | 前者供用户页及异常明细区使用，后者将仪表盘中各项的图标、三级标题、摘要和数据放进同一张卡片。卡片内容及关注列表用 [MyHeightTransition](../../../app/components/MyHeightTransition.vue) 响应高度变化 |
 
+命令栏、用户列表控件、用户资料、异常明细外框、运行指标、仪表盘和『TODO』条目共用 [`.card`](../../../app/assets/css/global.css) 的圆角、边框、底色和阴影。内边距、指标底色、用户卡选中样式和『TODO』条目的左侧状态色由各组件设置。卡内的高度过渡与用户列表结果区的高度过渡各自保持独立。
+
 页码和每页条数一起变时只发一次请求：用户视图先改这两个值，再调 `refresh()`，由它把三个查询条件一次性换掉。
 
 后台任务和各环节用时用 PrimeVue DataTable 展示。手机保留三列可见表头，任务或环节名称与两个读数在同一行。
@@ -361,4 +363,4 @@ LAW 只用大白话讲行为，可检验的标准放在这里。改动本板块�
 | 29 | 『TODO』只在有读取权限的存储异常卡上显示『查看明细』。异常明细的记录行直接显示对象键和徽章 | `app/components/MyAdmin/RunIssues.nuxt.test.ts`、`app/components/MyAdmin/RunView.nuxt.test.ts` |
 | 30 | 两个视图使用同一页头显示各自的轮询周期和成功更新时间；分区卡与用户卡支持内容高度变化 | `tests/e2e/admin-views.spec.ts` |
 
-[css-production-ssr.spec.ts](../../../tests/e2e/css-production-ssr.spec.ts) 也会打开控制台，但它检查的是命令栏输入框在生产构建下的样式，不算上面任何一条。
+[css-production-ssr.spec.ts](../../../tests/e2e/css-production-ssr.spec.ts) 检查生产构建中的命令栏输入框、用户管理和运行状态卡片的样式。

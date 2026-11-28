@@ -14,6 +14,16 @@ it('checks every saved story without exposing references in private content', as
   expect(impact.sources).toEqual([{ story_id: 2, title: 'Visible', references: [{ target: 'target', line: 1, effect: 'missing' }] }])
 })
 
+it('hides references in the remainder of a legacy body when its private tag is unclosed', async () => {
+  execute.mockResolvedValueOnce([[{ id: 1, title: 'Target', markdown: '' }]])
+    .mockResolvedValueOnce([[{ id: 2, title: 'Legacy', markdown: '<good>\n说明\n\n[](content://Target)' }]])
+
+  const impact = await get_delete_impact({ kind: 'story', id: 1 }, false)
+
+  expect(impact.sources).toEqual([])
+  expect(impact.cloud_draft_references).toBe(false)
+})
+
 it('includes private references for an authorized viewer and does not truncate at 200 links', async () => {
   const many = Array.from({ length: 205 }, (_, index) => `[](content://other${index})`).join(' ')
   execute.mockResolvedValueOnce([[{ id: 1, title: 'Target', markdown: '' }]])

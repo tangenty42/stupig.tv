@@ -1,6 +1,6 @@
 // The editor's combined lint: story front-matter/schema checks
 // (parse_story_markdown), raw HTML grammar checks (build_html_diagnostics)
-// and markdownlint, merged into one diagnostic list.
+// plus formatting checks, merged into one diagnostic list.
 import type { Diagnostic } from '@codemirror/lint'
 import type { Text } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
@@ -12,6 +12,7 @@ import { StateEffect } from '@codemirror/state'
 import { parse_story_markdown } from '@shared/content-markdown'
 import { build_html_diagnostics } from '@shared/html-lint'
 import { iframe_link_diagnostics, outer_refs_source } from './iframe-lint'
+import { inline_spacing_diagnostics } from './inline-spacing-lint'
 import { lint as markdownlint } from './markdownlint'
 
 export interface LintListItem {
@@ -83,6 +84,8 @@ export function build_diagnostics(doc_text: string, doc: Text, content_markdown_
   }
 
   diagnostics.push(... iframe_link_diagnostics(doc_text, doc), ... build_html_diagnostics(doc_text))
+  // CodeMirror offsets use normalized line breaks.
+  diagnostics.push(... inline_spacing_diagnostics(doc.toString()))
 
   try {
     const results = markdownlint({

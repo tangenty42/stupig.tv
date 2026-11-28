@@ -1,5 +1,5 @@
 <template>
-  <MyBadge outlined type="info" :title="resolved.description || undefined">
+  <MyBadge outlined type="info">
     <span><MyIcon name="lucide:key-round" class="me-1" />{{ resolved.name }}·{{ resolved.level_name }}</span>
   </MyBadge>
 </template>

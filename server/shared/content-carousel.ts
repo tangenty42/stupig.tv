@@ -10,7 +10,7 @@ function html_space(character: string | undefined) {
   return character !== undefined && /[\t\n\f\r ]/.test(character)
 }
 
-function read_html_tag(source: string, from: number): HtmlTag | null {
+export function read_html_tag(source: string, from: number): HtmlTag | null {
   const pattern = /<(\/?)([a-z][\w:-]*)/iy
   pattern.lastIndex = from
   const head = pattern.exec(source)

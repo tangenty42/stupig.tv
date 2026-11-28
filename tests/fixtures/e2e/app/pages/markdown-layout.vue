@@ -19,7 +19,7 @@
       重新挂载
     </button>
     <div data-testid="layout-preview" :style="{ width: narrow ? '288px' : '640px', maxWidth: '100%' }">
-      <MyContentMarkdownPreview v-if="visible" :markdown="spacing_fixture ? spacing_markdown : markdown" :attachments="attachments" :stories="stories" :folders="['empty']" can-read-private folder-openable />
+      <MyContentMarkdownPreview v-if="visible" :markdown="layout_markdown" :attachments="attachments" :stories="stories" :folders="['empty']" can-read-private folder-openable />
     </div>
     <button data-testid="layout-narrow" @click="narrow = ! narrow">
       切换窄屏
@@ -49,6 +49,7 @@ const attachments: ContentStoryAttachment[] = [
 const stories: ContentStorySummary[] = [{ id: 999, title: 'Known', labels: [], desc: 'Story card', cover: null, cover_label: null, cover_version: null, cover_url: null, event_dates: [], event_precision: 'day', created_at: '', updated_at: '' }]
 const loading_fixture = useRoute().query.loading === '1'
 const spacing_fixture = useRoute().query.spacing === '1'
+const nested_links_fixture = useRoute().query.nestedLinks === '1'
 const large_preview = ref(false)
 const large_preview_source = useRoute().query.preview === 'fade'
   ? '/api/e2e-css-image?name=fade-large'
@@ -121,6 +122,8 @@ Inline prose ![Inline caption](att://public.png) stays outside the strip and wra
 [](att://four.txt) [](att://five.txt) [](att://six.txt)
 </carousel>
 `
+const nested_links_markdown = '[**外层标题** [内层链接](att://private.png) 外层说明](att://public.png)'
+const layout_markdown = nested_links_fixture ? nested_links_markdown : spacing_fixture ? spacing_markdown : markdown
 
 async function remount() {
   visible.value = false

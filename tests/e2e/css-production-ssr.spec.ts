@@ -156,3 +156,72 @@ test('shared dialog and admin controls preserve local styles across themes', asy
   await execute.hover()
   await expect(execute).toHaveCSS('color', initial_dark ? 'rgb(2, 132, 199)' : 'rgb(56, 189, 248)')
 })
+
+test('admin cards use the shared shadow, radius and theme colors', async ({ page }) => {
+  await login(page)
+  await page.goto('/admin')
+  await ready(page)
+
+  const shadow = 'rgba(0, 0, 0, 0.05) 0px 1px 2px 0px'
+  const main = page.getByRole('main')
+  const command_card = main.getByRole('region', { name: '命令', exact: true }).locator(':scope > .card')
+  const list_card = main.getByRole('region', { name: '用户列表', exact: true }).locator(':scope > .card')
+  const user_card = main.getByRole('list', { name: '用户卡片' }).getByRole('listitem').first()
+  const theme_toggle = page.getByRole('button', { name: '切换浅色 / 深色模式', exact: true })
+  const initial_dark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
+  const light_background = 'rgba(255, 255, 255, 0.8)'
+  const dark_background = 'rgba(15, 23, 42, 0.5)'
+  await page.mouse.move(0, 0)
+
+  for (const card of [command_card, list_card, user_card]) {
+    await expect(card).toHaveCSS('box-shadow', shadow)
+    await expect(card).toHaveCSS('border-radius', '6.4px')
+    await expect(card).toHaveCSS('background-color', initial_dark ? dark_background : light_background)
+  }
+  await user_card.hover()
+  await expect(user_card).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.1) 0px 4px 6px -1px, rgba(0, 0, 0, 0.1) 0px 2px 4px -2px')
+
+  await theme_toggle.click()
+  for (const card of [command_card, list_card, user_card]) {
+    await expect(card).toHaveCSS('box-shadow', shadow)
+    await expect(card).toHaveCSS('border-radius', '6.4px')
+    await expect(card).toHaveCSS('background-color', initial_dark ? light_background : dark_background)
+  }
+
+  await page.getByRole('group', { name: '控制台视图' }).getByRole('button', { name: '运行状态' }).click()
+  const metrics = main.getByRole('region', { name: '异常概况', exact: true }).locator('.card')
+  const details = main.getByRole('region', { name: '仪表盘', exact: true }).locator('.card')
+  await expect(metrics).toHaveCount(3)
+  await expect(details).toHaveCount(4)
+  for (const card of await metrics.or(details).all()) {
+    await expect(card).toHaveCSS('box-shadow', shadow)
+    await expect(card).toHaveCSS('border-radius', '6.4px')
+  }
+})
+
+test('profile cards share the frame and retain their own backgrounds and shadows', async ({ page }) => {
+  await login(page)
+  const initial_dark = await page.locator('html').evaluate(node => node.classList.contains('dark'))
+  const menu_trigger = page.getByRole('button', { name: /^用户菜单：/ })
+  const menu = page.getByRole('region', { name: '用户菜单', exact: true })
+  await menu_trigger.hover()
+  await expect(menu).toHaveClass(/\bcard\b/)
+  await expect(menu).toHaveCSS('border-radius', '6.4px')
+  await expect(menu).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.05) 0px 1px 2px 0px')
+  await expect(menu).toHaveCSS('backdrop-filter', 'blur(16px)')
+  await expect(menu).toHaveCSS('background-color', initial_dark ? 'rgba(15, 23, 42, 0.8)' : 'rgba(255, 255, 255, 0.9)')
+  await menu.getByRole('link', { name: '我的主页', exact: true }).click()
+  await expect(page).toHaveURL(/\/u\/\d+$/)
+  await ready(page)
+
+  const sessions = page.getByRole('main').locator('section').filter({ has: page.getByRole('heading', { name: '登录记录', exact: true }) })
+  const card = sessions.locator('.card').filter({ hasText: '当前设备' })
+  await expect(card).toHaveCSS('border-radius', '6.4px')
+  await expect(card).toHaveCSS('box-shadow', 'none')
+  await expect(card).toHaveCSS('background-color', initial_dark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.8)')
+
+  await page.getByRole('button', { name: '切换浅色 / 深色模式', exact: true }).click()
+  await expect(card).toHaveCSS('background-color', initial_dark ? 'rgba(255, 255, 255, 0.8)' : 'rgba(15, 23, 42, 0.5)')
+  await menu_trigger.hover()
+  await expect(menu).toHaveCSS('background-color', initial_dark ? 'rgba(255, 255, 255, 0.9)' : 'rgba(15, 23, 42, 0.8)')
+})

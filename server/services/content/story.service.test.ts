@@ -87,6 +87,18 @@ describe('independent viewer-specific story body', () => {
     expect(guest?.representation_version).not.toBe(admin?.representation_version)
   })
 
+  it('redacts the remaining private region in a legacy body with an unmatched opening tag', async () => {
+    mocks.story.markdown = '公开前文\n\n<good>\nPRIVATE_FIRST_LINE\n\nPRIVATE_LAST_LINE'
+
+    const viewer = await get_story_body(1, null)
+
+    expect(viewer).toMatchObject({ has_private: true, private_readable: false })
+    expect(viewer?.markdown).toContain('公开前文')
+    expect(viewer?.markdown).toContain('你无权查看此处的机密内容')
+    expect(viewer?.markdown).not.toContain('PRIVATE_FIRST_LINE')
+    expect(viewer?.markdown).not.toContain('PRIVATE_LAST_LINE')
+  })
+
   it('detects two mechanical body changes within the same second and cover replacement with the same etag', async () => {
     const body = await get_story_body(1, null)
     mocks.story.markdown = 'public changed\n\n<good>\nsecret\n</good>\n'
@@ -116,6 +128,18 @@ describe('independent viewer-specific story body', () => {
     expect(mocks.rollback).toHaveBeenCalledOnce()
     expect(mocks.release).toHaveBeenCalledOnce()
   })
+})
+
+it('rejects publishing a malformed private region on creation and update', async () => {
+  const markdown = '---\ntitle: new-story\n---\n\n<good>\nPRIVATE_TEXT\n'
+  const error = { statusCode: 400, message: expect.stringContaining('good') }
+
+  await expect(create_story(7, markdown, true)).rejects.toMatchObject(error)
+  await expect(update_story(1, markdown, 9, true)).rejects.toMatchObject(error)
+
+  expect(mocks.execute.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_stories\b/.test(sql))).toBe(false)
+  expect(mocks.commit).not.toHaveBeenCalled()
+  expect(mocks.rollback).toHaveBeenCalledTimes(2)
 })
 
 describe('story publication event dates', () => {

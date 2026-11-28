@@ -169,7 +169,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <style scoped>
 .run-details { overflow-wrap: anywhere; }
 @media (min-width: 768px) {
-  .run-columns[data-packed] > :deep(.p-card) {
+  .run-columns[data-packed] > :deep(.card) {
     grid-row: 1;
     grid-column: var(--run-column);
     margin-top: var(--run-offset);

@@ -1,6 +1,6 @@
 <template>
   <div class="pb-12 pt-8">
-    <MyHeightSection tag="section" class="section-card-collapse">
+    <MyHeightSection tag="section">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <h1 class="flex flex-wrap items-baseline gap-x-4">
           <span v-if="shown_view === 'published' && stories" class="font-normal text-[60%]">{{ stories.length }} 份の</span>
@@ -24,7 +24,7 @@
       </div>
     </MyHeightSection>
 
-    <MyHeightSection tag="section" class="section-card-collapse mt-12 transition-opacity duration-200" :class="{ 'opacity-60 delay-150': switching }" :aria-busy="switching">
+    <MyHeightSection tag="section" class="mt-12 transition-opacity duration-200" :class="{ 'opacity-60 delay-150': switching }" :aria-busy="switching">
       <!-- The draft list awaits its initial request; this boundary keeps the current list on screen until it
            resolves, so switching never flashes a skeleton or an empty section. -->
       <Suspense suspensible @pending="switching = true" @resolve="show_selected_view">
@@ -46,7 +46,7 @@
       事件日历
     </MyDivider>
 
-    <MyHeightSection v-if="shown_view === 'published' && stories" tag="section" class="section-card-collapse mt-6">
+    <MyHeightSection v-if="shown_view === 'published' && stories" tag="section" class="mt-6">
       <MyContentStoryCalendar :stories="stories" />
     </MyHeightSection>
   </div>

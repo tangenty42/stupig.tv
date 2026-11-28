@@ -455,11 +455,9 @@ html [role='option'] {
     box-shadow: 0 2px 0 0 currentColor;
   }
 
-  .section-card {
-    @apply border border-slate-200 bg-white/90 p-4 shadow-sm backdrop-blur-lg dark:border-slate-700 dark:bg-slate-900/80 rounded-sm;
-  }
-  .section-card-collapse {
-    @apply bg-transparent p-0;
+  .card {
+    @apply rounded-sm border border-slate-200 bg-white/80 dark:border-slate-700 dark:bg-slate-900/50;
+    box-shadow: theme('boxShadow.sm');
   }
 
   .muted {

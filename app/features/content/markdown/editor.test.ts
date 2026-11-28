@@ -189,14 +189,14 @@ it('keeps pre-mount diagnostics and reference changes, then mounts the latest mo
   expect(api.editor_ready.value).toBe(true)
 })
 
-it('keeps a single instance across external updates and inserts with the existing newline and caret rules', async () => {
+it('keeps a single instance across external updates and inserts at a position within a line', async () => {
   const { api, model, mount } = create()
   const view = mount()
   model.value = 'left right'
   await nextTick()
   expect(view.state.doc.toString()).toBe('left right')
   api.insert_at_position('[a](att://a.txt)', 4)
-  expect(model.value).toBe('left\n[a](att://a.txt)\n right')
+  expect(model.value).toBe('left[a](att://a.txt)\n right')
   expect(view.state.selection.main.from).toBe(model.value.indexOf(' right'))
   expect(api.position_at_coords({ x: 0, y: 0 })).toBe(view.state.selection.main.from)
   expect(view.focus).toHaveBeenCalledOnce()
@@ -204,7 +204,7 @@ it('keeps a single instance across external updates and inserts with the existin
   expect(boundary.views).toHaveLength(1)
 })
 
-it.each(['prefix ', '---\ncover: '])('inserts directly after an existing space in %j', (initial) => {
+it.each(['prefix ', 'prefix\t', '---\ncover: '])('inserts directly after existing whitespace in %j', (initial) => {
   const { api, model, mount } = create()
   model.value = `${initial}\nnext line`
   const view = mount()
@@ -212,6 +212,18 @@ it.each(['prefix ', '---\ncover: '])('inserts directly after an existing space i
   api.insert_at_position(text, initial.length)
   expect(model.value).toBe(`${initial}${text}\nnext line`)
   expect(view.state.selection.main.head).toBe(initial.length + text.length)
+})
+
+it.each(['', '\nnext line'])('starts a new line for a single attachment at a nonempty line end before %j', (following) => {
+  const { api, model, mount } = create()
+  const line = 'prefix'
+  model.value = line + following
+  const view = mount()
+  const text = '[](att://a.txt)'
+
+  expect(api.track_attachment_insertion(line.length)([text])).toBe(true)
+  expect(model.value).toBe(`${line}\n${text}${following || '\n'}`)
+  expect(view.state.selection.main.head).toBe(line.length + 1 + text.length + (following ? 0 : 1))
 })
 
 it('maps a pending folder drop through intervening edits before inserting', () => {

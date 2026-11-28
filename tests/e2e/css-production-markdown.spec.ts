@@ -248,6 +248,50 @@ test('renders mixed Markdown in a scrollable carousel and keeps nested navigatio
   await expect.poll(() => inline_strip.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
 })
 
+test('activates either nested link and applies outer hover brightness across the card', async ({ page }) => {
+  await page.goto('/markdown-layout?nestedLinks=1')
+  await ready(page)
+  const card = page.getByTestId('layout-preview').locator('.link-group')
+  const outer_url = new URL('/api/e2e-css-image?name=public', page.url()).href
+  const inner_url = new URL('/api/e2e-css-image?name=private', page.url()).href
+  const outer = card.getByRole('link', { name: '打开外层链接', exact: true })
+  const inner = card.getByRole('link', { name: /内层链接/ })
+  await expect(card.getByRole('link')).toHaveCount(2)
+  await expect(outer).toHaveJSProperty('href', outer_url)
+  await expect(inner).toHaveJSProperty('href', inner_url)
+  await expect(outer).toHaveJSProperty('tabIndex', 0)
+  await expect(inner).toHaveJSProperty('tabIndex', 0)
+
+  await card.scrollIntoViewIfNeeded()
+  const card_box = (await card.boundingBox())!
+  const title = (await card.getByText('外层标题', { exact: true }).boundingBox())!
+  const title_point = { x: title.x + title.width / 2, y: title.y + title.height / 2 }
+  const padding_point = { x: card_box.x + 5, y: card_box.y + card_box.height / 2 }
+  const edge_point = { x: card_box.x + card_box.width / 2, y: card_box.y + card_box.height - 2 }
+  for (const dark of [false, true]) {
+    await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark)
+    const filter = dark ? 'brightness(1.25)' : 'brightness(0.9)'
+    for (const point of [padding_point, title_point, edge_point]) {
+      await page.mouse.move(point.x, point.y)
+      await expect(card).toHaveCSS('filter', filter)
+      const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLAnchorElement>('a[href]')?.href, point)
+      expect(hit).toBe(outer_url)
+    }
+    await inner.hover()
+    await expect(inner).toHaveCSS('filter', filter)
+    await expect(card).toHaveCSS('filter', 'none')
+  }
+
+  async function expect_tab(url: string, activate: () => Promise<void>) {
+    const [tab] = await Promise.all([page.waitForEvent('popup'), activate()])
+    await expect(tab).toHaveURL(url)
+    await tab.close()
+  }
+  await expect_tab(outer_url, () => page.mouse.click(title_point.x, title_point.y))
+  await expect_tab(inner_url, () => inner.click())
+  await expect_tab(outer_url, () => outer.press('Enter'))
+})
+
 test('lazy body and covers show a readable load state, while an opened large image loads immediately', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const requests = new Set<string>()

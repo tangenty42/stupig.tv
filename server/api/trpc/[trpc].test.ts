@@ -19,7 +19,12 @@ vi.mock('@server/trpc/router', async () => {
   })
   return { app_router: t.router({
     system: t.router({ health: t.procedure.query(() => ({ online: true })) }),
-    content: t.router({ listDrafts: private_procedure.query(() => ({ markdown: state.secret })), getDraft: private_procedure.mutation(() => ({ markdown: state.secret })) }),
+    content: t.router({
+      listDrafts: private_procedure.query(() => ({ markdown: state.secret })),
+      getDraft: private_procedure.mutation(() => ({ markdown: state.secret })),
+      getStoryBody: t.procedure.query(({ ctx }) => ({ markdown: ctx.allowed ? 'authorized body' : 'public body' })),
+      getDeleteImpact: private_procedure.query(() => ({ sources: [] })),
+    }),
   }) }
 })
 
@@ -79,4 +84,27 @@ it('protects encoded draft paths and errors before the adapter knows the procedu
   expect(state.log_error).toHaveBeenCalled()
   expect(state.error_fields).not.toHaveBeenCalled()
   expect(JSON.stringify(state.log_error.mock.calls)).not.toContain(state.secret)
+})
+
+it.each(['content.getStoryBody', 'content.getDeleteImpact'])('marks a published projection private and non-cacheable (%s)', async (procedure) => {
+  state.allowed = true
+  const response = await fetch(`${base}/${procedure}`)
+
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+})
+
+it('marks the entire mixed batch non-cacheable for an encoded published projection', async () => {
+  const response = await fetch(`${base}/system.health,content.%67etDeleteImpact?batch=1`)
+
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  const results = await response.json()
+  expect(results[0].result.data.online).toBe(true)
+  expect(results[1].error.data.httpStatus).toBe(401)
+})
+
+it.each(['system.health?note=content.getStoryBody', 'content.getStoryBodyExtra', 'other/content.getStoryBody'])('leaves unrelated paths unchanged (%s)', async (path) => {
+  const response = await fetch(`${base}/${path}`)
+
+  expect(response.headers.get('cache-control')).toBeNull()
 })

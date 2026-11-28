@@ -113,6 +113,17 @@ it('replaces a private attachment card and blocks matching pasted links after ac
   expect(mocks.info.mock.calls).toEqual([['无权打开此机密附件！'], ['无权打开此机密附件！']])
 })
 
+it('removes private text from the mounted body before its cached source is refreshed', async () => {
+  const wrapper = await mount_preview({ markdown: '<good>PRIVATE_TEXT</good>', canReadPrivate: true })
+  expect(wrapper.get('.private-block').text()).toContain('PRIVATE_TEXT')
+
+  await wrapper.setProps({ canReadPrivate: false })
+  await flushPromises()
+
+  expect(wrapper.get('.content-placeholder-denied').text()).toBe('你无权查看此处的机密内容')
+  expect(wrapper.html()).not.toContain('PRIVATE_TEXT')
+})
+
 it('keeps the lightbox closed for a plain body without images', async () => {
   const wrapper = await mount_preview({ markdown: '没有图片的正文' })
   expect(wrapper.find('img[data-preview-index]').exists()).toBe(false)

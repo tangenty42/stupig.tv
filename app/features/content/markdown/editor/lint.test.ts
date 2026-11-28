@@ -1,10 +1,27 @@
 import { Text } from '@codemirror/state'
 import { private_cover_error_message } from '@shared/content-markdown'
 import { expect, it } from 'vitest'
-import { build_diagnostics, story_lint_config } from './lint'
+import { build_diagnostics, diagnostics_to_items, story_lint_config } from './lint'
 
 const limits = { titleMaxLength: 100, labelMaxBytes: 100, descMaxBytes: 100, coverMaxBytes: 100, markdownMaxBytes: 10000 }
 const config = story_lint_config(limits, [], null)
+
+it('reports body spacing warnings at editor offsets and skips front matter in a CRLF document', () => {
+  const private_chip = '<good>标记</good>'
+  const lines = ['---', 'title: 前**标题**后', '---', '', '😀前`代码`后', `前${private_chip}后`]
+  const doc = Text.of(lines)
+  const warnings = build_diagnostics(lines.join('\r\n'), doc, config).filter(item => item.source === 'inline-spacing')
+  const from = doc.line(5).from + '😀前'.length
+  const chip_from = doc.line(6).from + '前'.length
+  expect(warnings).toEqual([
+    expect.objectContaining({ from, to: from + '`代码`'.length, severity: 'warning' }),
+    expect.objectContaining({ from: chip_from, to: chip_from + private_chip.length, severity: 'warning' }),
+  ])
+  expect(diagnostics_to_items(warnings, doc)).toEqual([
+    expect.objectContaining({ from, line: 5, severity: 'warning' }),
+    expect.objectContaining({ from: chip_from, line: 6, severity: 'warning' }),
+  ])
+})
 
 it('groups story, attachment and iframe diagnostics under outer-refs', () => {
   const source = [

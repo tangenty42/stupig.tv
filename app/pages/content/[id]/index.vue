@@ -7,7 +7,7 @@
         正文
       </MyDivider>
 
-      <MyHeightSection tag="section" class="section-card-collapse mt-6">
+      <MyHeightSection tag="section" class="mt-6">
         <MyContentMarkdownPreview :markdown="story.markdown" :story-id="story.id" :attachments="workspace_attachments" :folders="workspace_folders" :stories="stories ?? []" :can-read-private="story.private_readable && can_read_private" folder-openable @folder-open="open_attachment_folder" />
       </MyHeightSection>
 
@@ -16,7 +16,7 @@
           事件日历
         </MyDivider>
 
-        <MyHeightSection tag="section" class="section-card-collapse mt-6">
+        <MyHeightSection tag="section" class="mt-6">
           <MyContentStoryCalendar
             :stories="stories ?? []"
             :highlight_id="story.id"
@@ -29,16 +29,16 @@
         附件
       </MyDivider>
 
-      <MyHeightSection ref="attachment_section" tag="section" class="section-card-collapse mt-6">
+      <MyHeightSection ref="attachment_section" tag="section" class="mt-6">
         <MyContentAttachmentWorkspace :controller="attachment_panel" layout="stack" />
       </MyHeightSection>
     </template>
 
-    <div v-else-if="story_loading" class="section-card-collapse flex justify-center py-12 text-slate-500 dark:text-slate-400" role="status" aria-label="正在加载档案">
+    <div v-else-if="story_loading" class="flex justify-center py-12 text-slate-500 dark:text-slate-400" role="status" aria-label="正在加载档案">
       <MyIcon name="lucide:loader-circle" size="3rem" class="animate-spin" />
     </div>
-    <MyContentListLoadError v-else-if="story_error" class="section-card-collapse py-12" @retry="retry_story" />
-    <div v-else class="section-card-collapse py-12 text-center text-slate-500 dark:text-slate-400">
+    <MyContentListLoadError v-else-if="story_error" class="py-12" @retry="retry_story" />
+    <div v-else class="py-12 text-center text-slate-500 dark:text-slate-400">
       档案不存在或已被删除
     </div>
   </div>
@@ -53,6 +53,10 @@ import { content_browser_navigation } from '~/features/content/browser-navigatio
 import { format_event_range } from '~/features/content/event'
 import { useContentStories, useContentStory } from '~/features/content/stories'
 import { story_front_cover_url } from '~/features/content/story-cover'
+
+// The HTML and hydration payload contain the current viewer's Markdown projection.
+if (import.meta.server)
+  useResponseHeader('Cache-Control').value = 'private, no-store'
 
 const route = useRoute()
 const { user } = useAuth()

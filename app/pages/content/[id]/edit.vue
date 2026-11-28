@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-12 pb-12 pt-8">
-    <div v-if="private_blocked" class="section-card-collapse py-12 text-center text-slate-500 dark:text-slate-400">
+    <div v-if="private_blocked" class="py-12 text-center text-slate-500 dark:text-slate-400">
       编辑云端草稿需要『蠢猪档案·完全』权限
     </div>
 
@@ -38,7 +38,7 @@
             </template>
           </MyContentStoryHeader>
 
-          <MyHeightSection tag="section" class="section-card-collapse mt-6">
+          <MyHeightSection tag="section" class="mt-6">
             <MyContentMarkdownEditor
               ref="markdown_editor"
               v-model="markdown"
@@ -96,7 +96,7 @@
           <MyHeightSection
             v-show="markdown_editor?.editor_mode !== 'preview'"
             tag="section"
-            class="section-card-collapse transition-colors mt-6"
+            class="mt-6 transition-colors"
           >
             <MyContentAttachmentWorkspace v-if="is_edit" :controller="attachment_panel" />
             <div v-else class="py-10 text-center text-sm text-slate-400 dark:text-slate-500">
@@ -106,11 +106,11 @@
         </div>
       </div>
 
-      <MyContentListLoadError v-else-if="draft_open_error === 'failed'" key="load-failed" class="section-card-collapse py-12" @retry="retry_draft_open" />
-      <div v-else-if="draft_open_error" key="unavailable" class="section-card-collapse py-12 text-center text-slate-500 dark:text-slate-400">
+      <MyContentListLoadError v-else-if="draft_open_error === 'failed'" key="load-failed" class="py-12" @retry="retry_draft_open" />
+      <div v-else-if="draft_open_error" key="unavailable" class="py-12 text-center text-slate-500 dark:text-slate-400">
         {{ draft_open_error === 'forbidden' ? '当前身份无权访问云端草稿' : '云端草稿不存在或已被删除' }}
       </div>
-      <div v-else key="loading" class="section-card-collapse flex flex-col items-center gap-4 py-12 text-center text-slate-500 dark:text-slate-400" role="status">
+      <div v-else key="loading" class="flex flex-col items-center gap-4 py-12 text-center text-slate-500 dark:text-slate-400" role="status">
         <MyIcon name="lucide:loader-circle" size="3rem" class="animate-spin" />
         正在连接云端草稿……
       </div>

@@ -175,11 +175,13 @@ function story_viewer_key(viewer: AuthUser | null | undefined) {
 /** Hash the viewer's actual representation; hidden source bytes never enter guest hashes. */
 function format_story_body(story: StoryRow, viewer: AuthUser | null, presentation: { url: string, image: ContentStoryAttachment['image'] } | undefined, title_revision: number): ContentStoryBody {
   const private_readable = has_permission(viewer, 'content_access', 'private_read')
+  const visible_markdown = private_readable ? story.markdown : redact_private_content(story.markdown)
   const body = {
     id: story.id, title: story.title, labels: parse_labels(story.label),
     event_precision: story.event_precision, event_dates: parse_event_dates(story.event_dates),
-    markdown: private_readable ? story.markdown : redact_private_content(story.markdown),
-    has_private: has_private_content(story.markdown), private_readable,
+    markdown: visible_markdown,
+    has_private: private_readable ? has_private_content(story.markdown) : visible_markdown !== story.markdown,
+    private_readable,
     revision: story.revision, created_at: story.created_at, updated_at: story.updated_at,
     viewer_key: story_viewer_key(viewer), ... format_desc_cover(story, presentation),
   }

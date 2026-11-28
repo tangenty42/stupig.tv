@@ -16,7 +16,9 @@ const config = story_lint_config({ titleMaxLength: 100, labelMaxBytes: 100, desc
 
 function parse(source: string) {
   const state = EditorState.create({ doc: source, extensions: [editor_markdown_lang] })
-  const tree = syntaxTree(state)
+  // These assertions inspect mounted HTML nodes, which can finish after
+  // CodeMirror's initial incremental parse budget.
+  const tree = editor_markdown_lang.language.parser.parse(state.doc.toString())
   const nodes: { name: string, from: number, to: number, text: string }[] = []
   // Overlay languages are reached through resolveInner, not the outer cursor.
   const seen = new Set<string>()
@@ -31,6 +33,42 @@ function parse(source: string) {
   }
   return { state, tree, nodes }
 }
+
+it('keeps both links in the documented nested attachment label at their exact source positions', () => {
+  const inner = '[<good>对的对的</good> 这期神了](att://刀剑神域_16.5章.txt)'
+  const outer = `[${inner}](att://懒得编名字了.txt)`
+  const prefix = `${metadata}😀前文`
+  const { nodes } = parse(`${prefix}${outer}后文`)
+  expect(nodes.filter(node => node.name === 'Link')).toEqual([
+    { name: 'Link', text: outer, from: prefix.length, to: prefix.length + outer.length },
+    { name: 'Link', text: inner, from: prefix.length + 1, to: prefix.length + 1 + inner.length },
+  ])
+  expect(nodes.filter(node => node.name === 'URL').map(node => node.text))
+    .toEqual(['att://刀剑神域_16.5章.txt', 'att://懒得编名字了.txt'])
+  expect(nodes.some(node => node.name === 'TagName' && node.text === 'good')).toBe(true)
+})
+
+it('groups a complex label and destination without mistaking other brackets for the label end', () => {
+  const link = '[嵌[括号] `x[y]` <span title="x]">试</span> **粗**](https://example.com/a_(b) \'标题\')'
+  const { nodes } = parse(`${metadata}前${link}后`)
+  expect(nodes.find(node => node.name === 'Link')?.text).toBe(link)
+  expect(nodes.find(node => node.name === 'InlineCode')?.text).toBe('`x[y]`')
+  expect(nodes.find(node => node.name === 'StrongEmphasis')?.text).toBe('**粗**')
+  expect(nodes.find(node => node.name === 'URL')?.text).toBe('https://example.com/a_(b)')
+  expect(nodes.find(node => node.name === 'LinkTitle')?.text).toBe('\'标题\'')
+})
+
+it.each([
+  ['[字[括]标题][out]', '[out]: att://b', ['[out]']],
+  ['[[内][inner]][outer]', '[inner]: att://a\n[outer]: att://b', ['[inner]', '[outer]']],
+  ['[字\\[括\\]][]', '[字\\[括\\]]: att://b', ['[]']],
+])('keeps reference ids distinct from brackets in the label of %s', (link, definitions, labels) => {
+  const { nodes } = parse(`${metadata}前${link}后\n\n${definitions}`)
+  expect(nodes.find(node => node.name === 'Link')?.text).toBe(link)
+  const end = metadata.length + 1 + link.length
+  expect(nodes.filter(node => node.name === 'LinkLabel' && node.to <= end).map(node => node.text))
+    .toEqual(labels)
+})
 
 it('recognizes both Setext levels without turning metadata or separated rules into headings', () => {
   const source = `${metadata}一级 *标题*\n===\n\n二级标题\n---\n\n---\n\n正文\n`

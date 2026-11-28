@@ -29,7 +29,7 @@
     </MyDialog>
     <MyContentDeleteImpact
       v-model:visible="delete_visible" :impact="delete_impact"
-      :draft="draft_delete_references" draft-checked @confirm="submit_delete"
+      :draft="draft_delete_references" @confirm="submit_delete"
     />
     <MyDialog v-model:visible="replace_visible" header="替换">
       <div

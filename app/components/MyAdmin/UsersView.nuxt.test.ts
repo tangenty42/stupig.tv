@@ -139,8 +139,8 @@ it('groups the command and list controls and keeps each selectable result in its
   expect(Number.isFinite(Date.parse(wrapper.get('time').attributes('datetime')!))).toBe(true)
   const sections = wrapper.findAll('section[aria-labelledby]')
   expect(sections.map(section => section.get('h2').text())).toEqual(['命令', '用户列表'])
-  expect(sections[0]!.get('.p-card').find('input[role="combobox"]').exists()).toBe(true)
-  const controls = sections[1]!.get('.p-card')
+  expect(sections[0]!.get(':scope > .card').find('input[role="combobox"]').exists()).toBe(true)
+  const controls = sections[1]!.get(':scope > .card')
   expect(controls.find('[aria-label="批量操作"]').exists()).toBe(true)
   expect(controls.find('nav[aria-label="用户列表分页"]').exists()).toBe(true)
   expect(controls.find('.admin-user-card').exists()).toBe(false)
@@ -203,6 +203,32 @@ it('drops previous targets immediately on a page or filter change, including aft
   const new_card = wrapper.getComponent(UserCard)
   expect(new_card.props('user').id).toBe(9)
   expect(new_card.props('selected')).toBe(false)
+})
+
+it('shows the selected permission level and omits the permission badge title', async () => {
+  const wrapper = await open(true, [{
+    id: 9, username: '另一只猪', is_admin: false,
+    permissions: [{ field: 'content_access', level: 'private_read' }],
+  }])
+  const card = wrapper.findAllComponents(UserCard)[1]!
+  const badge = card.get('.badge-info-outlined')
+  expect(badge.text()).toBe('蠢猪档案·机密可读')
+  expect(badge.attributes('title')).toBeUndefined()
+
+  await card.get('button[aria-label="修改权限"]').trigger('click')
+  const dialog = wrapper.get('[role="dialog"][aria-label="修改权限"]')
+  const [admin_levels, content_levels] = dialog.findAll('[role="group"]')
+  const admin_unassigned = '无权访问控制台、不能以管理员身份访问用户主页'
+  const content_unassigned = '无权查看蠢猪档案的机密内容、不能管理蠢猪档案'
+  expect(dialog.text()).toContain(admin_unassigned)
+  expect(dialog.text()).toContain('查看蠢猪档案完整的机密内容、附件')
+  expect(dialog.text()).not.toContain(content_unassigned)
+
+  await admin_levels!.findAll('button').find(button => button.text() === '只读')!.trigger('click')
+  await content_levels!.findAll('button').find(button => button.text() === '未授予')!.trigger('click')
+  expect(dialog.text()).toContain('也可读取用户主页私密信息')
+  expect(dialog.text()).not.toContain(admin_unassigned)
+  expect(dialog.text()).toContain(content_unassigned)
 })
 
 it('clears open management controls on downgrade and the list itself on a denied refresh', async () => {

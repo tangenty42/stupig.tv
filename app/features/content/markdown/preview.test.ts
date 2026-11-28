@@ -25,16 +25,17 @@ function setup(source: string, public_view = false) {
   const folders = ref<string[]>([])
   const folder_openable = ref(false)
   const public_mode = ref(public_view)
+  const can_read_private = ref(true)
   const scope = effectScope()
   scopes.push(scope)
   const result = scope.run(() => useStoryPreview(() => markdown.value, {
     story_id: () => 1, attachments: () => attachments.value, stories: () => [],
     folders: () => folders.value,
     static_url: path => `https://static.test${path}`, lqip_max_bytes: 1024, folder_card_openable: () => folder_openable.value,
-    can_read_private: () => true,
+    can_read_private: () => can_read_private.value,
     public_view: () => public_mode.value,
   }))!
-  return { ... result, markdown, attachments, folders, folder_openable, public_mode, unmount: () => scope.stop() }
+  return { ... result, markdown, attachments, folders, folder_openable, public_mode, can_read_private, unmount: () => scope.stop() }
 }
 
 it('reacts to workspace directory creation, rename and deletion without needing child files', () => {
@@ -92,6 +93,20 @@ it('renders visible videos without requesting metadata', () => {
   preview.public_mode.value = false
   expect(preview.render_result.value.html).toContain('player.bilibili.com')
   expect(boundary.api).not.toHaveBeenCalled()
+})
+
+it('redacts a cached full body when private read permission is revoked', () => {
+  const source = '公开前文\n\n<good>PRIVATE_TEXT</good>\n\n公开后文'
+  const preview = setup(source)
+  expect(preview.render_result.value.html).toContain('PRIVATE_TEXT')
+
+  preview.can_read_private.value = false
+
+  expect(preview.body_markdown.value).not.toContain('PRIVATE_TEXT')
+  expect(preview.render_result.value.html).not.toContain('PRIVATE_TEXT')
+  expect(preview.render_result.value.html).toContain('你无权查看此处的机密内容')
+  expect(preview.render_result.value.html).toContain('公开后文')
+  expect(preview.markdown.value).toBe(source)
 })
 
 async function settle() {

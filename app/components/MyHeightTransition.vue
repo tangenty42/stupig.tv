@@ -9,6 +9,11 @@
   </div>
 </template>
 
+<script lang="ts">
+// Share a single preference listener across lists with many transitions.
+const useHeightMotionPreference = createSharedComposable(usePreferredReducedMotion)
+</script>
+
 <script setup lang="ts">
 const props = withDefaults(defineProps<{
   active?: boolean
@@ -26,6 +31,8 @@ const props = withDefaults(defineProps<{
 
 const containerRef = ref<HTMLElement | null>(null)
 const innerRef = ref<HTMLElement | null>(null)
+const motionPreference = useHeightMotionPreference()
+const canAnimate = computed(() => props.active && motionPreference.value !== 'reduce')
 
 let observer: ResizeObserver | null = null
 let cleanupTimer: ReturnType<typeof setTimeout> | null = null
@@ -58,7 +65,7 @@ function removeTransitionListener() {
 }
 
 function resetContainerStyles(container: HTMLElement) {
-  if (props.keepExplicitHeight)
+  if (props.keepExplicitHeight && motionPreference.value !== 'reduce')
     container.style.height = `${targetHeight}px`
   else
     container.style.height = ''
@@ -140,7 +147,7 @@ function stopAll() {
 function startObserving() {
   const container = containerRef.value
   const inner = innerRef.value
-  if (! container || ! inner || ! props.active)
+  if (! container || ! inner || ! canAnimate.value)
     return
 
   targetHeight = inner.getBoundingClientRect().height
@@ -150,7 +157,7 @@ function startObserving() {
 
   observer = new ResizeObserver((entries) => {
     const entry = entries[0]
-    if (! entry || ! props.active)
+    if (! entry || ! canAnimate.value)
       return
 
     const nextHeight = entry.contentRect.height
@@ -168,18 +175,15 @@ onMounted(() => {
   startObserving()
 })
 
-watch(() => props.active, async (active) => {
+watch([() => props.active, motionPreference], () => {
   if (! import.meta.client)
     return
 
-  if (active) {
-    await nextTick()
+  if (canAnimate.value)
     startObserving()
-    return
-  }
-
-  stopAll()
-})
+  else if (observer || motionPreference.value === 'reduce')
+    stopAll()
+}, { flush: 'post' })
 
 watch(() => [props.duration, props.easing, props.threshold, props.keepExplicitHeight], () => {
   if (! import.meta.client)

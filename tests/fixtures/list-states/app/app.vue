@@ -17,7 +17,7 @@
     </header>
 
     <div class="mx-auto mt-8 space-y-8" :class="{ 'max-w-[340px]': narrow }">
-      <section class="section-card-collapse space-y-4" aria-labelledby="published-title">
+      <section class="space-y-4" aria-labelledby="published-title">
         <h2 id="published-title">
           已发布档案
         </h2>
@@ -32,7 +32,7 @@
         />
       </section>
 
-      <section class="section-card-collapse space-y-4" aria-labelledby="draft-title">
+      <section class="space-y-4" aria-labelledby="draft-title">
         <h2 id="draft-title">
           未发布草稿
         </h2>
@@ -41,7 +41,7 @@
         </Suspense>
       </section>
 
-      <section class="section-card-collapse space-y-4" aria-labelledby="attachments-title">
+      <section class="space-y-4" aria-labelledby="attachments-title">
         <h2 id="attachments-title">
           附件
         </h2>

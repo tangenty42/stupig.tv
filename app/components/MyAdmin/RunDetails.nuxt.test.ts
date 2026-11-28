@@ -171,9 +171,9 @@ it('uses local execution and capacity figures and keeps zero percentiles distinc
   expect(process!.findAll('dt').map(field => field.text())).toEqual(['已运行', '常驻内存', '累计 CPU 时间'])
   expect(process!.findAll('dd').map(field => field.text())).toEqual(['3 天 2 小时', '432 MB', '12 秒'])
   expect(process!.text()).toContain('执行器正在关闭')
-  const quota_heading = process!.find('section [id]')
+  const quota_heading = process!.get('.quota-heading[id]')
   expect(quota_heading.text()).toBe('后台并发名额')
-  expect(process!.find('section').attributes('aria-labelledby')).toBe(quota_heading.attributes('id'))
+  expect(quota_heading.element.closest('section')?.getAttribute('aria-labelledby')).toBe(quota_heading.attributes('id'))
   expect(process!.findAll('[role="progressbar"]').map(bar => [bar.attributes('aria-label'), bar.attributes('aria-valuenow'), bar.attributes('aria-valuetext')])).toEqual([
     ['对象存储并发占用', '100', '已用 2，容量 2'], ['边缘服务并发占用', '25', '已用 1，容量 4'],
     ['图片处理并发占用', '0', '已用 0，容量 2'], ['同步通知并发占用', '0', '已用 0，容量 1'],

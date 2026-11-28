@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CONTENT_PRIVATE_BLOCK_PLACEHOLDER, CONTENT_PRIVATE_INLINE_PLACEHOLDER, has_private_content, redact_private_content, redact_private_content_with_source_map } from './content-private'
+import { CONTENT_PRIVATE_BLOCK_PLACEHOLDER, CONTENT_PRIVATE_INLINE_PLACEHOLDER, has_private_content, private_content_boundary_scan, redact_private_content, redact_private_content_with_source_map } from './content-private'
 
 const B = CONTENT_PRIVATE_BLOCK_PLACEHOLDER
 const I = CONTENT_PRIVATE_INLINE_PLACEHOLDER
@@ -41,11 +41,9 @@ describe('has_private_content', () => {
     expect(has_private_content('```\n<good>x</good>\n```\n')).toBe(false)
   })
 
-  it('is false for an unclosed private element', () => {
-    // The tokenizer only claims matched open/close pairs; an unclosed tag
-    // falls back to plain text (and the linter blocks saving it anyway).
-    expect(has_private_content('a\n\n<good>\nx\n')).toBe(false)
-    expect(has_private_content('before <good>x\n')).toBe(false)
+  it('treats an unclosed private element as protected', () => {
+    expect(has_private_content('a\n\n<good>\nx\n')).toBe(true)
+    expect(has_private_content('before <good>x\n')).toBe(true)
   })
 })
 
@@ -104,9 +102,13 @@ describe('redact_private_content', () => {
       .toBe('```\n<good>x</good>\n```\n')
   })
 
-  it('leaves an unclosed element intact rather than guessing its extent', () => {
+  it('covers an unclosed private element through the end of the document', () => {
     const doc = 'a\n\n<good>\nsecret\n'
-    expect(redact_private_content(doc)).toBe(doc)
+    expect(redact_private_content(doc)).toBe(`a\n\n${B}`)
+    expect(redact_private_content('before <good>secret\n')).toBe(`before ${I}`)
+    expect(private_content_boundary_scan(doc).diagnostics).toEqual([
+      { from: doc.indexOf('good'), to: doc.indexOf('good') + 4, message: '缺少闭合标签 </good>' },
+    ])
   })
 
   it('replaces private elements inside html wrappers', () => {
@@ -125,6 +127,83 @@ describe('redact_private_content', () => {
     const redacted = redact_private_content(doc)
     expect(redacted).not.toContain('good')
     expect(redacted).not.toContain('secret')
+  })
+})
+
+describe('authoritative privacy boundaries', () => {
+  it.each([
+    '<good>\n`</good>`\nPRIVATE_SENTINEL\n</good>',
+    '<good>\n```html\n</good>\n```\nPRIVATE_SENTINEL\n</good>',
+    '> <good>\r\n> ```html\r\n> </good>\r\n> ```\r\n> PRIVATE_SENTINEL\r\n> </good>',
+    '100. <good>\n     ```html\n     </good>\n     ```\n     PRIVATE_SENTINEL\n     </good>',
+    '<good>\n<!-- </good> -->\nPRIVATE_SENTINEL\n</good>',
+    '<good>\n<span title="</good>">PRIVATE_SENTINEL</span>\n</good>',
+    '<good>\n[示例](/doc "literal </good>") PRIVATE_SENTINEL\n</good>',
+    '<center title="有 > 的引号">\n    <good>PRIVATE_SENTINEL</good>\n</center>',
+    '<pre><good>PRIVATE_SENTINEL</good></pre>',
+    '<table><tr><td><good>PRIVATE_SENTINEL</good></td></tr></table>',
+    '| 甲 | 乙 |\n| --- | --- |\n| <good>PRIVATE_SENTINEL</good> | <good>PRIVATE_SENTINEL</good> |',
+    '![甲 <good>PRIVATE_SENTINEL</good>](a.png)![甲 <good>PRIVATE_SENTINEL</good>](a.png)',
+    '[[内层<good>PRIVATE_SENTINEL</good>](a.txt)](b.txt)',
+  ])('redacts all real private text while retaining later public prose: %#', (body) => {
+    const source = `${body}\n\nPublic tail`
+    const analysis = private_content_boundary_scan(source)
+    expect(analysis.diagnostics).toEqual([])
+    expect(has_private_content(source)).toBe(true)
+    const visible = redact_private_content_with_source_map(source)
+    expect(visible.markdown).not.toContain('PRIVATE_SENTINEL')
+    expect(visible.markdown).toContain('Public tail')
+    const line = visible.markdown.split('\n').indexOf('Public tail')
+    expect(visible.source_lines?.[line]).toBe(source.split('\n').indexOf('Public tail'))
+  })
+
+  it('keeps a literal image example without missing the same syntax in real captions', () => {
+    const caption = '![same <good>sample</good>](x.png)'
+    expect(redact_private_content(`\`${caption}\` ${caption} ${caption}`))
+      .toBe(`\`${caption}\` ![same ${I}](x.png) ![same ${I}](x.png)`)
+  })
+
+  it('does not treat rules around body content as a second public summary', () => {
+    const source = '---\ntitle: public\n---\n---\n\n<good>\nPRIVATE_SENTINEL\n\n---\n\nmore private\n</good>\nPublic tail'
+    expect(private_content_boundary_scan(source).diagnostics).toEqual([])
+    expect(redact_private_content(source)).toBe(`---\ntitle: public\n---\n---\n\n${B}\nPublic tail`)
+  })
+
+  it('keeps protection open across a literal close inside indented code', () => {
+    const source = '<good>\n\n    </good>\n\nPRIVATE_SENTINEL'
+    expect(private_content_boundary_scan(source).diagnostics).toEqual([
+      { from: 1, to: 5, message: '缺少闭合标签 </good>' },
+    ])
+    expect(redact_private_content(source)).toBe(B)
+  })
+
+  it.each([
+    'PRIVATE_SENTINEL</good>',
+    '<good id="unsupported">PRIVATE_SENTINEL</good>',
+    '<good/>PRIVATE_SENTINEL',
+    '<good="unsupported">PRIVATE_SENTINEL',
+    '<div><good>PRIVATE_SENTINEL</div></good>',
+    '<good><div title="bad </good> PRIVATE_SENTINEL',
+    '[<good>PRIVATE_SENTINEL](/link) tail</good>',
+    '| 甲 | 乙 |\n| --- | --- |\n| <good>PRIVATE_SENTINEL | also private</good> |',
+    '> <good>PRIVATE_SENTINEL\n\nalso private</good>',
+  ])('covers the whole body when a privacy boundary is ambiguous: %#', (body) => {
+    const summary = '---\r\ntitle: public\r\n---\r\n'
+    const source = summary + body
+    expect(private_content_boundary_scan(source).diagnostics.length).toBeGreaterThan(0)
+    expect(redact_private_content(source)).toBe(summary + B)
+  })
+
+  it.each([
+    '<!-- <good>literal</good> -->',
+    '<span title="<good>literal</good>">public</span>',
+    '\\<good>literal\\</good>',
+    '    <good>literal</good>',
+    '<textarea><good>literal</good></textarea>',
+  ])('preserves literal examples outside a private range: %#', (body) => {
+    expect(private_content_boundary_scan(body).diagnostics).toEqual([])
+    expect(has_private_content(body)).toBe(false)
+    expect(redact_private_content(body)).toBe(body)
   })
 })
 

@@ -336,12 +336,14 @@ function on_preview_keydown(event: KeyboardEvent) {
   @apply my-1 inline-flex min-w-0 max-w-full flex-nowrap items-center gap-2 rounded-sm px-2.5 py-1 align-middle text-sm font-medium leading-5 no-underline transition-[filter] duration-300;
   --card-icon-color: var(--content-accent-neutral);
   --card-accent: var(--card-icon-color);
+  --card-underline-width: 4px;
   background-color: var(--content-card-surface);
 }
 
 .story-body :deep(a.link-card[href]),
-.story-body :deep(.link-card[data-folder-card]) {
-  border-bottom: 4px solid var(--card-accent);
+.story-body :deep(.link-card[data-folder-card]),
+.story-body :deep(.link-group) {
+  border-bottom: var(--card-underline-width) solid var(--card-accent);
 }
 
 .story-body :deep(a.link-card[href]:hover),
@@ -397,6 +399,91 @@ function on_preview_keydown(event: KeyboardEvent) {
 
 .story-body :deep(.link-chip) .link-card-open {
   @apply ml-[0.4em];
+}
+
+.story-body :deep(.link-group) {
+  position: relative;
+  isolation: isolate;
+  pointer-events: none;
+  --link-group-hover-surface: var(--content-card-surface);
+}
+
+.story-body :deep(.link-group-action) {
+  @apply ml-[0.25em] inline-flex size-6 items-center justify-center align-middle;
+  border-radius: inherit;
+}
+
+.story-body :deep(.link-group-action .link-card-open) {
+  @apply ml-0;
+}
+
+.story-body :deep(.link-group-action > a) {
+  @apply inline-flex size-full items-center justify-center;
+  border-radius: inherit;
+}
+
+/* The outer anchor owns the exposed card surface. Controls in its label
+   retain their own hit areas and sit above that surface in paint order. */
+.story-body :deep(.link-group > .link-group-action > a[href]),
+.story-body :deep(.link-group > .link-card-label a[href]),
+.story-body :deep(.link-group > .link-card-label button),
+.story-body :deep(.link-group > .link-card-label details),
+.story-body :deep(.link-group > .link-card-label iframe),
+.story-body :deep(.link-group > .link-card-label [controls]),
+.story-body :deep(.link-group > .link-card-label [tabindex]),
+.story-body :deep(.link-group > .link-card-label .carousel-shell) {
+  pointer-events: auto;
+}
+
+.story-body :deep(.link-group > .link-group-action > a[href])::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  bottom: calc(-1 * var(--card-underline-width));
+  left: 0;
+  border-radius: inherit;
+  padding-bottom: var(--card-underline-width);
+  background-clip: content-box;
+}
+
+.story-body :deep(.link-group > .link-group-action > a[href]:focus) {
+  outline: none;
+}
+
+.story-body :deep(.link-group > .link-group-action > a[href]:focus)::after {
+  outline: 2px solid var(--card-accent);
+  outline-offset: 2px;
+}
+
+.story-body :deep(.link-group > .link-group-action > a[href]:focus:not(:focus-visible))::after {
+  outline: none;
+}
+
+/* Earlier engines can still highlight the stretched surface independently
+   of its nested controls. Engines with :has share the full-card effect. */
+.story-body :deep(.link-group > .link-group-action > a[href]:hover)::after {
+  background-color: var(--link-group-hover-surface);
+  filter: brightness(0.9);
+}
+
+.dark .story-body :deep(.link-group > .link-group-action > a[href]:hover)::after {
+  filter: brightness(1.25);
+}
+
+@supports selector(:has(*)) {
+  .story-body :deep(.link-group) {
+    --link-group-hover-surface: transparent;
+  }
+
+  .story-body :deep(.link-group:has(> .link-group-action > a[href]:hover, > .link-group-action > a[href]:focus-visible)) {
+    @apply brightness-90;
+  }
+
+  .dark .story-body :deep(.link-group:has(> .link-group-action > a[href]:hover, > .link-group-action > a[href]:focus-visible)) {
+    @apply brightness-125;
+  }
 }
 
 .story-body :deep(.private-block),
