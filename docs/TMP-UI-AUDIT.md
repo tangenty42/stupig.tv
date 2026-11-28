@@ -234,7 +234,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 各业务图标 | `MyIcon` | 按调用方传入 Iconify 名称 | 只负责显示图标；可见文字完全由周围业务提供。[MyIcon.vue](../app/components/MyIcon.vue) | 无文案 | ☐ 待审 |
 | 状态、标签和权限区 | `MyBadge` | 按 type、outlined、button 属性 | 切换颜色、描边和按钮形态，正文来自 slot。[MyBadge.vue](../app/components/MyBadge.vue) | `${slot内容}` | ☐ 待审 |
-| 权限徽标 | `MyPermissionBadge` | 有权限授权 | 钥匙图标加权限名和级别；描述只在原生 hover title 中出现。[MyPermissionBadge.vue](../app/components/MyPermissionBadge.vue) | `${权限名}·${级别}`，例：`控制台·只读` | ☐ 待审 |
+| 权限徽标 | `MyPermissionBadge` | 有权限授权 | 钥匙图标加权限名和级别。[MyPermissionBadge.vue](../app/components/MyPermissionBadge.vue) | `${权限名}·${级别}`，例：`控制台·只读` | ☐ 已裁定移除悬停提示，待人工验收 |
 | 各区分隔标题 | `MyDivider` | 有分隔区 | 分隔线中的文字来自 slot。[MyDivider.vue](../app/components/MyDivider.vue) | `${slot内容}`，例：`正文` | ☐ 待审 |
 | 首页等逐字排版 | `MySpacedText` | 有排版文字 | 逐字渲染并保留调用方间距。 | `${slot文字}` | ☐ 待审 |
 | 用户菜单等高度变化区域 | `MyHeightSection`／`MyHeightTransition` | 内容展开、收起或高度改变 | 提供高度过渡，不添加业务内容。[MyHeightSection.vue](../app/components/MyHeightSection.vue)、[MyHeightTransition.vue](../app/components/MyHeightTransition.vue) | 无文案 | ☐ 待审 |
@@ -401,7 +401,9 @@
 | 认证弹窗 | 底部操作 | 常显 | 关闭弹窗清理填写状态。提交时禁止关闭并显示对应按钮的转圈。 | `保存`；符合条件时 `移除认证` | ☐ 待人工验收 |
 | 权限弹窗 | 标题与目标 | 非管理员用户的修改权限入口 | 用户名用描边 `MyBadge`，下方逐项列出权限。[UsersView.vue](../app/components/MyAdmin/UsersView.vue#L181) | `修改权限`；`用户 ${username}` | ☐ 已实现，待人工验收 |
 | 权限弹窗 | 权限级别选择 | 弹窗打开 | 每项右侧 SelectButton，包含未授予和可授予级别。 | `未授予`；级别如 `只读`／`完全`／`机密可读` | ☐ 待审 |
-| 权限弹窗 | 动态级别描述 | 选择级别 | 有选择时显示级别描述，否则显示权限项默认描述。 | `${权限或级别描述}` | ☐ 待审 |
+| 权限弹窗 | 级别说明 | 当前选中已授予级别 | 显示当前选中级别的说明。 | `${级别描述}` | ☐ 待审 |
+| 权限弹窗 | 控制台未授予 | 控制台当前选中『未授予』 | 权限名下方说明当前不可用的操作。 | `无权访问控制台、不能以管理员身份访问用户主页` | ☐ 已裁定，待人工验收 |
+| 权限弹窗 | 蠢猪档案未授予 | 蠢猪档案当前选中『未授予』 | 权限名下方说明当前不可用的操作。 | `无权查看蠢猪档案的机密内容、不能管理蠢猪档案` | ☐ 已裁定，待人工验收 |
 | 权限弹窗 | 底部操作 | 常显 | 底部只有『保存』。提交时禁止关闭并显示转圈。 | `保存` | ☐ 待人工验收 |
 | 权限保存成功 | 成功 toast | 请求成功 | 目标用户名用描边 `MyBadge`。 | `已更新 ${name} 的权限`，例：`已更新 小明 的权限` | ☐ 已实现，待人工验收 |
 

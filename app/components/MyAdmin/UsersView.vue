@@ -410,10 +410,7 @@ function change_page(event: { first: number, rows: number }) {
 
 function permission_description(item: (typeof permission_options)[number]) {
   const level = permission_draft.value[item.field]
-  const definition = level && level !== 'none'
-    ? item.levels.find(candidate => candidate.level === level)
-    : null
-  return definition?.description ?? item.description
+  return item.levels.find(candidate => candidate.level === level)?.description ?? item.unassigned_description
 }
 
 async function perform_command(command: BatchCommand, ids: number[], verified_note?: string | null) {

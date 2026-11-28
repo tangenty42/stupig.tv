@@ -11,7 +11,7 @@ export interface PermissionLevelDefinition {
 export interface PermissionDefinition {
   field: string
   name: string
-  description: string
+  unassigned_description: string
   /** 按权限从低到高排列，高级别蕴含低级别 */
   levels: readonly PermissionLevelDefinition[]
 }
@@ -20,7 +20,7 @@ export const PERMISSIONS = [
   {
     field: 'admin_access',
     name: '控制台',
-    description: '访问控制台、以管理员身份访问用户主页',
+    unassigned_description: '无权访问控制台、不能以管理员身份访问用户主页',
     levels: [
       { level: 'readonly', name: '只读', description: '可查看用户列表、运行状态及存储异常明细，也可读取用户主页私密信息' },
       { level: 'full', name: '完全', description: '允许对用户的任何管理操作；管理员特有', grantable: false },
@@ -29,7 +29,7 @@ export const PERMISSIONS = [
   {
     field: 'content_access',
     name: '蠢猪档案',
-    description: '查看蠢猪档案的机密内容，或管理蠢猪档案',
+    unassigned_description: '无权查看蠢猪档案的机密内容、不能管理蠢猪档案',
     levels: [
       { level: 'private_read', name: '机密可读', description: '查看蠢猪档案完整的机密内容、附件' },
       { level: 'full', name: '完全', description: '创建、编辑、删除蠢猪档案及其附件' },
@@ -107,7 +107,6 @@ export function resolve_permission_grant(grant: PermissionGrant) {
   const level = definition?.levels.find(item => item.level === grant.level)
   return {
     name: definition?.name ?? grant.field,
-    description: definition?.description ?? '',
     level_name: level?.name ?? grant.level,
   }
 }
