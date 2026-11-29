@@ -123,7 +123,9 @@ export async function create_story(page: Page) {
   // The server may have saved this exact text while the browser is still replaying a lost acknowledgement.
   await expect(page.getByText('草稿已保存，尚未发布', { exact: true })).toBeVisible({ timeout: draft_timeout })
   await page.getByRole('button', { name: '首次发布', exact: true }).click()
-  await expect(page).toHaveURL(/\/content\/\d+(?:\/edit)?$/, { timeout: draft_timeout })
+  await expect(page).toHaveURL(/\/content\/\d+\/edit$/, { timeout: draft_timeout })
+  // The draft view can show 发布 before it unmounts. Only the published-story editor can delete the story.
+  await expect(page.getByRole('button', { name: '删除', exact: true })).toBeEnabled({ timeout: draft_timeout })
   await expect(page.getByRole('button', { name: '发布', exact: true })).toBeVisible()
   await expect(editor).toBeEditable({ timeout: draft_timeout })
   return { title, id: /\/content\/(\d+)/.exec(page.url())![1] }
