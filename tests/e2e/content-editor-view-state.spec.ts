@@ -97,13 +97,11 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
 
   await page.getByRole('button', { name: '退出全屏', exact: true }).click()
   await page.getByRole('button', { name: '微服私访', exact: true }).click()
-  // The surrounding height transition first grows from the inline editor.
-  // Wait for a real scroll range before sending the outer-page wheel input.
+  // Wait for the preview to grow, then scroll the document past the sticky preview.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(1800)
-  await page.mouse.move(1200, 600)
-  await page.mouse.wheel(0, 1100)
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(700)
-  const page_top = await page.evaluate(() => window.scrollY)
+  const page_top = 1100
+  await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), page_top)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(page_top)
   await page.goto('/content')
   await ready(page)
   await page.goto(`/content/${story.id}/edit`)
