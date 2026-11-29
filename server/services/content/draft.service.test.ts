@@ -16,6 +16,7 @@ vi.mock('./story.service', () => ({ create_story: vi.fn(), delete_story: vi.fn()
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: mocks.refresh }))
 
 const { command_draft, create_draft, list_drafts } = await import('./draft.service')
+const { replay_locked_references } = await import('./reference-history.service')
 
 const actor = { id: 1, session_id: 2 } as never
 const id = 'a'.repeat(32)
@@ -110,6 +111,15 @@ describe('command_draft', () => {
     Object.assign(row, { last_command_hash: 'other', last_command_result: '{}' })
     const result = await command_draft(actor, command({ seq: 4, markdown: 'new' }))
     expect(result.receipt).toMatchObject({ ok: false, error: 'command_order' })
+  })
+
+  it('asks to review references before saving a draft whose history is unavailable', async () => {
+    vi.mocked(replay_locked_references).mockResolvedValueOnce({ markdown: 'new', namespace_revision: 1, title_revision: 7,
+      base_namespace_revision: 0, base_title_revision: 7, baseline_unavailable: { namespace: true, title: false }, changes: [], diagnostics: [] })
+    const result = await command_draft(actor, command({ markdown: 'new' }))
+    expect(result.receipt).toMatchObject({ ok: false, error: 'reference_review_required', review_token: expect.any(String),
+      message: '引用历史不可用，请核对引用后再保存草稿' })
+    expect(updates()).toHaveLength(0)
   })
 
   it('refuses to publish when the draft revision changed', async () => {

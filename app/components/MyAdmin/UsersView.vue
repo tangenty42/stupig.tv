@@ -228,6 +228,7 @@ import type { AdminUser } from '@shared/types/user'
 import { has_permission, is_valid_permission_grant, PERMISSIONS } from '@shared/permissions'
 import { get_error_status } from '~/composables/useApi'
 import { TrpcApiError } from '~/composables/useTrpcClient'
+import { render_user_toast_line } from '~/features/admin/user-toast'
 import { useAdminUsers } from '~/features/admin/users'
 import { error_message } from '~/utils/error'
 
@@ -245,7 +246,7 @@ const shortcut_commands = [
   { key: 'DEMOTE', label: '撤销管理员身份', severity: 'secondary', icon: 'lucide:shield-off' },
 ] as const satisfies ReadonlyArray<{ key: BatchCommand, label: string, severity: string, icon: string }>
 
-const { ok, error, grouped_error } = useMyToast()
+const { ok, error, warn } = useMyToast()
 const { user: auth_user } = useAuth()
 
 // admin_access 只读用户可进入后台查看，但所有写操作入口隐藏；完全级别为管理员特有
@@ -476,11 +477,12 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
     if (! current())
       return false
     if (rejected.size) {
-      grouped_error(Array.from(rejected, ([reason, group]) => ({
-        before: '',
-        badge: group.username,
-        after: `${group.count > 1 ? `等 ${group.count} 个用户` : ''}：${reason}`,
-      })))
+      warn(() => Array.from(rejected, ([reason, group]) => render_user_toast_line(
+        '',
+        group.username,
+        `${group.count > 1 ? `等 ${group.count} 个用户` : ''}：${reason}`,
+        reason,
+      )))
     }
     if (stopped)
       error(stopped.error)
@@ -489,7 +491,7 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
       return false
     }
 
-    ok({ before: `${success_map[command]}：`, badge: username, after: ids.length > 1 ? `等，共 ${ids.length} 名用户` : '' })
+    ok(() => render_user_toast_line(`${success_map[command]}：`, username, ids.length > 1 ? `等，共 ${ids.length} 名用户` : ''))
     clear_selection()
     await reload_users()
     return true
@@ -642,7 +644,8 @@ async function submit_permissions() {
     await users_query.set_permissions(target.id, grants)
     if (revision !== management_revision)
       return
-    ok({ before: '已更新', badge: target.username || `#${target.id}`, after: '的权限' })
+    const username = target.username || `#${target.id}`
+    ok(() => render_user_toast_line('已更新', username, '的权限'))
     permission_dialog_visible.value = false
     await reload_users()
   }

@@ -20,8 +20,8 @@ test('takes over after lease expiry when a closed page cannot deliver its releas
     const timing = settings.app.content.draft
     await expect(editor).toBeEditable({ timeout: 2 * timing.keepaliveIntervalMs + 3 * timing.requestTimeoutMs + timing.leaseMarginMs + 5000 })
     await editor.fill(markdown(story.title, 'new owner after expiry'))
-    await second.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(second.getByText('档案已保存', { exact: true })).toBeVisible()
+    await second.getByRole('button', { name: '发布', exact: true }).click()
+    await expect(second.getByText('档案已发布', { exact: true })).toBeVisible()
   }
   finally { await other.close() }
 })

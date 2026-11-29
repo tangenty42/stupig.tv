@@ -63,7 +63,7 @@ eslint 和 vue-tsc 均通过。
 
 | 事项 | 完成条件 |
 | --- | --- |
-| 在开发环境上传一张 HEIC 照片 | 处理成 WebP 并在正文显示；阿里云对 HEIC 的转换此前没有实测过 |
+| 在开发环境上传一张 HEIC 照片 | 2026-11-29 已验收。通过 HTTPS 编辑页向开发桶上传 `qa-libheif.heic`，用 `ffprobe` 核对输入为 HEVC。图片处理完成后，在开发档案 #4 的已发布正文显示。Chrome 中图片请求返回 200，`Content-Type` 为 `image/webp`。[输入样本](https://github.com/strukturag/libheif/blob/master/examples/example.heic) |
 | 在有数据的库上重放删列迁移 | 按 SID#1.2 的迁移演练执行 |
 | 执行删减版迁移并核对 | 生产上档案 12 出现 `寻人启事-xr.jpg`、`寻人启事-whz.jpg`，无权限时正文显示删减版。迁移出的文件没有原图，不能「下载原图」或回退 |
 | 删除旧删减版机制（第二步） | 上一项确认后，删 `redacted_*` 列（新迁移）、图片任务 `redacted` 模式、`delete_redacted` 命令、冲突类别 `redacted`、`role=redacted` 读取和 `redacted-variant.ts` |

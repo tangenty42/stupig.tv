@@ -8,7 +8,7 @@
           </template>
         </Button>
         <div class="ml-auto flex flex-wrap justify-end gap-3">
-          <!-- Page-specific actions (e.g. 删除/保存 on the edit page) replace the default 编辑 link. -->
+          <!-- Page-specific actions (e.g. 删除/发布 on the edit page) replace the default 编辑 link. -->
           <slot name="actions">
             <Button
               v-if="editable && storyId"

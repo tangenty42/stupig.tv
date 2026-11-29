@@ -65,7 +65,7 @@ test('account lifecycle: registration, birthday, avatar, password and logout', a
     await ready(page)
     await expect(avatar).toHaveAttribute('src', source!)
     await expect.poll(() => avatar.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth === 512)).toBe(true)
-    await page.locator('main').getByRole('button', { name: '删除', exact: true }).click()
+    await page.locator('main').getByRole('button', { name: '删除头像', exact: true }).click()
     await page.getByRole('button', { name: '确定', exact: true }).click()
     await expect(avatar).toHaveCount(0)
     await page.reload()

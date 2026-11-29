@@ -242,7 +242,7 @@ export async function create_story(created_by: number, markdown: string, can_pri
     const replayed = await replay_locked_references(connection, 0, markdown, baseline, title)
     const review_token = reference_review_token(0, markdown, null, baseline, replayed.namespace_revision, title.revision)
     if (replayed.baseline_unavailable.title && confirm_reference_history !== review_token)
-      throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再保存', 'REF_HISTORY_UNAVAILABLE', review_token)
+      throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再发布', 'REF_HISTORY_UNAVAILABLE', review_token)
     markdown = replayed.markdown
     const meta = parse_or_throw(markdown, await existing_story_titles(0, connection))
     await ensure_unique_title(meta.title, 0, connection)
@@ -296,7 +296,7 @@ export async function update_story(id: number, markdown: string, base_revision: 
       const replayed = await replay_locked_references(connection, id, markdown, baseline, title_namespace)
       const review_token = reference_review_token(id, submitted_markdown, base_revision, baseline, replayed.namespace_revision, title_namespace.revision)
       if ((replayed.baseline_unavailable.namespace || replayed.baseline_unavailable.title) && confirm_reference_history !== review_token)
-        throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再保存', 'REF_HISTORY_UNAVAILABLE', review_token)
+        throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再发布', 'REF_HISTORY_UNAVAILABLE', review_token)
       markdown = replayed.markdown
       const meta = parse_or_throw(markdown, await existing_story_titles(id, connection))
       // Ordinary saves share the title lock. A rename retries from scratch with

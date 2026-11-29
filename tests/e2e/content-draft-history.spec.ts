@@ -26,7 +26,7 @@ test('an automatic save with unavailable history waits for snapshot-bound review
   await expect(warning).toBeVisible()
   expect(drafts).toHaveLength(1)
   expect(drafts[0]!.confirm).toBeUndefined()
-  await warning.getByRole('button', { name: /继续保存/ }).click()
+  await warning.getByRole('button', { name: '继续保存草稿', exact: true }).click()
   await expect(warning).not.toBeVisible()
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('reviewed cloud text')
   expect(drafts[1]!.seq).toBeGreaterThan(drafts[0]!.seq)

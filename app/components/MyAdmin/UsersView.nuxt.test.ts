@@ -3,7 +3,7 @@ import type { AdminUser, AdminUserList } from '@shared/types/user'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { ADMIN_COMMANDS, ADMIN_FILTER_KEYWORDS } from '@shared/admin-command'
 import { ADMIN_FILTER_FIELDS } from '@shared/types/user'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import AutoComplete from 'primevue/autocomplete'
 import Paginator from 'primevue/paginator'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -13,12 +13,12 @@ import MyHeightTransition from '../MyHeightTransition.vue'
 import UserCard from './UserCard.vue'
 import UsersView from './UsersView.vue'
 
-const boundary = vi.hoisted(() => ({ list_users: vi.fn(), set_admin_role: vi.fn(), ok: vi.fn(), error: vi.fn(), grouped_error: vi.fn() }))
+const boundary = vi.hoisted(() => ({ list_users: vi.fn(), set_admin_role: vi.fn(), ok: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const readonly_grant: PermissionGrant = { field: 'admin_access', level: 'readonly' }
 const viewer = ref({ id: 7, is_admin: false, permissions: [readonly_grant] })
 mockNuxtImport('useApi', () => () => ({ admin: boundary }))
 mockNuxtImport('useAuth', () => () => ({ user: viewer }))
-mockNuxtImport('useMyToast', () => () => ({ ok: boundary.ok, error: boundary.error, grouped_error: boundary.grouped_error }))
+mockNuxtImport('useMyToast', () => () => ({ ok: boundary.ok, error: boundary.error, warn: boundary.warn }))
 mockNuxtImport('useDataSync', () => () => ({ subscribe: () => () => {} }))
 
 const wrappers: { unmount: () => void }[] = []
@@ -26,6 +26,14 @@ afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
   vi.clearAllMocks()
 })
+
+function render_toast(mock: typeof boundary.ok) {
+  expect(mock).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
+  const detail = mock.mock.calls[0]![0]
+  const wrapper = mount({ render: () => h('div', [h(detail)]) })
+  wrappers.push(wrapper)
+  return wrapper
+}
 
 async function open(is_admin: boolean, others: Partial<AdminUser>[] = []) {
   viewer.value = { id: 7, is_admin, permissions: is_admin ? [] : [readonly_grant] }
@@ -98,7 +106,9 @@ it('names the action target and enables the batch action only after a user is se
   await wrapper.get('button[aria-label="执行筛选或命令"]').trigger('click')
   await flushPromises()
   expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(8, false)
-  expect(boundary.ok).toHaveBeenCalledExactlyOnceWith({ before: '撤销管理员身份：', badge: '小猪', after: '' })
+  const toast = render_toast(boundary.ok)
+  expect(toast.text()).toBe('撤销管理员身份：小猪')
+  expect(toast.get('.badge-info-outlined').text()).toBe('小猪')
   expect(wrapper.find('.form-error').exists()).toBe(false)
   expect(demote.attributes('disabled')).toBeDefined()
 })
@@ -263,7 +273,9 @@ it('uses the same set-admin wording in the action and its success toast', async 
   await card.get('button[aria-label="设为管理员"]').trigger('click')
   await flushPromises()
   expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(9, true)
-  expect(boundary.ok).toHaveBeenCalledExactlyOnceWith({ before: '设为管理员：', badge: '小明', after: '' })
+  const toast = render_toast(boundary.ok)
+  expect(toast.text()).toBe('设为管理员：小明')
+  expect(toast.get('.badge-info-outlined').text()).toBe('小明')
 })
 
 it('continues confirmed pre-write rejections in order and groups each reason with its first target and count', async () => {
@@ -288,9 +300,11 @@ it('continues confirmed pre-write rejections in order and groups each reason wit
   first_request.resolve()
   await flushPromises()
   expect(boundary.set_admin_role.mock.calls).toEqual([[8, false], [9, false], [10, false], [11, false], [12, false]])
-  expect(boundary.grouped_error).toHaveBeenCalledExactlyOnceWith([
-    { before: '', badge: '小明', after: '等 2 个用户：不能修改该用户' },
-    { before: '', badge: '小红', after: '：用户不存在' },
+  const toast = render_toast(boundary.warn)
+  expect(toast.findAll('.badge-info-outlined').map(badge => badge.text())).toEqual(['小明', '小红'])
+  expect(toast.findAll('.break-words').map(row => row.text())).toEqual([
+    '小明等 2 个用户：不能修改该用户',
+    '小红：用户不存在',
   ])
   expect(boundary.error).not.toHaveBeenCalled()
   expect(boundary.ok).not.toHaveBeenCalled()
@@ -317,12 +331,14 @@ it.each([
   expect(boundary.set_admin_role.mock.calls).toEqual([[8, false], [9, false]])
   if (status === 401) {
     expect(boundary.error).not.toHaveBeenCalled()
-    expect(boundary.grouped_error).not.toHaveBeenCalled()
+    expect(boundary.warn).not.toHaveBeenCalled()
     expect(boundary.list_users).toHaveBeenCalledTimes(1)
   }
   else {
     expect(boundary.error).toHaveBeenCalledExactlyOnceWith(failure)
-    expect(boundary.grouped_error).toHaveBeenCalledExactlyOnceWith([{ before: '', badge: '小猪', after: '：不能修改该用户' }])
+    const toast = render_toast(boundary.warn)
+    expect(toast.text()).toBe('小猪：不能修改该用户')
+    expect(toast.get('.badge-info-outlined').text()).toBe('小猪')
     expect(boundary.list_users).toHaveBeenCalledTimes(2)
   }
   expect(boundary.ok).not.toHaveBeenCalled()
@@ -364,7 +380,7 @@ it.each(['page', 'filter', 'downgrade', 'account', 'unmount'] as const)('stops t
   await flushPromises()
   expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(8, false)
   expect(boundary.list_users).toHaveBeenCalledTimes(refresh_count)
-  expect(boundary.grouped_error).not.toHaveBeenCalled()
+  expect(boundary.warn).not.toHaveBeenCalled()
   expect(boundary.error).not.toHaveBeenCalled()
   expect(boundary.ok).not.toHaveBeenCalled()
 })
@@ -377,5 +393,5 @@ it.each([false, true])('keeps a single-user error unchanged, including a marked 
   await flushPromises()
   expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(8, false)
   expect(boundary.error).toHaveBeenCalledExactlyOnceWith(failure)
-  expect(boundary.grouped_error).not.toHaveBeenCalled()
+  expect(boundary.warn).not.toHaveBeenCalled()
 })

@@ -1,6 +1,7 @@
+import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, editor_text, local_storage, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, editor_text, local_storage, login, markdown, ready, test } from '../support/e2e-browser'
 
 interface Workspace {
   root_id: number
@@ -25,11 +26,17 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
 
   const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
   const saved = '[label](att://docs/e2e-note.txt?download=1#part) [folder](att://docs)'
-  await editor.fill(markdown(story.title, saved))
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('档案已保存', { exact: true })).toBeVisible()
+  const published_markdown = markdown(story.title, saved)
+  const cloud_markdown = () => content_mutation<DraftResult>(page, 'getDraft', { story_id: id }).then(result => result.snapshot?.markdown)
+  await editor.fill(published_markdown)
+  await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(published_markdown)
+  await page.getByRole('button', { name: '发布', exact: true }).click()
+  // The first publication's toast can still be visible during a second publish.
+  await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id })).markdown).toBe(published_markdown)
   await expect(editor).toBeEditable()
-  await editor.fill(markdown(story.title, `draft survives\n${saved}`))
+  const unpublished_markdown = markdown(story.title, `draft survives\n${saved}`)
+  await editor.fill(unpublished_markdown)
+  await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(unpublished_markdown)
 
   const actor_context = await browser.newContext({ storageState: await context.storageState(), baseURL: new URL(page.url()).origin })
   try {
@@ -65,7 +72,7 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
     await expect(page.getByText('附件『renamed/e2e-note.txt』不存在')).toBeVisible()
     await expect.poll(() => editor_text(page)).toContain('att://renamed/e2e-note.txt?download=1#part')
     await expect(editor).toBeEditable()
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('button', { name: '发布', exact: true }).click()
     await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id })).markdown).toContain('draft survives')
     expect(await editor_text(actor)).toContain('att://renamed/e2e-note.txt')
   }

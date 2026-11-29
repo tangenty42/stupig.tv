@@ -69,11 +69,12 @@
 
 | 方法 | 标题 | 样式 |
 | --- | --- | --- |
-| `ok(text)` | 搞定 | success |
-| `info(text)` | 提示 | info |
+| `ok(detail)` | 搞定 | success |
+| `info(detail)` | 提示 | info |
 | `error(error)` | 出错了 | warn；内容经 `error_message()` 转换 |
-| `grouped_error(details)` | 出错了 | warn；每组一行，复用带描边 `MyBadge` 的结构化提示 |
+| `warn(detail)` | 出错了 | warn，正文由调用方组织 |
 
+- `detail` 可以是字符串或返回 Vue 节点的渲染函数。调用方决定正文中的组件和布局，在 TSX 里显式导入所用组件。全局 `Toast` 在 `#message` 插槽中渲染正文。
 - 位置在屏幕中间，3 秒后消失；`onNuxtReady` 之后才弹，水合期间产生的提示会顺延。
 - Esc 键调 `clear()` 清掉全部提示。
 - `dead()` 在当前 Nuxt 应用实例暂停发起 Toast，供退出登录到整页刷新之间使用。

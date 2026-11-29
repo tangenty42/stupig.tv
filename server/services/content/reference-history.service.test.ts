@@ -241,12 +241,12 @@ describe('transactional reference history', () => {
     expect(state.writes).toEqual([])
   })
 
-  it('refuses to save when the reference history is unavailable', async () => {
+  it('refuses to publish when the reference history is unavailable', async () => {
     state.story.namespace_revision = 5
     state.story.namespace_floor = 3
     const baseline = { base_namespace_revision: 0, base_title_revision: 0 }
     const failure = await update_story(1, state.story.markdown, 7, true, baseline).catch(error => error)
-    expect(failure).toMatchObject({ statusCode: 409, reference_code: 'REF_HISTORY_UNAVAILABLE', review_token: expect.any(String) })
+    expect(failure).toMatchObject({ statusCode: 409, reference_code: 'REF_HISTORY_UNAVAILABLE', review_token: expect.any(String), message: '引用历史不可用，请核对当前引用后再发布' })
     expect(state.writes).toEqual([])
     expect(state.rolled_back).toBe(1)
     await expect(update_story(1, `${state.story.markdown}\nchanged`, 7, true, baseline, failure.review_token))

@@ -161,16 +161,16 @@ it('uses the same capability projection for menu, selection and drag fences', ()
   expect(workspace_capabilities({ ... row, session: { id: 'pending' } as ContentUploadSession }, { readonly: false, can_private: true, pending: false })).toMatchObject({ delete: false, rename: false, replace: false })
 })
 
-it('opens the public variant without granting any private owner mutation', () => {
+it('keeps an explicit redacted preview available without granting access to the private owner', () => {
   const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 10, version: 'v1',
     url: null, is_image: true, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/read?role=redacted' }
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file' as const, version: 'v1', attachment } }
   const options = { readonly: false, can_private: false, pending: false }
   const cap = workspace_capabilities(row, options)
-  expect(cap).toMatchObject({ open: true, preview: false, preview_redacted: true, rename: false, replace: false, delete: false, image_edit: false, private: false })
-  expect(cap.reasons.open).toEqual([])
-  expect(workspace_capabilities({ ... row, node: { ... row.node, attachment: { ... attachment, redacted_url: null } } }, options).open).toBe(false)
+  expect(cap).toMatchObject({ open: false, preview: false, preview_redacted: true, rename: false, replace: false, delete: false, image_edit: false, private: false })
+  expect(cap.reasons.open).toEqual(['没有机密附件权限'])
+  expect(workspace_capabilities({ ... row, node: { ... row.node, attachment: { ... attachment, redacted_url: null } } }, options).preview_redacted).toBe(false)
 })
 
 it('allows deleting referenced targets and reports independent redaction restrictions', () => {

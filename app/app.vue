@@ -6,15 +6,9 @@
         <div class="p-toast-message-text min-w-0" :data-p="message.severity">
           <span class="p-toast-summary" :data-p="message.severity">{{ message.summary }}</span>
           <div v-if="message.detail" class="p-toast-detail" :data-p="message.severity">
-            <template v-if="typeof message.detail === 'string'">
-              {{ message.detail }}
-            </template>
+            <component :is="message.detail" v-if="typeof message.detail === 'function'" />
             <template v-else>
-              <div v-for="(detail, index) in Array.isArray(message.detail) ? message.detail : [message.detail]" :key="index" class="break-words">
-                {{ detail.before }}<MyBadge outlined type="info" class="mx-1 max-w-full [overflow-wrap:anywhere]">
-                  {{ detail.badge }}
-                </MyBadge>{{ detail.after }}
-              </div>
+              {{ message.detail }}
             </template>
           </div>
         </div>

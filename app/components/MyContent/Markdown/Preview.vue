@@ -488,7 +488,7 @@ function on_preview_keydown(event: KeyboardEvent) {
 
 .story-body :deep(.private-block),
 .story-body :deep(.private-inline) {
-  @apply rounded-sm;
+  @apply inline-block max-w-full rounded-sm align-middle;
   background-color: var(--content-card-surface);
 }
 
@@ -497,7 +497,7 @@ function on_preview_keydown(event: KeyboardEvent) {
 }
 
 .story-body :deep(.private-inline) {
-  @apply my-1 inline-block max-w-full align-middle;
+  @apply my-1;
 }
 
 .story-body :deep(.private-content-body) {
@@ -520,21 +520,28 @@ function on_preview_keydown(event: KeyboardEvent) {
 }
 
 /* Sized like a file card so a failed card keeps the card's footprint. */
-.story-body :deep(.content-placeholder-inline) {
+.story-body :deep(.content-placeholder-inline:not(.content-placeholder-private)) {
   @apply my-1 inline-flex min-h-14 min-w-48 max-w-full items-center gap-2 px-3 py-2 align-middle text-sm leading-5;
 }
 
-.story-body :deep(.content-placeholder-inline .iconify) {
+.story-body :deep(.content-placeholder-inline:not(.content-placeholder-private) .iconify) {
   @apply h-5 w-5 shrink-0;
 }
 
-.story-body :deep(.content-placeholder-block) {
-  @apply my-3 flex items-center gap-2 px-3 py-2 text-sm;
+/* Standalone private placeholders keep their Markdown block boundary. */
+.story-body :deep(.content-placeholder-block),
+.story-body :deep(.content-placeholder-private) {
+  @apply my-1 inline-block max-w-full px-3 py-2 align-middle text-sm leading-5;
+}
+
+.story-body :deep(.content-placeholder-block .iconify),
+.story-body :deep(.content-placeholder-private .iconify) {
+  @apply mr-2 h-[1em] w-[1em];
 }
 
 /* html_wrappers re-renders the placeholder's inner as a paragraph. */
 .story-body :deep(.content-placeholder-block > p) {
-  @apply m-0 flex items-center gap-2;
+  @apply m-0;
 }
 
 .story-body :deep(.content-placeholder-media) {

@@ -26,7 +26,7 @@ test('a draft keeps same-title references while checking the latest publish snap
     await actor.goto('/content/new/edit')
     await ready(actor)
     await actor.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).fill(markdown(target.title, 'replacement'))
-    await actor.getByRole('button', { name: '创建', exact: true }).click()
+    await actor.getByRole('button', { name: '首次发布', exact: true }).click()
     await expect(actor).toHaveURL(/\/content\/\d+\/edit$/, { timeout: draft_timeout })
     const replacement_path = new URL(actor.url()).pathname.replace(/\/edit$/, '')
 
@@ -34,7 +34,7 @@ test('a draft keeps same-title references while checking the latest publish snap
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(editor).toBeEditable()
     await expect(editor).toContainText(`content://${target.title}`)
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('button', { name: '发布', exact: true }).click()
     const changed = page.getByText('云端草稿已变化，请重新核对后操作', { exact: true })
     const main = async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })).markdown
     // Creation advances all stored baselines. If its notification has not yet
@@ -42,7 +42,7 @@ test('a draft keeps same-title references while checking the latest publish snap
     await expect.poll(async () => (await main()).includes(`content://${target.title}`) || await changed.isVisible(), { timeout: draft_timeout }).toBe(true)
     if (await changed.isVisible()) {
       await expect(editor).toContainText(`content://${target.title}`)
-      await page.getByRole('button', { name: '保存', exact: true }).click()
+      await page.getByRole('button', { name: '发布', exact: true }).click()
     }
     await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })).markdown, { timeout: draft_timeout }).toContain(`content://${target.title}`)
     await page.reload()

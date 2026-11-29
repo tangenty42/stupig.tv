@@ -25,14 +25,14 @@
                 </template>
               </Button>
               <Button
-                :label="is_edit ? '保存' : '创建'"
+                :label="cloud.story_id === null ? '首次发布' : '发布'"
                 size="small"
                 :loading="save_pending"
                 :disabled="save_pending || reference_rewrite_pending || ! tab_writable"
                 @click="on_save_click"
               >
                 <template #icon>
-                  <MyIcon :name="is_edit ? 'lucide:save' : 'lucide:check'" />
+                  <MyIcon name="lucide:check" />
                 </template>
               </Button>
             </template>
@@ -83,7 +83,7 @@
               <template #attachments>
                 <MyContentAttachmentWorkspace v-if="is_edit" :controller="attachment_panel" :dialogs="false" layout="stack" class="h-full" />
                 <div v-else class="py-10 text-center text-sm text-slate-400 dark:text-slate-500">
-                  创建档案后即可上传附件
+                  发布档案后即可上传附件
                 </div>
               </template>
             </MyContentMarkdownEditor>
@@ -100,7 +100,7 @@
           >
             <MyContentAttachmentWorkspace v-if="is_edit" :controller="attachment_panel" />
             <div v-else class="py-10 text-center text-sm text-slate-400 dark:text-slate-500">
-              创建档案后即可上传附件
+              发布档案后即可上传附件
             </div>
           </MyHeightSection>
         </div>
@@ -123,10 +123,10 @@
 
     <MyDialog v-model:visible="reference_history_warning_visible" header="引用历史不可用" :pending="save_pending">
       <p class="text-sm text-slate-600 dark:text-slate-300">
-        这份草稿的部分引用历史已不可用，无法自动更新这段时间内变化的引用。请核对当前正文中的引用，确认后将按当前内容继续保存
+        这份草稿的部分引用历史已不可用，无法自动更新这段时间内变化的引用。请先核对正文中的引用
       </p>
       <template #footer>
-        <Button label="继续保存" :loading="save_pending" :disabled="save_pending || reference_rewrite_pending || ! tab_writable" @click="confirm_reference_history_save">
+        <Button :label="reference_history_action_label" :loading="save_pending" :disabled="save_pending || reference_rewrite_pending || ! tab_writable" @click="confirm_reference_history_save">
           <template #icon>
             <MyIcon name="lucide:check" />
           </template>
@@ -280,7 +280,7 @@ const header_cover_image = computed(() => stored_attachments.value.find(item => 
 
 const { cloud, draft_phase, private_blocked, editor_session_key, draft_storage_error, draft_dirty,
   draft_status_label, save_pending, reference_rewrite_pending, tab_writable, delete_pending,
-  reference_history_warning_visible, confirm_reference_history_save, confirm_abandon_draft,
+  reference_history_warning_visible, reference_history_action_label, confirm_reference_history_save, confirm_abandon_draft,
   on_save_click, confirm_delete_story, delete_visible, delete_impact, delete_impact_loading, delete_story_confirmed,
   upload_picks, can_write_now, draft_open_error, retry_draft_open, recovery, dismiss_recovery } = editing
 

@@ -618,13 +618,14 @@ describe('private placeholders', () => {
   it('renders the redacted block placeholder as the denied card', () => {
     const { html } = render(`a\n\n${CONTENT_PRIVATE_BLOCK_PLACEHOLDER}\n\nb\n`)
 
-    expect(html).toContain('content-placeholder-denied content-placeholder-block')
+    expect(html).toContain('content-placeholder-denied content-placeholder-block content-placeholder-private')
     expect(html).toContain(CONTENT_PRIVATE_DENIED_TEXT)
   })
 
   it('renders the redacted inline placeholder inline', () => {
     const { html } = render(`before ${CONTENT_PRIVATE_INLINE_PLACEHOLDER} after\n`)
 
+    expect(html).toContain('content-placeholder-denied content-placeholder-inline content-placeholder-private')
     expect(html).toContain(`before ${CONTENT_PRIVATE_INLINE_PLACEHOLDER} after`)
   })
 })
