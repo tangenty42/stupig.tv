@@ -6,6 +6,7 @@ import type { WorkspaceAction, WorkspaceCommandFootprint, WorkspaceListRow } fro
 import { attachment_folder_of, attachment_has_private_suffix, attachment_path_join, attachment_redaction_path, normalized_attachment_extension, private_attachment_suffix, referenced_attachment_keys, split_attachment_editable_name } from '@shared/content-markdown'
 import { apply_resolution_choices, error_policy_schema } from '@shared/content-workspace'
 import { has_permission } from '@shared/permissions'
+import { h } from 'vue'
 import { is_client_error } from '~/composables/useApi'
 import { attachment_is_media, attachment_is_restricted } from '~/features/content/attachments/rules'
 import { useContentUploadsStore } from '../uploads/store'
@@ -292,10 +293,15 @@ export function useAttachmentPanel(options: AttachmentPanelOptions) {
     const file = row.node?.attachment
     if (! file)
       return
+    if (attachment_is_restricted(file) && ! can_private.value) {
+      toast.info(file.has_redacted && file.redacted_url
+        ? () => h('div', { class: 'break-words' }, ['你', h('strong', '无权打开此机密附件'), '，但可查看其删减版~'])
+        : private_attachment_open_denied_message)
+      return
+    }
     const cap = capabilities(row)
     if (file.is_image ? ! cap.preview && ! cap.preview_redacted : ! cap.open) {
-      const denied = attachment_is_restricted(file) && ! can_private.value
-      toast.info(denied ? private_attachment_open_denied_message : '附件暂不可读取')
+      toast.info('附件暂不可读取')
       return
     }
     if (file.is_image) {

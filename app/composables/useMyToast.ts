@@ -1,62 +1,42 @@
+import type { VNodeChild } from 'vue'
 import { useToast } from 'primevue/usetoast'
 
 const TOAST_LIFE = 3000
 
-interface ToastDetailWithBadge {
-  before: string
-  badge: string
-  after: string
-}
+type ToastDetail = string | (() => VNodeChild)
 
 export function useMyToast() {
   const toast = useToast()
   const muted = useState('toast-muted', () => false)
 
-  function show_error(detail: string | readonly ToastDetailWithBadge[]) {
-    if (muted.value || ! detail.length) {
+  function show(detail: ToastDetail, severity: 'warn' | 'success' | 'info', summary: string) {
+    if (muted.value) {
       return
     }
 
     onNuxtReady(() => toast.add({
       detail,
       life: TOAST_LIFE,
-      severity: 'warn',
-      summary: '出错了',
+      severity,
+      summary,
     }))
   }
 
   function error(title_or_error: unknown) {
-    show_error(error_message(title_or_error))
+    warn(error_message(title_or_error))
   }
 
-  function grouped_error(details: readonly ToastDetailWithBadge[]) {
-    show_error(details)
+  function warn(detail: ToastDetail) {
+    if (detail)
+      show(detail, 'warn', '出错了')
   }
 
-  function ok(detail: string | ToastDetailWithBadge) {
-    if (muted.value) {
-      return
-    }
-
-    onNuxtReady(() => toast.add({
-      detail,
-      life: TOAST_LIFE,
-      severity: 'success',
-      summary: '搞定',
-    }))
+  function ok(detail: ToastDetail) {
+    show(detail, 'success', '搞定')
   }
 
-  function info(title: string) {
-    if (muted.value) {
-      return
-    }
-
-    onNuxtReady(() => toast.add({
-      detail: title,
-      life: TOAST_LIFE,
-      severity: 'info',
-      summary: '提示',
-    }))
+  function info(detail: ToastDetail) {
+    show(detail, 'info', '提示')
   }
 
   function dead() {
@@ -69,7 +49,7 @@ export function useMyToast() {
 
   return {
     error,
-    grouped_error,
+    warn,
     ok,
     info,
     dead,

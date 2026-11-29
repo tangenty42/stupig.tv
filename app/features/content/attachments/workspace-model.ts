@@ -197,7 +197,6 @@ export function workspace_capabilities(row: WorkspaceListRow, options: { readonl
   const node = row.node
   // A stored file's flag is authoritative: a 删减版 stays public inside a private folder.
   const denied = Boolean((node?.attachment ? node.attachment.is_private : attachment_path_is_private(row.path)) && ! options.can_private)
-  const public_variant = Boolean(node?.attachment?.is_image && node.attachment.is_redacted_view && node.attachment.redacted_url)
   const normal_readable = Boolean(node?.attachment?.url && ! node.attachment.is_redacted_view && ! denied)
   const normal_read_reasons = denied ? ['没有机密附件权限'] : ! normal_readable ? ['附件暂不可读取'] : []
   const reservations = options.reservations ?? []
@@ -218,7 +217,7 @@ export function workspace_capabilities(row: WorkspaceListRow, options: { readonl
   const file_reasons = [... edit_reasons, ... (node?.kind !== 'file' ? ['仅支持文件'] : [])]
   const original_only = node?.attachment?.is_image && ! processable_image_mime(node.attachment.mime_type)
   return {
-    open: public_variant || (Boolean(node?.attachment?.url) && ! denied),
+    open: normal_readable,
     download: normal_readable,
     preview: Boolean(node?.attachment?.is_image && normal_readable),
     preview_redacted: Boolean(node?.attachment?.is_image && node.attachment.has_redacted && node.attachment.redacted_url),
@@ -229,7 +228,7 @@ export function workspace_capabilities(row: WorkspaceListRow, options: { readonl
     redact: edit && ! original_only && !! node?.attachment?.is_private && !! redactable_attachment_mime(node.name),
     reason: options.pending ? options.pending_reason ?? '正在提交操作' : denied ? '没有机密附件权限' : row.session ? '上传会话尚未结束' : reserved ? '附件已被上传预约' : contains_reservation ? '目录内有上传预约' : '',
     reasons: {
-      open: public_variant ? [] : denied ? ['没有机密附件权限'] : ! node?.attachment?.url ? ['附件暂不可读取'] : [],
+      open: normal_read_reasons,
       preview: normal_read_reasons,
       download: normal_read_reasons,
       rename: edit_reasons,

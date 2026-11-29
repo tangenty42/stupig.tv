@@ -3,7 +3,8 @@ import type { ContentUploadReservation, ContentUploadSession } from '@shared/typ
 import type { UploadPreparation } from '../uploads/admission'
 import type { WorkspaceListRow } from './workspace-model'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { computed, effectScope, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, effectScope, h, onScopeDispose, reactive, ref, watch } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { accept_attachment_snapshot } from './model'
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +29,12 @@ const nodes: ContentWorkspaceNode[] = [
 const workspace: ContentAttachmentWorkspace = { nodes, root_id: 1, attachments: [], folders: ['docs'], namespace_revision: 1, viewer_key: '7:true' }
 const success: ContentWorkspaceCommandResult = { succeeded: ['qa.txt'], skipped: [], renamed: [], workspace }
 const interaction = { open_url: vi.fn(), save_url: vi.fn() }
+
+async function expect_redacted_available_notice() {
+  expect(mocks.info).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
+  const detail = mocks.info.mock.calls[0]![0]
+  await expect(renderToString(h(detail))).resolves.toContain('你<strong>无权打开此机密附件</strong>，但可查看其删减版~')
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -246,7 +253,7 @@ it('moves a row to its expected parent before the receipt arrives', async () => 
   expect(panel.rows.value.find(row => row.node?.id === 3)).toMatchObject({ parent_id: 1, path: 'qa.txt', depth: 0 })
 })
 
-it('previews and downloads only the redacted pixels for a guest of a private owner', async () => {
+it('explains why a guest cannot open a private image and opens its separate public redaction row', async () => {
   const sign = vi.fn().mockResolvedValue({ url: '/signed-redacted-download' })
   vi.stubGlobal('useApi', () => ({ content: { execute_workspace_command: mocks.execute, sign_attachment_download: sign } }))
   vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
@@ -259,16 +266,27 @@ it('previews and downloads only the redacted pixels for a guest of a private own
   expect(panel.preview_visible.value).toBe(false)
   expect(panel.preview_images.value).toEqual([])
   panel.open(row)
-  expect(panel.preview_images.value).toEqual(['/read?role=redacted'])
+  expect(panel.preview_images.value).toEqual([])
+  expect(panel.preview_visible.value).toBe(false)
+  await expect_redacted_available_notice()
+  const redaction: WorkspaceListRow = { key: 'node:4', parent_id: 1, depth: 0, name: 'photo.png', path: 'photo.png', node: {
+    id: 4, parent_id: 1, name: 'photo.png', path: 'photo.png', kind: 'file', version: 'v2', attachment: {
+      id: 4, file_name: 'photo.png', mime_type: 'image/webp', file_size: 15, version: 'v2',
+      url: '/read-redaction', is_image: true, is_private: false, is_redaction: true,
+    },
+  } }
+  panel.open(redaction)
+  expect(panel.preview_images.value).toEqual(['/read-redaction'])
   expect(panel.preview_visible.value).toBe(true)
   await panel.download(row, 'redacted_display')
   await panel.download(row)
   await panel.download(row, 'original')
-  expect(sign.mock.calls).toEqual([[25, attachment.file_name, 'redacted_display']])
-  expect(interaction.save_url).toHaveBeenCalledOnce()
+  await panel.download(redaction)
+  expect(sign.mock.calls).toEqual([[25, attachment.file_name, 'redacted_display'], [25, redaction.path, 'display']])
+  expect(interaction.save_url).toHaveBeenCalledTimes(2)
   expect(interaction.save_url).toHaveBeenCalledWith('/signed-redacted-download')
   expect(mocks.toast).not.toHaveBeenCalled()
-  expect(mocks.info).not.toHaveBeenCalled()
+  expect(mocks.info).toHaveBeenCalledTimes(1)
 })
 
 it('opens browser media directly and downloads other files through signed URLs', async () => {
@@ -292,7 +310,7 @@ it('opens browser media directly and downloads other files through signed URLs',
   panel.open(private_audio)
   expect(interaction.open_url).toHaveBeenCalledOnce()
   expect(sign).not.toHaveBeenCalled()
-  expect(mocks.info).toHaveBeenCalledExactlyOnceWith('无权打开此机密附件！')
+  await expect_redacted_available_notice()
 
   const private_video = row('video.mp4.good', 'video/mp4')
   Object.assign(private_video.node!.attachment!, { is_private: true })
@@ -330,13 +348,13 @@ it.each([true, false])('downloads the explicitly selected normal, archive, or re
 
 it.each([
   { can_private: true, private: true, normal: '/normal', redacted: '/redacted', expected: '/normal' },
-  { can_private: false, private: true, normal: null, redacted: '/redacted', expected: '/redacted' },
-  { can_private: false, private: true, normal: '/stale-normal', redacted: '/redacted', expected: '/redacted' },
+  { can_private: false, private: true, normal: null, redacted: '/redacted', expected: null },
+  { can_private: false, private: true, normal: '/stale-normal', redacted: '/redacted', expected: null },
   { can_private: false, private: true, normal: null, redacted: null, expected: null },
   { can_private: true, private: true, normal: null, redacted: '/redacted', expected: '/redacted' },
   { can_private: false, private: false, normal: '/public', redacted: '/redacted', expected: '/public' },
   { can_private: false, private: false, normal: null, redacted: null, expected: null },
-])('prefers the permitted normal image, falls back to redacted, or explains why it cannot open: %j', async (scenario) => {
+])('checks current permission before choosing the image to open: %j', async (scenario) => {
   vi.stubGlobal('useAuth', () => ({ user: ref(scenario.can_private ? { id: 7, is_admin: true } : { id: 8, is_admin: false, permissions: [] }) }))
   const panel = await mount()
   const row: WorkspaceListRow = { key: 'node:3', parent_id: 1, depth: 0, name: 'photo.png', path: 'photo.png', node: {
@@ -353,10 +371,18 @@ it.each([
   panel.preview(row, 'redacted_display')
   expect(panel.preview_visible.value).toBe(!! scenario.redacted)
   expect(panel.preview_images.value).toEqual(scenario.redacted ? [scenario.redacted] : [])
-  if (scenario.expected)
+  if (scenario.expected) {
     expect(mocks.info).not.toHaveBeenCalled()
-  else
-    expect(mocks.info).toHaveBeenCalledExactlyOnceWith(scenario.private ? '无权打开此机密附件！' : '附件暂不可读取')
+  }
+  else if (! scenario.can_private && scenario.private) {
+    if (scenario.redacted)
+      await expect_redacted_available_notice()
+    else
+      expect(mocks.info).toHaveBeenCalledExactlyOnceWith('无权打开此机密附件！')
+  }
+  else {
+    expect(mocks.info).toHaveBeenCalledExactlyOnceWith('附件暂不可读取')
+  }
   expect(mocks.toast).not.toHaveBeenCalled()
   expect(mocks.execute).not.toHaveBeenCalled()
 })

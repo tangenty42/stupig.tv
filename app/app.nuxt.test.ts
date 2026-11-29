@@ -1,9 +1,11 @@
+import type { ToastMessageOptions } from 'primevue/toast'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, onMounted, ref } from 'vue'
+import { MyBadge } from '#components'
 import App from './app.vue'
 
-const toast = vi.hoisted(() => ({ removeAllGroups: vi.fn() }))
+const toast = vi.hoisted(() => ({ add: vi.fn(), removeAllGroups: vi.fn() }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => toast }))
 vi.mock('~/features/account/auth', () => ({
   useAccountIdentity: () => ({ user: ref(null), ready: Promise.resolve() }),
@@ -27,25 +29,45 @@ it('clears every toast group on Escape and ignores other keys', async () => {
   expect(toast.removeAllGroups).toHaveBeenCalledOnce()
 })
 
-it('renders ordinary toast text and a badge in structured toast details', async () => {
-  const wrapper = await mountSuspended(App, { route: '/contact', global: { stubs: {
+it('renders plain details and caller-supplied components through the toast service', async () => {
+  const messages = ref<ToastMessageOptions[]>([])
+  toast.add.mockImplementation((message: ToastMessageOptions) => messages.value.push(message))
+  const badge = (name: string) => h(MyBadge, { outlined: true, type: 'info' }, () => name)
+  const host = defineComponent({
+    setup() {
+      const { error, info, ok, warn } = useMyToast()
+      onMounted(() => {
+        error('请重试')
+        ok(() => ['封禁：', badge('<小猪>'), '等，共 2 名用户'])
+        warn(() => [
+          h('div', [badge('小明'), '等 67 个用户：用户不存在']),
+          h('div', [badge('小红'), '：不能封禁自己']),
+        ])
+        info(() => ['你', h('strong', '无权打开此机密附件'), '，但可查看其删减版~'])
+      })
+      return () => h(App)
+    },
+  })
+  const wrapper = await mountSuspended(host, { route: '/contact', global: { stubs: {
     NuxtPage: true,
     MyAccountAuthDialog: true,
     ConfirmPopup: true,
     MyIcon: true,
-    Toast: { template: `
+    Toast: { setup: () => ({ messages }), template: `
       <div>
-        <slot name="message" :message="{ severity: 'warn', summary: '出错了', detail: '请重试' }" />
-        <slot name="message" :message="{ severity: 'success', summary: '搞定', detail: { before: '封禁：', badge: '<小猪>', after: '等，共 2 名用户' } }" />
-        <slot name="message" :message="{ severity: 'warn', summary: '出错了', detail: [
-          { before: '', badge: '小明', after: '等 67 个用户：用户不存在' },
-          { before: '', badge: '小红', after: '：不能封禁自己' },
-        ] }" />
+        <slot v-for="(message, index) in messages" :key="index" name="message" :message="message" />
       </div>
     ` },
   } } })
   wrappers.push(wrapper)
-  const [plain, rich, grouped] = wrapper.findAll('.p-toast-detail')
+  await vi.waitFor(() => expect(wrapper.findAll('.p-toast-detail')).toHaveLength(4))
+  expect(messages.value.map(({ summary, severity, life }) => [summary, severity, life])).toEqual([
+    ['出错了', 'warn', 3000],
+    ['搞定', 'success', 3000],
+    ['出错了', 'warn', 3000],
+    ['提示', 'info', 3000],
+  ])
+  const [plain, rich, grouped, emphasized] = wrapper.findAll('.p-toast-detail')
   expect(plain!.text()).toBe('请重试')
   expect(rich!.text()).toBe('封禁：<小猪>等，共 2 名用户')
   expect(rich!.get('.badge-info-outlined').text()).toBe('<小猪>')
@@ -55,6 +77,8 @@ it('renders ordinary toast text and a badge in structured toast details', async 
     '小明等 67 个用户：用户不存在',
     '小红：不能封禁自己',
   ])
+  expect(emphasized!.text()).toBe('你无权打开此机密附件，但可查看其删减版~')
+  expect(emphasized!.get('strong').text()).toBe('无权打开此机密附件')
 })
 
 it('hides the logo link at full collapse and restores it at the top', async () => {

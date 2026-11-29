@@ -4,7 +4,7 @@ import { border_radius } from './config/ui-style'
 
 export default {
   content: [
-    './app/**/*.{vue,js,ts}',
+    './app/**/*.{vue,js,ts,tsx}',
     './components/**/*.{vue,js,ts}',
     './layouts/**/*.vue',
     './pages/**/*.vue',
