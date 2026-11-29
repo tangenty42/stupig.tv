@@ -69,7 +69,8 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 | 类名 | 含义 |
 | --- | --- |
 | `content-placeholder-denied` / `-failed` | 无权查看（`lucide:ban`）/ 渲染失败（`lucide:triangle-alert`） |
-| `content-placeholder-inline` / `-block` / `-media` | 卡片位（与附件卡片同尺寸）/ 机密块 / 图片位（图标和文字纵向居中） |
+| `content-placeholder-inline` / `-block` / `-media` | 行内位置 / Markdown 块位置 / 图片位（图标和文字纵向居中） |
+| `content-placeholder-private` | 正文机密内容的无权占位，行内和独占一行都用 `inline-block`，共用尺寸和留白。图标随字号缩放，沿用正文图文基线 |
 
 | 情形 | 文字 |
 | --- | --- |
@@ -86,7 +87,7 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 
 ## 正文里的机密内容
 
-`<good>` 可单独成块、可在行内、可嵌套。有 `private_read` 的人看到和附件同底色的圆角区域，顶部复用附件的锁形标条，文案为「机密内容」，下面按普通 Markdown 排版。行内的 `<good>` 作为一个整体随段落换行。
+`<good>` 可单独成块、可在行内、可嵌套。有 `private_read` 的人看到和附件同底色的圆角区域，顶部复用附件的锁形标条，文案为「机密内容」，下面按普通 Markdown 排版。行内和独占一行的机密框均用 `inline-block`。行内的 `<good>` 作为一个整体随段落换行。
 
 机密边界按原文位置统一识别。Markdown 代码、注释和 HTML 属性值里的字面标签不参与配对。服务端公开投影和编辑器『微服私访』在渲染前把机密原文换成占位。若能确认起点而缺少结束标签，公开投影从起点遮到正文末尾。标签交错、畸形或解析范围无法确认时，正文整体换成占位。编辑器和服务端发布校验对这些问题报错。
 

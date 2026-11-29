@@ -263,8 +263,9 @@ export function content_private_plugin(md: MarkdownIt, interrupt_paragraph: bool
 
 /** Placeholder used by both service payloads and the public preview. */
 export const CONTENT_PRIVATE_DENIED_TEXT = CONTENT_PLACEHOLDER_TEXT.private_denied
-export const CONTENT_PRIVATE_BLOCK_PLACEHOLDER = content_placeholder('denied', 'block', CONTENT_PRIVATE_DENIED_TEXT)
-export const CONTENT_PRIVATE_INLINE_PLACEHOLDER = content_placeholder('denied', 'inline', CONTENT_PRIVATE_DENIED_TEXT)
+const private_placeholder_class = 'content-placeholder-private'
+export const CONTENT_PRIVATE_BLOCK_PLACEHOLDER = content_placeholder('denied', 'block', CONTENT_PRIVATE_DENIED_TEXT, private_placeholder_class)
+export const CONTENT_PRIVATE_INLINE_PLACEHOLDER = content_placeholder('denied', 'inline', CONTENT_PRIVATE_DENIED_TEXT, private_placeholder_class)
 
 interface PrivateBoundaryScan {
   diagnostics: BoundaryDiagnostic[]
