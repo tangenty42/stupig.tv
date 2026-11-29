@@ -34,7 +34,7 @@ const muted = 'text-slate-500 dark:text-slate-400'
 const warning = 'font-medium text-amber-700 dark:text-amber-400'
 const error = 'font-medium text-rose-700 dark:text-rose-400'
 
-function task_state(id: string, runner: AdminTaskRunner | null, blocker: string | null | undefined, pending_error: boolean) {
+function task_state(id: string, runner: AdminTaskRunner | null, blocker: string | null | undefined, pending_error: boolean, running: boolean) {
   if (blocker === 'unconfigured')
     return { label: '配置不完整', tone: warning }
   if (blocker === 'disabled' || props.status.mode === 'disabled')
@@ -46,14 +46,15 @@ function task_state(id: string, runner: AdminTaskRunner | null, blocker: string 
   if (pending_error)
     return { label: '待办出错', tone: error }
   // If a new sweep has started, the attention list still reports the previous error.
-  if (runner?.phase === 'running')
+  if (running)
     return { label: '本轮运行中' }
   if (runner?.last_error_code)
     return { label: '上次扫描出错', tone: error }
   if (runner?.phase === 'queued')
     return { label: '排队中' }
-  if (id === 'storage_audit' && props.status.database.storage_audit.length && props.status.database.storage_audit.every(target => target.phase === 'completed'))
-    return { label: '本轮已完成' }
+  const targets = props.status.database.storage_audit
+  if (id === 'storage_audit' && targets.length)
+    return { label: targets.every(target => target.phase === 'completed') ? '本轮已完成' : '本轮待续扫' }
   if (runner?.phase === 'idle')
     return { label: '空闲' }
   return { label: runner || props.status.mode === 'worker' ? '执行状态未知' : '无执行记录' }
@@ -67,17 +68,20 @@ const rows = computed(() => {
     const blocked = !! blocker || props.status.mode === 'disabled'
     const pending_error = errors.has(task.id)
     const failed = pending_error || !! runner?.last_error_code
-    const running = runner?.phase === 'running'
+    const local_running = runner?.phase === 'running'
+    // The audit can hold a batch lease in a different process from the one serving this snapshot.
+    const audit_leased = task.id === 'storage_audit' && !! ledger?.groups.some(group => group.phase !== 'completed' && group.leased > 0)
+    const running = local_running || audit_leased
     let priority = 4
     if (blocked && backlog?.pending)
       priority = 0
     else if (failed)
       priority = 1
-    else if (running || runner?.phase === 'queued')
+    else if (backlog?.pending !== 0 && (running || runner?.phase === 'queued'))
       priority = 2
     else if (backlog?.pending)
       priority = 3
-    return { ... task, backlog, blocked, running, priority, state: task_state(task.id, runner, blocker, pending_error) }
+    return { ... task, backlog, blocked, local_running, priority, state: task_state(task.id, runner, blocker, pending_error, running) }
   }).sort((a, b) => a.priority - b.priority)
 })
 const task_summary = computed(() => {
@@ -87,7 +91,7 @@ const task_summary = computed(() => {
     const oldest = first.backlog.oldest_pending_at
     return `${first.name}有 ${first.backlog.pending} 项待办${oldest ? `，最早待办 ${relative_time(oldest)}` : ''}`
   }
-  const active = rows.value.find(row => row.running)
+  const active = rows.value.find(row => row.local_running)
   if (active)
     return `${active.name}正在本进程运行`
   const reported = props.status.database.ledgers.length

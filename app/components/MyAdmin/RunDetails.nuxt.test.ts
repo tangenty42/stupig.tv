@@ -105,6 +105,41 @@ it('shows one status and a count for each task, distinguishing missing data from
   expect(tasks!.get('tbody tr').findAll('td').map(cell => cell.text())).toEqual(['图片处理', '3', '已停用'])
 })
 
+it('keeps zero-backlog scans in place while promoting audits with work in progress', async () => {
+  const value = status()
+  const upload = { id: 'uploads', phase: 'idle' as const, runs: 1, failures: 0, last_error_code: null,
+    last_duration_ms: null, last_started_at: ago(1000), last_finished_at: null }
+  const audit_runner = { ... upload, id: 'storage_audit' }
+  const process = { closed: false, resources: {}, adapters: [upload, audit_runner] }
+  value.process = process
+  const audit = value.database.ledgers.find(ledger => ledger.id === 'storage_audit')!
+  const group = { phase: 'objects', error_code: null, total: 1, pending: 1, due: 0, leased: 0, oldest_pending_at: ago(5000) }
+  audit.groups = [group]
+  value.database.storage_audit = [target()]
+
+  const wrapper = await mount_details(value)
+  const tasks = cards(wrapper)[0]!
+  const rows = () => tasks.findAll('tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
+  const idle_rows = rows()
+  expect(idle_rows[0]).toEqual(['存储审计', '1', '本轮待续扫'])
+  expect(idle_rows.find(([name]) => name === '上传收尾')).toEqual(['上传收尾', '0', '空闲'])
+
+  for (const [phase, label] of [['queued', '排队中'], ['running', '本轮运行中'], ['idle', '空闲']] as const) {
+    await wrapper.setProps({ status: { ... value, process: { ... process, adapters: [{ ... upload, phase }, audit_runner] } } })
+    expect(rows()).toEqual(idle_rows.map(row => row[0] === '上传收尾' ? ['上传收尾', '0', label] : row))
+  }
+
+  value.database.ledgers.find(ledger => ledger.id === 'images')!.groups = [{ ... group, phase: 'queued' }]
+  audit.groups = [{ ... group, leased: 1 }]
+  await wrapper.setProps({ status: { ... value, mode: 'worker', process: null } })
+  expect(rows().slice(0, 2)).toEqual([['存储审计', '1', '本轮运行中'], ['图片处理', '1', '执行状态未知']])
+
+  audit.groups = [{ ... group, phase: 'completed', pending: 0, oldest_pending_at: null }]
+  value.database.storage_audit = [target({ phase: 'completed', last_completed_at: ago(1000) })]
+  await wrapper.setProps({ status: { ... value, mode: 'worker', process: null } })
+  expect(rows().find(([name]) => name === '存储审计')).toEqual(['存储审计', '0', '本轮已完成'])
+})
+
 it('distinguishes an unstarted or first audit from zero findings and keeps totals across buckets', async () => {
   const value = status()
   const wrapper = await mount_details(value)
