@@ -10,7 +10,7 @@
           size="small"
           text
           severity="primary"
-          label="更换"
+          label="更换头像"
           :loading="avatar_upload_pending"
           :disabled="avatar_upload_pending"
           @click="avatar_crop_upload?.open_picker()"
@@ -24,7 +24,7 @@
           size="small"
           text
           severity="secondary"
-          label="删除"
+          label="删除头像"
           :loading="avatar_delete_pending"
           :disabled="avatar_delete_pending"
           @click="confirm_delete_avatar"
