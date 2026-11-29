@@ -285,9 +285,13 @@ it('unlocks recovery dismissal after the first copy attempt and preserves the te
   }
 })
 
-async function mount_active_editor(get_delete_impact?: (input: { kind: 'story', id: number }) => Promise<ContentDeleteImpact>) {
-  let snapshot: ContentDraftSnapshot = { id: 'd'.repeat(32), story_id: 7, markdown: '---\ntitle: 档案\n---\n云端正文',
-    draft_revision: 1, namespace_revision: 0, title_revision: 0, published_main_revision: 1, unpublished_changes: false,
+async function mount_active_editor({ story_id = 7, get_delete_impact }: {
+  story_id?: number | null
+  get_delete_impact?: (input: { kind: 'story', id: number }) => Promise<ContentDeleteImpact>
+} = {}) {
+  const draft_id = 'd'.repeat(32)
+  let snapshot: ContentDraftSnapshot = { id: draft_id, story_id, markdown: '---\ntitle: 档案\n---\n云端正文',
+    draft_revision: 1, namespace_revision: 0, title_revision: 0, published_main_revision: story_id === null ? null : 1, unpublished_changes: false,
     lease_epoch: 0, occupied: false, owned: false, lease_remaining_ms: 23000, updated_at: '', channel: 'draft' }
   const acknowledge = (command: DraftCommand): DraftResult => {
     const owned = command.kind !== 'release'
@@ -310,7 +314,7 @@ async function mount_active_editor(get_delete_impact?: (input: { kind: 'story', 
   })
   const validate = vi.fn<(_markdown: string) => LintListItem[]>(() => [])
   const wrapper = await mountSuspended(EditPage, {
-    route: '/content/7/edit',
+    route: `/content/${story_id ?? `draft-${draft_id}`}/edit`,
     attachTo: document.body,
     global: { stubs: {
       MyContentMarkdownEditor: { methods: { validate }, template: '<section><slot name="toolbar-start" /></section>' },
@@ -320,8 +324,8 @@ async function mount_active_editor(get_delete_impact?: (input: { kind: 'story', 
     } },
   })
   draft_api.mockReset()
-  const store = useContentDraftStore(7)
-  await store.open({ story_id: 7 })
+  const store = useContentDraftStore(story_id ?? draft_id)
+  await store.open(story_id === null ? { id: draft_id } : { story_id })
   store.set_visible(true)
   await store.cycle()
   expect(store.writable).toBe(true)
@@ -333,7 +337,7 @@ it('shows the story delete dialog only on a successful reference check', async (
   const second = Promise.withResolvers<ContentDeleteImpact>()
   const check = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   toast.error.mockClear()
-  const f = await mount_active_editor(check)
+  const f = await mount_active_editor({ get_delete_impact: check })
   try {
     const button = f.wrapper.get<HTMLButtonElement>('button[aria-label="删除"]')
     const body = new DOMWrapper(document.body)
@@ -499,12 +503,12 @@ it('protects the unsaved text through a fetch failure until the server confirms 
   }
 })
 
-it('uses the same publication gate for the save button and Ctrl+S', async () => {
-  const f = await mount_active_editor()
+it.each([{ story_id: null, label: '首次发布' }, { story_id: 7, label: '发布' }])('uses the same publication gate for $label and Ctrl+S', async ({ story_id, label }) => {
+  const f = await mount_active_editor({ story_id })
   try {
     const issue = { from: 0, to: 1, line: 1, message: '测试问题', source: 'test' }
     f.validate.mockReturnValueOnce([{ ... issue, severity: 'error' }])
-    await f.wrapper.get('button[aria-label="保存"]').trigger('click')
+    await f.wrapper.get(`button[aria-label="${label}"]`).trigger('click')
     await vi.waitFor(() => expect(f.validate).toHaveBeenCalledWith(f.store.markdown))
     expect(f.command_draft).not.toHaveBeenCalled()
 

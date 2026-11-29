@@ -112,18 +112,18 @@ describe('cloud edit page adapter', () => {
     expect(f.validate).toHaveBeenCalledExactlyOnceWith('draft with diagnostics')
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync'])
     expect(f.store.cloud?.markdown).toBe('draft with diagnostics')
-    expect(f.toast.error).toHaveBeenCalledWith('请先修正 Markdown 中的错误，再保存档案')
+    expect(f.toast.error).toHaveBeenCalledWith('请先修正 Markdown 中的错误，再发布档案')
 
     f.validate.mockReturnValue(null)
     await f.editing.on_save_click()
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync'])
-    expect(f.toast.error).toHaveBeenCalledWith('代码编辑器尚未就绪，请稍后再保存')
+    expect(f.toast.error).toHaveBeenCalledWith('代码编辑器尚未就绪，请稍后再发布')
 
     f.validate.mockReturnValue([lint_warning])
     await f.editing.on_save_click()
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync', 'publish'])
     expect(f.content.command_draft.mock.calls[1]![0]).toMatchObject({ expected_revision: 2 })
-    expect(f.toast.ok).toHaveBeenCalledWith('档案已保存')
+    expect(f.toast.ok).toHaveBeenCalledWith('档案已发布')
   })
 
   it('checks the snapshot after an in-flight sync rewrites it, instead of checking the earlier editor text', async () => {
@@ -189,6 +189,7 @@ describe('cloud edit page adapter', () => {
     require_review(f)
     await f.store.cycle()
     expect(f.store.review?.text).toBe('reviewed draft')
+    expect(f.editing.reference_history_action_label.value).toBe('继续保存草稿')
     await f.editing.confirm_reference_history_save()
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync', 'sync'])
     expect(f.validate).not.toHaveBeenCalled()
@@ -201,6 +202,7 @@ describe('cloud edit page adapter', () => {
     require_review(f)
     await f.editing.on_save_click()
     expect(f.store.review?.text).toBe('reviewed draft')
+    expect(f.editing.reference_history_action_label.value).toBe('继续发布')
     expect(f.validate).not.toHaveBeenCalled()
     f.validate.mockReturnValue(invalid ? [lint_error] : [lint_warning])
     await f.editing.confirm_reference_history_save()
@@ -216,6 +218,7 @@ describe('cloud edit page adapter', () => {
     const approval = f.store.review!
     f.editing.reference_history_warning_visible.value = false
     f.store.review = approval
+    expect(f.editing.reference_history_action_label.value).toBe('继续保存草稿')
     await f.editing.confirm_reference_history_save()
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync', 'sync'])
     expect(f.validate).not.toHaveBeenCalled()
@@ -575,6 +578,6 @@ describe('cloud edit page adapter', () => {
     const f = await fixture(null)
     await f.editing.upload_picks([upload_pick], f.insert_markdown)
     expect(f.start_uploads).not.toHaveBeenCalled()
-    expect(f.toast.error).toHaveBeenCalledWith('请先保存档案')
+    expect(f.toast.error).toHaveBeenCalledWith('请先发布档案，再上传附件')
   })
 })

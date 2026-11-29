@@ -294,21 +294,29 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
     }
     page_disposed.value = true
   })
-  let publish_review_intent: { draft: string, epoch: number, text: string, token: string } | null = null
+  const publish_review_intent = shallowRef<{ draft: string, epoch: number, text: string, token: string } | null>(null)
   watch(review, (value) => {
     if (! value)
-      publish_review_intent = null
+      publish_review_intent.value = null
   }, { flush: 'sync' })
+  const publish_after_review = computed(() => {
+    const intent = publish_review_intent.value
+    if (intent && review.value?.token === intent.token && review.value.text === intent.text
+      && markdown.value === intent.text && cloud.value?.id === intent.draft && cloud.value.lease_epoch === intent.epoch) {
+      return intent
+    }
+  })
+  const reference_history_action_label = computed(() => publish_after_review.value ? '继续发布' : '继续保存草稿')
   function validate_publish(text: string) {
     if (! current())
       return false
     const diagnostics = editor.validate(text)
     if (diagnostics === null) {
-      options.toast.error('代码编辑器尚未就绪，请稍后再保存')
+      options.toast.error('代码编辑器尚未就绪，请稍后再发布')
       return false
     }
     if (diagnostics.some(item => item.severity === 'error')) {
-      options.toast.error('请先修正 Markdown 中的错误，再保存档案')
+      options.toast.error('请先修正 Markdown 中的错误，再发布档案')
       return false
     }
     return current()
@@ -319,7 +327,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
     const requested = kind === 'publish' && cloud.value
       ? { draft: cloud.value.id, epoch: cloud.value.lease_epoch, text: markdown.value }
       : null
-    publish_review_intent = null
+    publish_review_intent.value = null
     try {
       const completed = await store.action(kind, expected, kind === 'publish' ? validate_publish : undefined)
       if (! current())
@@ -327,12 +335,12 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
       if (! completed) {
         if (requested && review.value?.text === requested.text && markdown.value === requested.text
           && cloud.value?.id === requested.draft && cloud.value.lease_epoch === requested.epoch) {
-          publish_review_intent = { ... requested, token: review.value.token }
+          publish_review_intent.value = { ... requested, token: review.value.token }
         }
         return
       }
       if (kind === 'publish' && ! store.message && cloud.value?.story_id) {
-        options.toast.ok('档案已保存')
+        options.toast.ok('档案已发布')
         if (! options.story_id)
           await navigateTo(`/content/${cloud.value.story_id}/edit`, { replace: true })
       }
@@ -350,16 +358,13 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
   async function confirm_reference_history_save() {
     if (! current() || ! review.value || ! store.check_writable())
       return
-    const intent = publish_review_intent
-    const approval = review.value
-    const resume_publish = intent && intent.token === approval.token && intent.text === approval.text
-      && markdown.value === intent.text && cloud.value?.id === intent.draft && cloud.value.lease_epoch === intent.epoch
-    publish_review_intent = null
+    const intent = publish_after_review.value
+    publish_review_intent.value = null
     try {
       const confirmed = await store.confirm_review()
       // An autosave review only saves the draft. A prior explicit publish may
       // resume only after this exact review succeeds without changing its text.
-      if (confirmed && resume_publish && current() && ! review.value && markdown.value === intent.text
+      if (confirmed && intent && current() && ! review.value && markdown.value === intent.text
         && cloud.value?.id === intent.draft && cloud.value.lease_epoch === intent.epoch) {
         await perform('publish')
       }
@@ -412,7 +417,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
   }, { flush: 'post' })
   async function upload_picks(picks: AttachmentUploadPick[], insert: ((markdown: string) => boolean) | null) {
     if (! options.story_id)
-      return options.toast.error('请先保存档案')
+      return options.toast.error('请先发布档案，再上传附件')
     const session_key = editor_session_key.value
     const may_insert = store.capture_write_permit()
     let notified = false
@@ -448,7 +453,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
   }
   return { cloud, markdown, draft_phase: phase, private_blocked, editor_session_key, draft_storage_error, draft_dirty, draft_status_label,
     save_pending, reference_rewrite_pending: reference_pending, tab_writable,
-    reference_history_warning_visible, confirm_reference_history_save, confirm_abandon_draft,
+    reference_history_warning_visible, reference_history_action_label, confirm_reference_history_save, confirm_abandon_draft,
     on_save_click, confirm_delete_story, delete_pending, delete_visible, delete_impact, delete_impact_loading,
     delete_story_confirmed, upload_picks, can_write_now: store.can_write_now, load, ready, draft_open_error, retry_draft_open, recovery, dismiss_recovery,
     before_draft_leave, draft_leave_visible, finish_draft_leave }

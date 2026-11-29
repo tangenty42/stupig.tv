@@ -37,7 +37,7 @@ test('autosaves one shared cloud draft, keeps main unchanged, and hands editing 
     // successor waits L + M + T; it must remain read only until then.
     await expect(second_editor).toBeEditable({ timeout: 2 * timing.keepaliveIntervalMs + 3 * timing.requestTimeoutMs + timing.leaseMarginMs })
     await second_editor.fill(markdown(story.title, 'published from the second page'))
-    await second.getByRole('button', { name: '保存', exact: true }).click()
+    await second.getByRole('button', { name: '发布', exact: true }).click()
     await expect.poll(async () => (await content_query<{ markdown: string }>(second, 'getStoryBody', { id: Number(story.id) })).markdown).toContain('published from the second page')
     await second.goto('/content')
     await ready(second)

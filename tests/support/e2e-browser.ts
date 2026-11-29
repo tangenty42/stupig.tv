@@ -122,9 +122,9 @@ export async function create_story(page: Page) {
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { id: draft_id })).snapshot?.markdown, { timeout: draft_timeout }).toBe(body)
   // The server may have saved this exact text while the browser is still replaying a lost acknowledgement.
   await expect(page.getByText('草稿已保存，尚未发布', { exact: true })).toBeVisible({ timeout: draft_timeout })
-  await page.getByRole('button', { name: '创建', exact: true }).click()
+  await page.getByRole('button', { name: '首次发布', exact: true }).click()
   await expect(page).toHaveURL(/\/content\/\d+(?:\/edit)?$/, { timeout: draft_timeout })
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '发布', exact: true })).toBeVisible()
   await expect(editor).toBeEditable({ timeout: draft_timeout })
   return { title, id: /\/content\/(\d+)/.exec(page.url())![1] }
 }

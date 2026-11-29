@@ -24,7 +24,7 @@ test('a second browser context observes a saved body through the real sync trans
   await ready(page)
   await page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).fill(markdown(title, 'E2E synchronized body'))
   received = false
-  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect.poll(() => received).toBe(true)
   await expect(reader.getByText('E2E synchronized body', { exact: true })).toBeVisible()
   await reader_context.close()

@@ -26,8 +26,8 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
   const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
   const saved = '[label](att://docs/e2e-note.txt?download=1#part) [folder](att://docs)'
   await editor.fill(markdown(story.title, saved))
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('档案已保存', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '发布', exact: true }).click()
+  await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
   await expect(editor).toBeEditable()
   await editor.fill(markdown(story.title, `draft survives\n${saved}`))
 
@@ -65,7 +65,7 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
     await expect(page.getByText('附件『renamed/e2e-note.txt』不存在')).toBeVisible()
     await expect.poll(() => editor_text(page)).toContain('att://renamed/e2e-note.txt?download=1#part')
     await expect(editor).toBeEditable()
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('button', { name: '发布', exact: true }).click()
     await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id })).markdown).toContain('draft survives')
     expect(await editor_text(actor)).toContain('att://renamed/e2e-note.txt')
   }

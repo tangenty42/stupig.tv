@@ -167,7 +167,7 @@ export async function command_draft(actor: AuthUser, input: DraftCommand): Promi
         const replay = await replay_locked_references(connection, Number(row.story_id ?? 0), input.markdown, input, title!)
         const review = hash(JSON.stringify([row.id, input.lease.epoch, input.markdown, input.base_namespace_revision, input.base_title_revision, replay.namespace_revision, replay.title_revision]))
         if ((replay.baseline_unavailable.namespace || replay.baseline_unavailable.title) && input.confirm_reference_history !== review) {
-          receipt = { ... receipt, ok: false, error: 'reference_review_required', message: '引用历史不可用，请核对后继续保存', review_token: review }
+          receipt = { ... receipt, ok: false, error: 'reference_review_required', message: '引用历史不可用，请核对引用后再保存草稿', review_token: review }
         }
         else {
           await connection.execute(`UPDATE content_story_drafts SET markdown = ?, namespace_revision = ?, title_revision = ?, draft_revision = draft_revision + 1,
