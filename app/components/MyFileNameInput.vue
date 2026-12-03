@@ -25,6 +25,6 @@ const props = withDefaults(defineProps<{
 }>(), { suffix: '', disabled: false })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 // A raw pasted name can put illegal characters inside the locked extension
-// (`.png:`, `.p n g`); the locked part is filtered just like the editable one.
+// (`.png:`, `.p?ng`); the locked part is filtered just like the editable one.
 const clean_suffix = computed(() => props.suffix.replace(attachment_name_illegal_chars, '_'))
 </script>
