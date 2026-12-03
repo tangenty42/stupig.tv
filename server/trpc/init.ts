@@ -59,6 +59,8 @@ function throw_trpc_error(error: unknown): never {
 }
 
 const t = initTRPC.context<TrpcContext>().create({
+  // Use Nuxt's build mode for both the stack and the public message.
+  isDev: import.meta.dev ?? false,
   errorFormatter({ error, shape }) {
     const cause = error.cause
     return {

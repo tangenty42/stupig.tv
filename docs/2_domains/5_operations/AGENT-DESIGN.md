@@ -191,6 +191,8 @@
 
 `/api` 下返回 JSON `{ message }`，其他路径返回纯文本。Nitro 的 `error` 钩子负责记录一次日志，响应处理器设置相同的状态码并等待正文写完。tRPC 错误的业务字段（`applicationError`）由 `server/shared/api-error.ts` 过滤后返回，只含公开的错误代码和详情。
 
+tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制。生产构建遇到意外异常时，完整 HTTP 响应只含通用提示、错误码和接口路径。[响应回归](../../../server/trpc/router.test.ts)
+
 ### 公开配置
 
 `public-config-guard` 插件在启动时按 schema 解析出公开配置，每个请求把它的深拷贝写进该请求的 `runtimeConfig.public`，防止某个请求改动的公开配置影响其他请求。

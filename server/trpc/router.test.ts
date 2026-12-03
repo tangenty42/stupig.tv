@@ -1,6 +1,7 @@
 import type { AuthUser } from '@server/types/auth'
 import type { H3Event } from 'h3'
 import { ApiError } from '@server/errors/ApiError'
+import { INTERNAL_ERROR_MESSAGE } from '@server/errors/public-message'
 import { ReferenceSafetyError } from '@server/errors/ReferenceSafetyError'
 import { public_procedure, router } from '@server/trpc/init'
 import { workspace_issue } from '@shared/content-workspace'
@@ -79,6 +80,22 @@ function create_event() {
 }
 
 describe('tRPC router contracts', () => {
+  it('omits database details and the stack from non-development HTTP responses', async () => {
+    auth_mocks.require_auth_user.mockRejectedValueOnce(new Error('Unknown column body_revision'))
+    const response = await fetchRequestHandler({
+      endpoint: '/api/trpc',
+      req: new Request('http://localhost/api/trpc/content.draftSyncCredentials'),
+      router: app_router,
+      createContext: () => ({ event: create_event() }),
+    })
+    expect(response.status).toBe(500)
+    const body = await response.text()
+    const { error } = JSON.parse(body)
+    expect(error.message).toBe(INTERNAL_ERROR_MESSAGE)
+    expect(error.data).not.toHaveProperty('stack')
+    expect(body).not.toContain('body_revision')
+  })
+
   it('returns an actual HTTP 503 response for service-unavailable API errors', async () => {
     const error_router = router({ fail: public_procedure.query(() => {
       throw new ApiError(503, 'temporarily unavailable')
