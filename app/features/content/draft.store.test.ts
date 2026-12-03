@@ -22,7 +22,7 @@ function head(overrides: Partial<ContentDraftSnapshot> = {}): ContentDraftSnapsh
     updated_at: '2026-10-30T00:00:00Z', channel: 'content_draft:opaque', ... overrides }
 }
 const stores: ReturnType<typeof useContentDraftStore>[] = []
-async function fixture(overrides: Partial<ContentDraftSnapshot> = {}) {
+async function fixture(overrides: Partial<ContentDraftSnapshot> = {}, apply_editor?: (before: string, result: ContentReferenceRewriteResult) => boolean) {
   let snapshot = head(overrides)
   const get = vi.fn(async () => ({ snapshot: { ... snapshot } }))
   const acquire = vi.fn(async (_input: { id: string, expected_epoch: number, page_id: string, token: string }) => {
@@ -39,7 +39,7 @@ async function fixture(overrides: Partial<ContentDraftSnapshot> = {}) {
   const store = useContentDraftStore('a'.repeat(32))
   stores.push(store)
   const api = { get, acquire, command, rewrite }
-  const owner = store.configure(api, () => true)
+  const owner = store.configure(api, () => true, apply_editor)
   store.set_cycle_trigger(async () => {})
   await store.open({ id: snapshot.id })
   store.set_visible(true)
@@ -258,11 +258,12 @@ describe('shared cloud draft session', () => {
     expect(localStorage.setItem).not.toHaveBeenCalled()
     expect(localStorage.removeItem).not.toHaveBeenCalled()
   })
-  it('keeps ordinary relative links and incomplete private tags verbatim during autosave', async () => {
+  it('keeps ordinary relative links, CRLF and incomplete private tags verbatim during autosave', async () => {
     const f = await fixture()
-    f.store.markdown = '[file](relative.pdf) <good>unfinished'
+    const source = '[file](relative.pdf)\r\n<good>unfinished'
+    f.store.markdown = source
     await f.store.cycle()
-    expect(f.api.command.mock.calls[0]![0].markdown).toBe('[file](relative.pdf) <good>unfinished')
+    expect(f.api.command.mock.calls[0]![0].markdown).toBe(source)
   })
   it('only publishes after the latest input has been acknowledged', async () => {
     const f = await fixture()
@@ -270,6 +271,26 @@ describe('shared cloud draft session', () => {
     await f.store.action('publish')
     expect(f.api.command.mock.calls.map(([input]) => input.kind)).toEqual(['sync', 'publish'])
     expect(f.api.command.mock.calls[1]![0]).toMatchObject({ expected_revision: 2, seq: 2 })
+  })
+  it.each([false, true])('accepts LF in a successful publish receipt without a raw editor patch (newer input: %s)', async (has_newer_input) => {
+    const published = '---\ntitle: 示例\n---\n\n<p>正文</p>\n\n'
+    const original = published.replaceAll('\n', '\r\n')
+    const apply_editor = vi.fn(() => false)
+    const f = await fixture({ markdown: original, unpublished_changes: true }, apply_editor)
+    const reply = deferred<DraftResult>()
+    f.api.command.mockReturnValueOnce(reply.promise)
+    const publishing = f.store.action('publish')
+    expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ kind: 'publish', seq: 1, expected_revision: 1 })
+    const newer = published.replace('正文', '未发布的新输入')
+    if (has_newer_input)
+      f.store.markdown = newer
+    f.change({ markdown: published, draft_revision: 2, published_main_revision: 2, unpublished_changes: false })
+    reply.resolve({ snapshot: f.head(), receipt: { kind: 'publish', seq: 1, ok: true } })
+    expect(await publishing).toBe(true)
+    expect(apply_editor).not.toHaveBeenCalled()
+    expect(f.store.cloud?.markdown).toBe(published)
+    expect(f.store.markdown).toBe(has_newer_input ? newer : published)
+    expect(f.store.unconfirmed_changes).toBe(has_newer_input)
   })
   it('discards unsaved input on published draft reset without uploading it again', async () => {
     const restored = 'published main'

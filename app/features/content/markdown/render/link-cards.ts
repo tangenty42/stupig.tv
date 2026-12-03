@@ -7,11 +7,11 @@ import { attachment_base_name, attachment_name_without_private_suffix, attachmen
 import { content_placeholder_open, CONTENT_PLACEHOLDER_TEXT } from '@shared/content-placeholder'
 import { content_name_key, parse_content_ref } from '@shared/content-reference'
 import { story_rating, story_rating_rank } from '@shared/types/content'
+import { authoredArchiveUrl } from '@stupig/stml/urls'
 import { attachment_can_read, attachment_display_url, attachment_is_restricted, file_icon, redacted_version_of } from '~/features/content/attachments/rules'
 import { cover_alt, render_story_cover, story_front_cover_url } from '~/features/content/story-cover'
 import { story_rating_image_url } from '~/features/content/story-presentation'
 import { format_bytes } from '~/utils/size'
-import { authoredArchiveUrl } from '../../../../../prototypes/story-html/src/urls'
 import { attachment_brand } from './attachment-brand'
 import { find_story_by_title, local_file_name, resolve_content_url, with_reference_suffix } from './links'
 

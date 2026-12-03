@@ -1,6 +1,6 @@
 import type { ChangeDesc } from '@codemirror/state'
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
-import type { ArchiveDocument, ArchiveNode } from '../../../../prototypes/story-html/src/core'
+import type { ArchiveDocument, ArchiveNode } from '@stupig/stml'
 import type { EditorCompletionSources } from './editor/completions'
 import type { LintListItem } from './editor/diagnostics'
 import type { StoryEditorPosition } from './editor/view-state'
@@ -12,14 +12,14 @@ import { lintGutter } from '@codemirror/lint'
 import { Annotation, Compartment, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, scrollPastEnd } from '@codemirror/view'
 import { link_file_name_byte_length } from '@shared/content-markdown'
-import { parse_story_html } from '@shared/content-story-html'
+import { normalize_story_line_endings, parse_story_html } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
+import { parseArchive, scanFrontMatter } from '@stupig/stml'
+import { formatStoryHtmlForSave, readArchive, storyHtmlEditor } from '@stupig/stml/editor'
+import { parseArchiveForEditor } from '@stupig/stml/editor-archive'
+import { isArchiveWarningSuppressed } from '@stupig/stml/lint-suppressions'
 import { content_attachment_markdown_group } from '~/features/content/attachments/drag'
 import { attachment_pick_from_file } from '~/features/content/uploads/picks'
-import { parseArchive, scanFrontMatter } from '../../../../prototypes/story-html/src/core'
-import { formatStoryHtmlForSave, readArchive, storyHtmlEditor } from '../../../../prototypes/story-html/src/editor'
-import { parseArchiveForEditor } from '../../../../prototypes/story-html/src/editor-archive'
-import { isArchiveWarningSuppressed } from '../../../../prototypes/story-html/src/lint-suppressions'
 import { create_story_html_completion, refresh_completion_sources, refresh_completion_usage } from './editor/completions'
 import { create_story_lint, diagnostics_to_items, refresh_story_lint, story_lint_config } from './editor/diagnostics'
 import { search_field } from './editor/search'
@@ -585,9 +585,12 @@ export function useStoryEditor(options: StoryEditorOptions) {
   }
 
   function format_for_save() {
-    if (! view || view.state.doc.toString() !== model.value || options.allow_write?.() === false || validate().some(issue => issue.severity === 'error'))
+    if (! view || view.state.doc.toString() !== normalize_story_line_endings(model.value) || options.allow_write?.() === false || validate().some(issue => issue.severity === 'error'))
       return model.value
-    return formatStoryHtmlForSave(view)?.source ?? model.value
+    const formatted = formatStoryHtmlForSave(view)
+    if (formatted?.fixes === 0)
+      model.value = formatted.source
+    return formatted?.source ?? model.value
   }
 
   function position_at_coords(coords: { x: number, y: number }) {

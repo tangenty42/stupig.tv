@@ -1,9 +1,10 @@
 import type { ContentStoryAttachment } from '@shared/types/content'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { projectContentHtml } from '@shared/content-html-view'
+import { projectAuthoredContentHtml, projectContentHtml } from '@shared/content-html-view'
+import { parseArchive } from '@stupig/stml'
+import { planArchiveFormat } from '@stupig/stml/format-fixes'
 import { flushPromises } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
-import { parseArchive } from '../../../../prototypes/story-html/src/core'
 import Preview from './Preview.vue'
 
 mockNuxtImport('useMyToast', () => () => ({ info: vi.fn() }))
@@ -194,7 +195,7 @@ it('renders a trailing arrow on each nested link and on a link labeled with its 
 
 it('renders native table and pre elements alongside a legacy alert', async () => {
   const markup = `${prefix}<blockquote class="markdown-alert markdown-alert-note"><p><strong>旧提示</strong></p><p>提示内容</p></blockquote>
-<table id="scores"><caption class="archive-caption-bottom">表题</caption><tr><td class="archive-align-right">1</td></tr></table>
+<table id="scores"><caption class="archive-caption-bottom">表题</caption><tr><td class="text-right">1</td></tr></table>
 <pre><code class="language-js">code</code></pre>`
   const view = projectContentHtml(parseArchive(markup), { canReadPrivate: false })!
   const wrapper = await mountSuspended(Preview, { props: { view } })
@@ -202,7 +203,9 @@ it('renders native table and pre elements alongside a legacy alert', async () =>
     expect(wrapper.get('.markdown-alert-title').text()).toBe('旧提示')
     const table = wrapper.get('.story-body > table#scores')
     expect(table.get('caption').attributes('style')).toContain('caption-side: bottom')
-    expect(table.get('tbody > tr > td').attributes('style')).toContain('text-align: right')
+    const cell = table.get('tbody > tr > td')
+    expect(cell.classes()).toContain('text-right')
+    expect(cell.attributes('style')).toBeUndefined()
     expect(wrapper.get('.story-body > pre > .code-scroll > code.language-js').text()).toBe('code')
   }
   finally {
@@ -278,6 +281,36 @@ it('renders a file caption separately and keeps empty media slots uncaptioned', 
     expect(wrapper.get('img[src="https://example.test/empty.png"]').attributes('alt')).toBe('图片')
     expect(wrapper.get('iframe').attributes('src')).toBe('https://player.bilibili.com/player.html?id=1')
     expect(wrapper.find('.link-chip[href="#more"]').exists()).toBe(true)
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps list caption structure and the image’s accessible name across source line breaks', async () => {
+  const first = `<li>甲 <strong>球员</strong><good>${secret}</good></li>`
+  const second = '<li>乙</li>'
+  const compact = `<ul>${first}${second}</ul>`
+  const expanded = `<ul>\n  ${first}\n  ${second}\n</ul>`
+  const viewFor = (caption: string) => projectContentHtml(
+    parseArchive(`${prefix}<div><image-card src="att://赛后.png.good">${caption}</image-card></div>`),
+    { canReadPrivate: false, attachments },
+  )!
+  const wrapper = await mountSuspended(Preview, { props: { view: viewFor(compact) } })
+  try {
+    for (const caption of [compact, expanded]) {
+      await wrapper.setProps({ view: viewFor(caption) })
+      const image = wrapper.get(`img[src="${publicUrl}"]`)
+      expect(image.attributes('alt')).toBe('甲 球员 乙')
+      expect(image.attributes('aria-label')).toBe('预览：甲 球员 乙')
+
+      const items = wrapper.get('.carousel-caption > ul').findAll('li')
+      expect(items).toHaveLength(2)
+      expect(items[0]!.get('strong').text()).toBe('球员')
+      expect(items[0]!.find('.content-placeholder-private').exists()).toBe(true)
+      expect(items[1]!.text()).toBe('乙')
+      expect(wrapper.html()).not.toContain(secret)
+    }
   }
   finally {
     wrapper.unmount()
@@ -441,6 +474,27 @@ it('renders carousel prose and block items with gaps only between items', async 
     expect(items[0]!.text()).toBe('一 二')
     expect(items[0]!.get('em').text()).toBe('一')
     expect(items[3]!.get('blockquote').text()).toBe('三')
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
+it('preserves the visible gaps between block links in a carousel when formatting for publication', async () => {
+  const links = ['甲', '乙', '丙'].map((label, index) => `<a href="https://example.test/${index}"><blockquote><p>${label}</p></blockquote></a>`)
+  const markup = `${prefix}\n<carousel>${links[0]}${links[1]} ${links[2]}</carousel>\n\n<p>正文甲</p><p>正文乙</p>`
+  const formatted = planArchiveFormat(markup).source
+  expect(formatted).toContain('<p>正文甲</p>\n\n<p>正文乙</p>')
+
+  const viewFor = (text: string) => projectAuthoredContentHtml(parseArchive(text), text, { canReadPrivate: false })!
+  const wrapper = await mountSuspended(Preview, { props: { view: viewFor(markup) } })
+  try {
+    for (const text of [markup, formatted]) {
+      await wrapper.setProps({ view: viewFor(text) })
+      const items = wrapper.findAll('.image-carousel > *')
+      expect(items.map(item => item.classes('carousel-space') ? null : item.get('a > blockquote').text()))
+        .toEqual(['甲', '乙', null, '丙'])
+    }
   }
   finally {
     wrapper.unmount()

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { projectAuthoredContentHtml } from '@shared/content-html-view'
+import { parseArchive } from '@stupig/stml'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { parseArchive } from '../../../../../prototypes/story-html/src/core'
 import { flow_scroll_spans, measure_flow_scroll_anchors, monotonic_scroll_anchors } from './flow-scroll-anchors'
 
 it('measures one inline flow even when source-ordered boxes have descending tops', () => {

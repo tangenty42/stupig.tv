@@ -1,5 +1,6 @@
+import { parseArchiveForEditor } from '@stupig/stml/editor-archive'
+import { isArchiveWarningSuppressed } from '@stupig/stml/lint-suppressions'
 import { describe, expect, it } from 'vitest'
-import { parseArchiveForEditor } from '../../prototypes/story-html/src/editor-archive'
 import { map_story_html_refs, parse_story_html, read_story_labels, referenced_story_html_attachment_keys, serialize_story_labels, story_html_references } from './content-story-html'
 
 const limits = { title_max_length: 120, label_max_bytes: 255, desc_max_bytes: 255, cover_max_bytes: 255, markdown_max_bytes: 4096 }
@@ -84,6 +85,21 @@ cover: att://相册/封面 (选定).png
     expect(parse_story_html(source, { ... limits, attachment_targets: [] }).issues).toMatchObject([{ code: 'W12', severity: 'warning' }])
   })
 
+  it.each(['>-', '|-2'])('points block cover warnings to the actual URL for %s', (style) => {
+    const source = ['---', 'title: 档案', `cover: ${style} # 封面说明`, '  att://手册.pdf', '', '---', '<p>正文</p>'].join('\r\n')
+    const cases = [[[], 'W12'], [[{ path: '手册.pdf', kind: 'file' }], 'W43']] as const
+    for (const [attachment_targets, code] of cases) {
+      const { issues } = parse_story_html(source, { ... limits, attachment_targets })
+      expect(issues.map(issue => [issue.code, issue.line, source.slice(issue.from, issue.to)])).toEqual([[code, 4, 'att://手册.pdf']])
+
+      const suppressed = source.replace('# 封面说明', `# suppress: ${code}`)
+      const parsed = parseArchiveForEditor(suppressed)
+      const [issue] = parse_story_html(suppressed, { ... limits, attachment_targets }, parsed).issues
+      expect(issue).toMatchObject({ code, line: 4 })
+      expect(isArchiveWarningSuppressed(parsed.suppressions, issue!)).toBe(true)
+    }
+  })
+
   it('accepts HTTPS URLs, card protocols and same-page links with decoded fragments', () => {
     const source = `---
 title: 档案
@@ -98,7 +114,7 @@ cover: https://example.test/cover.png
   })
 
   it.each(['example.test', '/other', '?page=2', 'https:example.test', 'https:///example.test', 'http://example.test', 'mailto:editor@example.test', 'tel:+12345678'])('rejects %s in an anchor and a link card', (url) => {
-    const source = `---\ntitle: 档案\n---\n<p><a href="${url}">链接</a> <link-card src="${url}">卡片</link-card></p>`
+    const source = `---\ntitle: 档案\n---\n\n<p><a href="${url}">链接</a> <link-card src="${url}">卡片</link-card></p>\n`
     for (const parsed of [undefined, parseArchiveForEditor(source)]) {
       const result = parse_story_html(source, limits, parsed)
       expect(result.meta).toBeNull()
@@ -204,6 +220,29 @@ cover: 'att://D''Angelo (选定).png' # 注释
     const result = map_story_html_refs(source, destination => destination.replace('旧标题', '新标题'))
     expect(result.markdown).toBe('<story-card src="content://新标题#章节">旧标题</story-card>')
     expect(result.changes).toHaveLength(1)
+  })
+
+  it.each(['>-', '|-2'])('preserves the block cover style, header comment and blank lines when rewriting %s', (style) => {
+    const source = ['---', 'title: 档案', `cover: ${style} # 封面说明`, '  att://旧.png', '', '# 下一字段的说明', 'desc: 原说明', '---', '<p>正文</p>'].join('\r\n')
+    const result = map_story_html_refs(source, () => 'att://新 封面.png')
+    expect(result.markdown).toBe(source.replace('att://旧.png', 'att://新 封面.png'))
+    expect(parse_story_html(result.markdown, limits).meta?.cover).toBe('新 封面.png')
+  })
+
+  it('preserves folded cover line breaks when the rewritten path still has their spaces', () => {
+    const source = ['---', 'title: 档案', 'cover: >- # 封面说明', '  att://旧目录/旧', '  封面.png', '', '---', '<p>正文</p>'].join('\r\n')
+    const result = map_story_html_refs(source, () => 'att://新目录/新 封面.png')
+    expect(result.markdown).toBe(source.replace('att://旧目录/旧', 'att://新目录/新'))
+    expect(parse_story_html(result.markdown, limits).meta?.cover).toBe('新目录/新 封面.png')
+
+    const spaced = 'att://新目录/新  封面.png#锚点'
+    const preserved = map_story_html_refs(source, () => spaced)
+    expect(preserved.markdown).toBe(source.replace('att://旧目录/旧\r\n  封面.png', 'att://新目录/新 \r\n  封面.png#锚点'))
+    expect(story_html_references(preserved.markdown)[0]?.destination).toBe(spaced)
+
+    const compact = map_story_html_refs(source, () => 'att://新.png')
+    expect(compact.markdown).toBe(source.replace('att://旧目录/旧\r\n  封面.png', 'att://新.png'))
+    expect(parse_story_html(compact.markdown, limits).meta?.cover).toBe('新.png')
   })
 
   it('counts nested cards and the cover as references and diagnoses project protocols on native elements', () => {

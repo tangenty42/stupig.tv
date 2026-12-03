@@ -2,7 +2,7 @@ import type { DraftCommand } from '@shared/types/content-draft'
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ execute: vi.fn(), query: vi.fn(), update_story: vi.fn(), refresh: vi.fn() }))
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), query: vi.fn(), create_story: vi.fn(), update_story: vi.fn(), refresh: vi.fn() }))
 vi.mock('@config/loader', () => ({ runtime_config: () => ({ app: { auth: { jwt: { secret: 'draft-test-secret' } } } }) }))
 vi.mock('@server/lib/db', () => ({ db: {
   getConnection: async () => ({ execute: mocks.execute, query: mocks.query, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() }),
@@ -12,7 +12,7 @@ vi.mock('./reference-history.service', () => ({
   lock_title_namespace: vi.fn(async () => ({ revision: 7 })),
   replay_locked_references: vi.fn(async (_c: unknown, _s: number, markdown: string) => ({ markdown, namespace_revision: 0, title_revision: 7, baseline_unavailable: { namespace: false, title: false } })),
 }))
-vi.mock('./story.service', () => ({ create_story: vi.fn(), delete_story: vi.fn(), update_story: mocks.update_story }))
+vi.mock('./story.service', () => ({ create_story: mocks.create_story, delete_story: vi.fn(), update_story: mocks.update_story }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: mocks.refresh }))
 
 const { command_draft, create_draft, list_drafts } = await import('./draft.service')
@@ -22,6 +22,7 @@ const actor = { id: 1, session_id: 2 } as never
 const id = 'a'.repeat(32)
 const lease = { page_id: 'page', epoch: 3, token: 'token' }
 const now = 1_000_000
+const crlf = '---\r\ntitle: 草稿\r\n---\r\n\r\n<p>正文</p>\r\n\r\n'
 let row: Record<string, unknown>
 let main: { markdown: string, revision: number, namespace_revision: number }
 let list_rows: Record<string, unknown>[]
@@ -122,6 +123,14 @@ describe('command_draft', () => {
     expect(updates()).toHaveLength(0)
   })
 
+  it('preserves the submitted source line endings on ordinary sync', async () => {
+    const result = await command_draft(actor, command({ markdown: crlf }))
+
+    expect(result.receipt).toMatchObject({ ok: true, kind: 'sync' })
+    expect(updates()).toHaveLength(1)
+    expect(updates()[0]![1]).toEqual([crlf, 0, 7, 1, crlf, id])
+  })
+
   it('refuses to publish when the draft revision changed', async () => {
     const result = await command_draft(actor, command({ kind: 'publish', expected_revision: 3 }))
     expect(result.receipt).toMatchObject({ ok: false, error: 'snapshot_changed' })
@@ -134,6 +143,42 @@ describe('command_draft', () => {
     expect(result.receipt).toMatchObject({ ok: false, error: 'validation_failed' })
     expect(mocks.query).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT draft_effects')
     expect(mocks.update_story).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { bound: false, story_id: 10, revision: 1, namespace_revision: 0 },
+    { bound: true, story_id: 9, revision: 3, namespace_revision: 2 },
+  ])('copies the exact published source into the draft after publish (bound=$bound)', async ({ bound, story_id, revision, namespace_revision }) => {
+    const published = '---\ntitle: 草稿\n---\n\n<p>引用重放后的正文</p>\n\n'
+    Object.assign(row, { markdown: crlf, story_id: bound ? story_id : null, published_main_revision: bound ? 2 : null })
+    const publish = bound ? mocks.update_story : mocks.create_story
+    publish.mockImplementationOnce(async () => {
+      main = { markdown: published, revision, namespace_revision }
+      return bound ? main : story_id
+    })
+    const execute = mocks.execute.getMockImplementation()!
+    mocks.execute.mockImplementation(async (sql: string, args: unknown[] = []) => {
+      if (sql.startsWith('UPDATE content_story_drafts d JOIN content_stories')) {
+        expect(args).toEqual([story_id, id])
+        expect(sql).toContain('d.markdown = s.markdown')
+        expect(sql).toContain('d.story_id = s.id')
+        expect(sql).toContain('d.published_main_revision = s.revision')
+        expect(sql).toContain('d.namespace_revision = s.namespace_revision')
+        expect(sql).toContain('d.draft_revision = d.draft_revision + 1')
+        expect(sql).toContain('d.unpublished_changes = 0')
+        Object.assign(row, { markdown: main.markdown, namespace_revision: main.namespace_revision, story_id, published_main_revision: main.revision, draft_revision: 5, unpublished_changes: 0 })
+        return [{ affectedRows: 1 }]
+      }
+      return execute(sql, args)
+    })
+
+    const result = await command_draft(actor, command({ kind: 'publish', expected_revision: 4 }))
+
+    expect(publish).toHaveBeenCalledOnce()
+    expect(publish.mock.calls[0]?.slice(0, 2)).toEqual([bound ? story_id : 1, crlf])
+    expect(bound ? mocks.create_story : mocks.update_story).not.toHaveBeenCalled()
+    expect(result.receipt).toMatchObject({ kind: 'publish', ok: true, story_id, main_revision: revision })
+    expect(result.snapshot).toMatchObject({ markdown: published, story_id, published_main_revision: revision, namespace_revision, draft_revision: 5, unpublished_changes: false })
   })
 
   it('resets a bound draft to the published story', async () => {

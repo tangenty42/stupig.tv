@@ -33,7 +33,7 @@
 | `4_content` | [人类已写](4_content/LAW.md)，Agent 审查通过 | [已写](4_content/AGENT-DESIGN.md) | [已写](4_content/AGENT.md) | 主代理读过路由、权限判定、机密解析、列表与正文、附件目录、下载签名 |
 | `4_content/0_stories` | [人类已写](4_content/0_stories/LAW.md)，状态 DONE | [已写](4_content/0_stories/AGENT-DESIGN.md) | [已写](4_content/0_stories/AGENT.md) | 主代理读过列表页、详情页、卡片、日历、`stories.ts`、`story.service.ts` 的列表与正文 |
 | `4_content/1_drafts` | [人类已写](4_content/1_drafts/LAW.md)，状态 DONE | [已写](4_content/1_drafts/AGENT-DESIGN.md) | [已写](4_content/1_drafts/AGENT.md) | 主代理读过草稿服务、权限、编辑页、store 的部分、草稿列表、建表语句；恢复区改成对话框，人类已截图确认 |
-| `4_content/2_STML` | [人类已写](4_content/2_STML/LAW.md)，状态 DONE | [已写](4_content/2_STML/AGENT-DESIGN.md) | [已写](4_content/2_STML/AGENT.md) | 正文与编辑器已接入 STML；切换经过及验证见 [落实与验证](4_content/2_STML/AGENT.md#落实与验证) |
+| `4_content/2_STML` | [人类已写](4_content/2_STML/LAW.md)，状态 DONE | [DONE](4_content/2_STML/AGENT-DESIGN.md) | [DONE](4_content/2_STML/AGENT.md) | 2026-12-04 人类决定本轮先通过。见 [STML 验收记录](4_content/2_STML/AGENT.md#本轮验收)和[生产切换待办](4_content/2_STML/AGENT.md#待办) |
 | `4_content/3_references` | [人类已写](4_content/3_references/LAW.md)，状态 DONE | [已写](4_content/3_references/AGENT-DESIGN.md) | [已写](4_content/3_references/AGENT.md) | 主代理读过引用解析、引用历史、删除影响；旧写法已删，单元测试通过 |
 | `4_content/4_attachments` | [人类已写](4_content/4_attachments/LAW.md)，状态 DONE | [已写](4_content/4_attachments/AGENT-DESIGN.md) | [已写](4_content/4_attachments/AGENT.md) | 子代理调研、主代理核对；文件夹上传冲突等已改代码，测试通过 |
 | `4_content/5_images` | [人类已写](4_content/5_images/LAW.md)，状态 DONE | [已写](4_content/5_images/AGENT-DESIGN.md) | [已写](4_content/5_images/AGENT.md) | 主代理逐条核对源码和配置；删了加密残留和死配置，HEIC 纳入处理 |

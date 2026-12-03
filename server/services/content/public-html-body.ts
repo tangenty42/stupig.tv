@@ -1,6 +1,6 @@
-import type { ArchiveDocument } from '../../../prototypes/story-html/src/core'
+import type { ArchiveDocument } from '@stupig/stml'
 import { buildPublicContentHtmlBody } from '@shared/content-html-view'
-import { parseArchive, parseArchiveFrontMatter } from '../../../prototypes/story-html/src/core'
+import { parseArchive, parseArchiveFrontMatter } from '@stupig/stml'
 
 // Bump when parser validation or the stored body layout changes.
 const snapshotVersion = 6

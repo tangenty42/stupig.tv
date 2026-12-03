@@ -1,10 +1,11 @@
-import type { ArchiveDocument, ArchiveElement, ArchiveMeta, ArchiveNode } from '../../prototypes/story-html/src/core'
-import type { ArchiveQuoteVariant } from '../../prototypes/story-html/src/quote-variants'
-import type { ArchiveDestinationKind } from '../../prototypes/story-html/src/urls'
+import type { ArchiveDocument, ArchiveElement, ArchiveMeta, ArchiveNode } from '@stupig/stml'
+import type { ArchiveQuoteVariant } from '@stupig/stml/quote-variants'
+import type { ArchiveDestinationKind } from '@stupig/stml/urls'
 import type { ContentStoryAttachment, ContentStorySummary } from './types/content'
-import { archiveCardTags } from '../../prototypes/story-html/src/core'
-import { archiveProtocol, parseArchiveReference } from '../../prototypes/story-html/src/references'
-import { archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '../../prototypes/story-html/src/urls'
+import { archiveCardTags } from '@stupig/stml'
+import { archiveChildrenInline, createArchiveLayout } from '@stupig/stml/archive-layout'
+import { archiveProtocol, parseArchiveReference } from '@stupig/stml/references'
+import { archiveAttachmentRoute, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '@stupig/stml/urls'
 import { attachment_base_name, attachment_name_without_private_suffix, attachment_path_is_private, attachment_privacy, attachment_redaction_path, folder_item_count, is_attachment_folder } from './content-markdown'
 import { content_name_key } from './content-reference'
 
@@ -71,9 +72,6 @@ export interface ContentHtmlViewOptions {
 const fallbackOrigin = 'https://archive.invalid'
 const denied = Object.freeze({ status: 'denied' } as const)
 const invalid = Object.freeze({ status: 'invalid' } as const)
-const flowTags = new Set('article aside audio blockquote caption col colgroup dd details div dl dt figcaption figure h1 h2 h3 h4 h5 h6 hr iframe li ol p pre section table tbody td tfoot th thead tr ul video'.split(' '))
-const phrasingTags = new Set('abbr b bdi bdo cite code del dt em h1 h2 h3 h4 h5 h6 i ins kbd mark p pre q rp rt ruby s samp small span strong sub summary sup time u var'.split(' '))
-const flowWrappers = new Set([... archiveCardTags, 'a', 'carousel', 'good'])
 const anchorWrappers = new Set(['carousel', 'good', 'image-card', 'iframe-card', 'link-card'])
 const cutoverAlertVariants = { note: 'info', tip: 'tip', important: 'warning', warning: 'warning', caution: 'error' } as const satisfies Record<string, ArchiveQuoteVariant>
 
@@ -91,22 +89,19 @@ function withReferenceSuffix(value: string, suffix: string) {
   return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href
 }
 
-function hasFlow(nodes: readonly ArchiveNode[], redactedFlow?: ReadonlySet<number>): boolean {
-  return nodes.some(node => node.type === 'element' && (flowTags.has(node.tag) || redactedFlow?.has(node.from) || (flowWrappers.has(node.tag) && hasFlow(node.children, redactedFlow))))
-}
-
 /** Strip private descendants while retaining the layout facts needed to place placeholders. */
 export function buildPublicContentHtmlBody(document: ArchiveDocument) {
   if (! document.meta || ! document.structureValid || document.diagnostics.some(issue => issue.severity === 'error'))
     return null
 
   const privateFlow: number[] = []
+  const { hasBlock } = createArchiveLayout()
   function redact(nodes: readonly ArchiveNode[]): ArchiveNode[] {
     return nodes.map((node) => {
       if (node.type === 'text')
         return node
       if (node.tag === 'good') {
-        if (hasFlow(node.children))
+        if (node.children.some(hasBlock))
           privateFlow.push(node.from)
         return { ... node, attrs: {}, attributes: [], children: [] }
       }
@@ -157,25 +152,6 @@ function sourcePositions(document: ArchiveDocument, options: ContentHtmlViewOpti
     }
     return low
   }
-}
-
-function blockPlacement(nodes: readonly ArchiveNode[], index: number, inline: boolean, { source, redactedFlow }: ContentHtmlViewOptions) {
-  const node = nodes[index]!
-  if (inline || node.type !== 'element')
-    return false
-  if (redactedFlow?.has(node.from) || hasFlow(node.children, redactedFlow))
-    return true
-  if (source !== undefined) {
-    const lineStart = source.lastIndexOf('\n', node.from - 1) + 1
-    const lineEnd = source.indexOf('\n', node.from)
-    if (source.slice(lineStart, node.from).trim())
-      return false
-    return (lineEnd >= 0 && node.to > lineEnd) || ! source.slice(node.to, lineEnd < 0 ? source.length : lineEnd).trim()
-  }
-  const previous = nodes[index - 1]
-  const next = nodes[index + 1]
-  return (! previous || (previous.type === 'text' && (/\n[\t ]*$/u.test(previous.text) || (index === 1 && ! previous.text.trim()))))
-    && (! next || (next.type === 'text' && (/^[\t \r]*\n/u.test(next.text) || (index === nodes.length - 2 && ! next.text.trim()))))
 }
 
 function presentationAttrs({ attrs }: ArchiveElement) {
@@ -297,10 +273,9 @@ function createContentHtmlView(document: ArchiveDocument, options: ContentHtmlVi
     // Fixed attachment URLs still require viewer-scoped access even on native HTML elements.
     if (! options.origin || resolved.origin === origin) {
       try {
-        const path = decodeURIComponent(resolved.pathname).replace(/\/{2,}/gu, '/')
-        const route = /^\/api\/links\/attachments\/([^/]+)\/?$/u.exec(path)
-        if (route) {
-          const id = Number(route[1])
+        const route = archiveAttachmentRoute(resolved.pathname)
+        if (route !== undefined) {
+          const id = Number(route)
           const file = Number.isSafeInteger(id) && id > 0 ? byId.get(String(id)) : undefined
           const resource = file ? fileResource(file, use, resolved.search + resolved.hash) : invalid
           return allowed || resource.status === 'denied' ? resource : invalid
@@ -311,6 +286,7 @@ function createContentHtmlView(document: ArchiveDocument, options: ContentHtmlVi
     return allowed ? { status: 'ready', url } : invalid
   }
 
+  const layout = createArchiveLayout(options)
   function project(nodes: readonly ArchiveNode[], inline = false, anchors = true, inPre = false): ContentHtmlNode[] {
     return nodes.map((raw, index) => {
       // Match the browser's newline preprocessing when Vue serializes preformatted text into SSR HTML.
@@ -318,8 +294,8 @@ function createContentHtmlView(document: ArchiveDocument, options: ContentHtmlVi
         return { type: 'text', text: inPre ? raw.text.replace(/\r\n?/gu, '\n') : raw.text }
       const node = projectCutoverAlert(raw)
       const { tag } = node
-      const placement = (tag === 'good' || tag === 'carousel') && blockPlacement(nodes, index, inline, options)
       if (tag === 'good' && ! options.canReadPrivate) {
+        const placement = layout.blockPlacement(nodes, index, inline)
         const line = lineAt && anchors && ! inline && placement ? lineAt(node.from) : undefined
         return { type: 'redacted', placement: placement ? 'block' : 'inline', ... (line === undefined ? {} : { line }) }
       }
@@ -357,13 +333,13 @@ function createContentHtmlView(document: ArchiveDocument, options: ContentHtmlVi
       const poster = tag === 'video' && node.attrs.poster !== undefined ? webResource(node.attrs.poster, 'image', tag) : undefined
       const blocked = resource?.status === 'denied'
       const keepsChildren = ! blocked || image
-      const block = flowTags.has(tag) || placement || (keepsChildren && flowWrappers.has(tag) && hasFlow(node.children, options.redactedFlow))
-      const line = lineAt && anchors && ! inline && (block || (archiveCardTags.has(tag) && blockPlacement(nodes, index, inline, options))) ? lineAt(node.from) : undefined
+      const block = layout.isBlock(nodes, index, inline, keepsChildren)
+      const line = lineAt && anchors && ! inline && (block || (archiveCardTags.has(tag) && layout.blockPlacement(nodes, index, inline))) ? lineAt(node.from) : undefined
       const endLine = lineAt && line !== undefined && tag === 'carousel' && node.closeTo !== undefined ? lineAt(node.closeTo - 1) + 1 : undefined
       return {
         type: 'element', tag,
         attrs: blocked ? {} : presentationAttrs(node),
-        children: keepsChildren ? project(node.children, inline || phrasingTags.has(tag), anchors && ! anchorWrappers.has(tag), inPre || tag === 'pre') : [],
+        children: keepsChildren ? project(node.children, archiveChildrenInline(tag, inline), anchors && ! anchorWrappers.has(tag), inPre || tag === 'pre') : [],
         block,
         ... (line === undefined ? {} : { line }),
         ... (endLine === undefined ? {} : { endLine }),

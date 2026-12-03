@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 import { test } from 'node:test'
-import { parseArchive, publicArchive } from '../src/core.cutover-20261130.ts'
-import { parseArchive as parseCurrentArchive } from '../src/core.ts'
+import { parseArchive as parseCurrentArchive } from '@stupig/stml'
+import { parseArchive, publicArchive } from '../../../packages/stml/src/core.cutover-20261130.ts'
 import { convertLegacyArchive, convertLegacyArchiveToStml } from './legacy-dry-run.ts'
 
 const header = '---\ntitle: 测试档案\n---\n\n'
@@ -90,6 +90,32 @@ test('converts plain covers and table structure while recording styling gaps', (
     { severity: 'warning', code: 'cover-alt-removed' },
     { severity: 'warning', code: 'table-alignment-preview-style' },
   ])
+})
+
+test('uses ordinary text alignment classes only on current STML table cells', () => {
+  const body = [
+    '| A | B | C |\n| :--- | :---: | ---: |\n| one | two | three |',
+    '<table><caption class="archive-caption-bottom">表题</caption><tr><td class="emphasis archive-align-right archive-align-rightish" title="archive-align-left">四</td></tr></table>',
+    '<div class="archive-align-left">作者的类</div>',
+    '<!-- archive-align-center -->',
+    '~~~html\n<td class="archive-align-right">代码示例</td>\n~~~',
+  ].join('\n\n')
+  const frozen = convertLegacyArchive(header + body)
+  assert.ok(frozen.source)
+  assert.match(frozen.source, /<th class="archive-align-center">B<\/th>/u)
+
+  const current = convertLegacyArchiveToStml(header + body)
+  assert.ok(current.source)
+  assert.equal(current.publicProjectionVerified, true)
+  assert.match(current.source, /<th class="text-left">A<\/th>/u)
+  assert.match(current.source, /<th class="text-center">B<\/th>/u)
+  assert.match(current.source, /<th class="text-right">C<\/th>/u)
+  assert.match(current.source, /<td class="text-center">two<\/td>/u)
+  assert.match(current.source, /<caption class="archive-caption-bottom">表题<\/caption>/u)
+  assert.match(current.source, /<td class="emphasis text-right archive-align-rightish" title="archive-align-left">四<\/td>/u)
+  assert.match(current.source, /<div class="archive-align-left">/u)
+  assert.match(current.source, /<!-- archive-align-center -->/u)
+  assert.match(current.source, /&lt;td class=&quot;archive-align-right&quot;&gt;代码示例&lt;\/td&gt;/u)
 })
 
 test('blocks ambiguous legacy boundaries and newly actionable raw custom references', () => {

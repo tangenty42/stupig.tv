@@ -7,6 +7,7 @@ import type { UploadEntry } from './uploads/admission'
 import type { AttachmentUploadPick } from './uploads/picks'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
+import { archiveLintMessage } from '@stupig/stml/lint-codes'
 import { storeToRefs } from 'pinia'
 import { get_error_status } from '~/composables/useApi'
 import { content_attachment_html } from './attachments/drag'
@@ -318,7 +319,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
     }
     const error = diagnostics.find(item => item.severity === 'error')
     if (error) {
-      options.toast.error(error.code ? `[${error.code}] ${error.message}` : '请先修正源码中的错误，再发布档案')
+      options.toast.error(error.code ? archiveLintMessage(error) : '请先修正源码中的错误，再发布档案')
       return false
     }
     return current()

@@ -2,7 +2,7 @@ import type { FullConfig } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -162,7 +162,11 @@ export default async function setup(playwright: FullConfig) {
     })
     await copy_source('app')
     await copy_source('server')
-    await copy_source('prototypes/story-html/src')
+    await copy_source('packages/stml/src')
+    await copy_source('packages/stml/package.json')
+    const workspace_scope = resolve(directory, 'node_modules/@stupig')
+    await mkdir(workspace_scope, { recursive: true })
+    await symlink(resolve(directory, 'packages/stml'), resolve(workspace_scope, 'stml'), 'junction')
     await copy_source('config/esa')
     // Configuration loading is cwd-relative; fixture copies contain no secrets.
     for (const name of ['shared.yaml', 'dev.yaml', 'prod.yaml', 'app-settings.yaml'])

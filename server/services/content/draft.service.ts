@@ -178,9 +178,8 @@ export async function command_draft(actor: AuthUser, input: DraftCommand): Promi
       if (receipt.ok && ['publish', 'reset'].includes(input.kind) && input.expected_revision !== Number(row.draft_revision))
         receipt = { ... receipt, ok: false, error: 'snapshot_changed', message: '云端草稿已变化，请重新核对后操作' }
       if (receipt.ok && input.kind === 'publish') {
-        if (! row.story_id) {
-          const story_id = await create_story(actor.id, row.markdown, true, row.title_revision, undefined, { connection, title: title! })
-          await connection.execute('UPDATE content_story_drafts SET story_id = ?, namespace_revision = 0, published_main_revision = 1, unpublished_changes = 0, draft_revision = draft_revision + 1 WHERE id = ?', [story_id, input.id])
+        const story_id = row.story_id ?? await create_story(actor.id, row.markdown, true, row.title_revision, undefined, { connection, title: title! })
+        if (row.story_id === null) {
           receipt = { ... receipt, story_id, main_revision: 1 }
         }
         else {
@@ -188,9 +187,12 @@ export async function command_draft(actor: AuthUser, input: DraftCommand): Promi
           if (Number(mains[0]!.revision) !== Number(row.published_main_revision))
             throw new ApiError(409, '正式正文与草稿发布基线不一致，请联系管理员')
           const result = await update_story(Number(row.story_id), row.markdown, Number(row.published_main_revision), true, { base_namespace_revision: Number(row.namespace_revision), base_title_revision: Number(row.title_revision) }, undefined, { connection, title: title! })
-          await connection.execute('UPDATE content_story_drafts SET published_main_revision = ?, unpublished_changes = 0, draft_revision = draft_revision + 1 WHERE id = ?', [result.revision, input.id])
           receipt = { ... receipt, main_revision: result.revision }
         }
+        await connection.execute(`UPDATE content_story_drafts d JOIN content_stories s ON s.id = ?
+          SET d.markdown = s.markdown, d.story_id = s.id, d.namespace_revision = s.namespace_revision,
+          d.published_main_revision = s.revision, d.unpublished_changes = 0, d.draft_revision = d.draft_revision + 1 WHERE d.id = ?`,
+        [story_id, input.id])
       }
       if (receipt.ok && input.kind === 'reset' && row.story_id) {
         // 档案已在 lock_draft 中锁定；档案删除会级联删除草稿，所以必有一行

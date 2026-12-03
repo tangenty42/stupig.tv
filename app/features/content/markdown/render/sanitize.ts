@@ -1,5 +1,5 @@
+import { archiveIframeProviders, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '@stupig/stml/urls'
 import sanitizeHtml from 'sanitize-html'
-import { archiveIframeProviders, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '../../../../../prototypes/story-html/src/urls'
 
 const iframe_hostnames = archiveIframeProviders.map(provider => new URL(provider.srcPrefix).hostname)
 

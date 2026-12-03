@@ -72,6 +72,8 @@
 
 `create_story`、`update_story` 的 `can_private` 都传 `true`，因为 `full` 已包含 `private_read`。
 
+正式版以 LF 写入。发布成功时，关联草稿在同一事务内采用正式版的实际正文和发布基线。自动同步和让出编辑权继续保存提交的原始草稿文本。[草稿命令](../../../../server/services/content/draft.service.ts)
+
 页面一侧（`draft.store.ts`）：
 - 自动保存节流 `app.content.draft.saveThrottleMs`（`config/app-settings.yaml`，现为 1 秒）：距上次带正文的 `sync` 不足 1 秒时只排定时器，停手后的最后一段输入也会保存。
 - 同一时刻只有一条命令在途（`flight`），这时再发命令就复用它；发布、舍弃、删除、让出都先等在途的命令结束。

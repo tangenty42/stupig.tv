@@ -13,12 +13,12 @@ import { delete_story_attachment_rows, get_story_object_keys, list_cover_present
 import { projectContentHtml } from '@shared/content-html-view'
 import { attachment_path_is_private, private_cover_error_message } from '@shared/content-markdown'
 import { content_name_key, format_story_ref } from '@shared/content-reference'
-import { has_private_story_html, parse_story_html, read_story_labels, referenced_story_html_attachment_keys, serialize_story_labels, story_html_references } from '@shared/content-story-html'
+import { has_private_story_html, normalize_story_line_endings, parse_story_html, read_story_labels, referenced_story_html_attachment_keys, serialize_story_labels, story_html_references } from '@shared/content-story-html'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
 import { sync_resource } from '@shared/types/sync'
-import { parseArchive } from '../../../prototypes/story-html/src/core'
-import { parseArchiveReference } from '../../../prototypes/story-html/src/references'
+import { parseArchive } from '@stupig/stml'
+import { parseArchiveReference } from '@stupig/stml/references'
 import { enqueue_object_retirement } from './object-retirement.repository'
 import { readPublicContentHtmlBody, serializePublicContentHtmlBody } from './public-html-body'
 import { lock_title_namespace, record_title_change, replay_locked_references } from './reference-history.service'
@@ -284,7 +284,7 @@ export async function create_story(created_by: number, markdown: string, can_pri
     const review_token = reference_review_token(0, markdown, null, baseline, replayed.namespace_revision, title.revision)
     if (replayed.baseline_unavailable.title && confirm_reference_history !== review_token)
       throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再发布', 'REF_HISTORY_UNAVAILABLE', review_token)
-    markdown = replayed.markdown
+    markdown = normalize_story_line_endings(replayed.markdown)
     const { meta, document } = parse_or_throw(markdown, await existing_story_titles(0, connection))
     await ensure_unique_title(meta.title, 0, connection)
     const body_revision = '1'
@@ -339,7 +339,7 @@ export async function update_story(id: number, markdown: string, base_revision: 
       const review_token = reference_review_token(id, submitted_markdown, base_revision, baseline, replayed.namespace_revision, title_namespace.revision)
       if ((replayed.baseline_unavailable.namespace || replayed.baseline_unavailable.title) && confirm_reference_history !== review_token)
         throw new ReferenceSafetyError('引用历史不可用，请核对当前引用后再发布', 'REF_HISTORY_UNAVAILABLE', review_token)
-      markdown = replayed.markdown
+      markdown = normalize_story_line_endings(replayed.markdown)
       const [attachments] = await connection.execute<(RowDataPacket & { file_name: string, is_private: number })[]>('SELECT file_name, version, is_private FROM content_story_attachments WHERE story_id = ? AND is_folder = 0', [id])
       const { meta, document } = parse_or_throw(markdown, await existing_story_titles(id, connection), attachments)
       // Ordinary saves share the title lock. A rename retries from scratch with

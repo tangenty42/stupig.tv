@@ -114,9 +114,11 @@ describe('cloud edit page adapter', () => {
     expect(f.store.cloud?.markdown).toBe('draft with diagnostics')
     expect(f.toast.error).toHaveBeenCalledWith('请先修正源码中的错误，再发布档案')
 
-    f.validate.mockReturnValue([{ ... lint_error, code: 'E52', line: 8, message: '不允许自我引用' }])
-    await f.editing.on_save_click()
-    expect(f.toast.error).toHaveBeenCalledWith('[E52] 不允许自我引用')
+    for (const [code, message] of [['E52', '不允许自我引用'], ['E28', '标签未闭合']] as const) {
+      f.validate.mockReturnValue([{ ... lint_error, code, line: 8, message }])
+      await f.editing.on_save_click()
+      expect(f.toast.error).toHaveBeenLastCalledWith(`${code}：${message}`)
+    }
 
     f.validate.mockReturnValue(null)
     await f.editing.on_save_click()

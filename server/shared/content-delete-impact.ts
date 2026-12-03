@@ -1,6 +1,6 @@
 import type { ContentDeleteReference, ContentDeleteTarget } from './types/content-delete-impact'
-import { parseArchive } from '../../prototypes/story-html/src/core'
-import { parseArchiveReference } from '../../prototypes/story-html/src/references'
+import { parseArchive } from '@stupig/stml'
+import { parseArchiveReference } from '@stupig/stml/references'
 import { map_content_refs } from './content-markdown'
 import { content_name_key, format_attachment_ref, parse_content_ref } from './content-reference'
 import { story_html_references } from './content-story-html'

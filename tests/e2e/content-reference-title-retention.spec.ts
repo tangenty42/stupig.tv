@@ -59,7 +59,8 @@ test('global title history keeps 200 batches and warns an expired new draft', as
   }
 
   await page.locator('a[href="/content"]').first().click()
-  await page.route('**/api/trpc/**commandDraft**', async (route) => {
+  const command_route = '**/api/trpc/**commandDraft**'
+  await page.route(command_route, async (route) => {
     const input = route.request().postDataJSON()
     if (input.kind === 'sync' && input.markdown !== undefined)
       input.base_title_revision = base
@@ -70,7 +71,12 @@ test('global title history keeps 200 batches and warns an expired new draft', as
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(markdown(draft_title, `[old](content://${target.title})`))
   const warning = page.getByRole('dialog', { name: '引用历史不可用' })
   await expect(warning).toBeVisible()
-  await warning.getByRole('button', { name: '继续保存草稿', exact: true }).click()
+  const [confirmed] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('content.commandDraft') && !! response.request().postDataJSON()?.confirm_reference_history),
+    warning.getByRole('button', { name: '继续保存草稿', exact: true }).click(),
+  ])
+  expect((await confirmed.json()).result.data.receipt).toMatchObject({ kind: 'sync', ok: true })
+  await page.unroute(command_route)
   await expect(warning).not.toBeVisible()
   await page.getByRole('button', { name: '首次发布', exact: true }).click()
   await expect(page).toHaveURL(/\/content\/\d+\/edit$/, { timeout: draft_timeout })

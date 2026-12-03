@@ -1,11 +1,13 @@
+import type { ArchiveDocument, ArchiveNode } from '@stupig/stml'
+import type { MigrationAttachment, MigrationCatalog } from '@stupig/stml/markdown-migration-audit'
 import type { ContentHtmlNode, ContentHtmlResource } from '../../../server/shared/content-html-view.ts'
 import type { ContentStoryAttachment, ContentStorySummary } from '../../../server/shared/types/content.ts'
-import type { ArchiveDocument, ArchiveNode } from '../src/core.ts'
-import type { MigrationAttachment, MigrationCatalog } from '../src/markdown-migration-audit.ts'
 import { randomUUID } from 'node:crypto'
+/* eslint-disable perfectionist/sort-imports -- Frozen cutover bundles depend on this import order. */
 import { projectContentHtml } from '../../../server/shared/content-html-view.ts'
 import { attachment_mime_type, attachment_name_without_private_suffix } from '../../../server/shared/content-markdown.ts'
-import { parseArchiveReference } from '../src/references.ts'
+import { parseArchiveReference } from '@stupig/stml/references'
+/* eslint-enable perfectionist/sort-imports */
 
 interface ExpectedPrivateResource {
   replacementUrl: string | undefined

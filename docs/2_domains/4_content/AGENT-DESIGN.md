@@ -12,7 +12,7 @@
 | `server/services/content.service.ts` | 列表、正文、下载签名的对外出口 |
 | `server/services/content/` | 各子目录的服务和仓储，按文件名前缀归属：`story`→`0_stories`，`draft`→`1_drafts`，`reference`→`3_references`，`workspace`、`attachment-workspace`、`command-receipts`、`upload`、`transfer-session`→`4_attachments`，`image`、`redacted-variant`→`5_images`，`attachment-access`、`edge-read`→`6_access`，`object`、`preload`、`background`→`7_storage` |
 | `server/shared/content-*.ts` | 前后端共用的解析和校验 |
-| `prototypes/story-html/src/`、`server/shared/content-story-html.ts`、`server/shared/content-html-view.ts` | STML 解析与编辑诊断、业务校验、按查看权限投影正文 |
+| `packages/stml/src/`、`server/shared/content-story-html.ts`、`server/shared/content-html-view.ts` | STML 解析与编辑诊断、业务校验、按查看权限投影正文 |
 | `app/pages/content/` | 列表、详情、编辑三类页面 |
 | `app/components/MyContent/Html/`、`app/components/MyContent/Markdown/Editor.vue` | STML 正文、草稿预览和编辑器 |
 | `app/features/content/` | `markdown/` 下保留编辑和预览相关模块的现有源码路径，附件、上传和图片编辑分别见 `attachments/`、`uploads/`、`image-editor/` |
@@ -64,6 +64,6 @@
 
 | 条目 | 测试 |
 | --- | --- |
-| STML 机密元素的解析和公开投影 | `prototypes/story-html/src/core.test.ts`、`server/shared/content-html-view.test.ts` |
+| STML 机密元素的解析和公开投影 | `packages/stml/src/core.test.ts`、`server/shared/content-html-view.test.ts` |
 | 访客拿到的正文里机密内容已换成占位，`private_readable` 为 false | `server/services/content/story.service.test.ts` |
 | 只有『机密可读』的人不能做附件操作，涉及机密目录时也一样 | `server/services/content/workspace-command.service.test.ts` 的 “rejects a read-only holder …” 两条 |

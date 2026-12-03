@@ -1,5 +1,5 @@
 import type { ContentReferenceDiagnostic, ContentReferenceJournal } from './types/content-reference'
-import { parseArchiveReference } from '../../prototypes/story-html/src/references'
+import { parseArchiveReference } from '@stupig/stml/references'
 import { content_ref_changes, map_content_refs } from './content-markdown'
 import { content_name_key, content_ref_suffix, content_reference_key, parse_content_ref } from './content-reference'
 import { map_story_html_refs } from './content-story-html'

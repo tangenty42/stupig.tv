@@ -1,17 +1,19 @@
-import type { ArchiveDiagnostic, ArchiveDocument, ArchiveElement, ArchiveNode, SourceRange } from '../../prototypes/story-html/src/core'
-import type { ArchiveDiagnosticCode } from '../../prototypes/story-html/src/lint-codes'
+import type { ArchiveDiagnostic, ArchiveDocument, ArchiveElement, ArchiveNode, SourceRange } from '@stupig/stml'
+import type { ArchiveDiagnosticCode } from '@stupig/stml/lint-codes'
 import type { ContentLintIssue, ContentMarkdownConfig, ContentStoryMeta, ImageAttachment } from './content-markdown'
+import { archiveCardTags, isArchiveUrl, parseArchive } from '@stupig/stml'
+import { frontMatterValueRange, splitFrontMatter } from '@stupig/stml/front-matter'
+import { archiveSpecialLabels } from '@stupig/stml/labels'
+import { parseArchiveReference } from '@stupig/stml/references'
+import { archiveUrlForms, authoredArchiveUrl } from '@stupig/stml/urls'
 import { decodeHTMLAttribute } from 'entities'
 import { stringify } from 'yaml'
-import { archiveCardTags, isArchiveUrl, parseArchive } from '../../prototypes/story-html/src/core'
-import { archiveSpecialLabels } from '../../prototypes/story-html/src/labels'
-import { parseArchiveReference } from '../../prototypes/story-html/src/references'
-import { archiveUrlForms, authoredArchiveUrl } from '../../prototypes/story-html/src/urls'
 import { attachment_ancestor_folders, attachment_base_name, attachment_name_without_private_suffix, attachment_path_is_private, attachment_redaction_path, content_rating_tiers, expand_day_range, expand_month_range, link_file_name_byte_length, private_cover_error_message } from './content-markdown'
 import { content_name_key } from './content-reference'
 
 export interface StoryHtmlIssue extends ContentLintIssue, SourceRange {
   code?: ArchiveDiagnosticCode
+  suppressionFrom?: number
 }
 
 type AttachmentTargetKind = 'image' | 'file' | 'folder'
@@ -53,7 +55,7 @@ function story_html_url_diagnostics(source: string, doc: ArchiveDocument) {
 
   const cover = doc.frontMatter.fields.find(field => field.name === 'cover')
   if (typeof cover?.value === 'string' && cover.value) {
-    const range = { from: cover.valueFrom, to: cover.valueTo }
+    const range = frontMatterValueRange(cover)
     if (isArchiveUrl(cover.value, 'media') || reference_issues.has(key(range)))
       require_protocol(range, cover.value, 'cover', '封面地址')
   }
@@ -112,7 +114,10 @@ export function parse_story_html(source: string, config: StoryHtmlLintConfig, pa
     }
     return low + 1
   }
-  const issues: StoryHtmlIssue[] = story_html_url_diagnostics(source, doc).map(({ from, to, code, severity, source, message }) => ({ from, to, line: line(from), code, severity, source, message }))
+  const issues: StoryHtmlIssue[] = story_html_url_diagnostics(source, doc).map(({ from, to, code, severity, source, message, suppressionFrom }) => ({
+    from, to, line: line(from), code, severity, source, message,
+    ... (suppressionFrom === undefined ? {} : { suppressionFrom }),
+  }))
   const sort_issues = () => issues.sort((a, b) => a.from - b.from || a.to - b.to)
   const metadata = doc.meta
   if (! metadata)
@@ -120,8 +125,8 @@ export function parse_story_html(source: string, config: StoryHtmlLintConfig, pa
 
   function report(field: string, code: ArchiveDiagnosticCode, message: string) {
     const location = doc.frontMatter.fields.find(item => item.name === field)
-    const from = location?.valueFrom ?? 0
-    issues.push({ from, to: location?.valueTo ?? from, line: line(from), code, severity: 'error', source: 'front-matter', message })
+    const range = location ? frontMatterValueRange(location) : { from: 0, to: 0 }
+    issues.push({ ... range, line: line(range.from), code, severity: 'error', source: 'front-matter', message })
   }
 
   const { title, desc, time } = metadata
@@ -177,8 +182,11 @@ export function parse_story_html(source: string, config: StoryHtmlLintConfig, pa
         code = 'W44'
       }
     }
-    if (code && message)
-      issues.push({ from: occurrence.from, to: occurrence.to, line: line(occurrence.from), code, severity: code.startsWith('E') ? 'error' : 'warning', source: 'reference', message })
+    if (code && message) {
+      const { from, to, blockHeaderFrom } = occurrence
+      issues.push({ from, to, line: line(from), code, severity: code.startsWith('E') ? 'error' : 'warning', source: 'reference', message,
+        ... (blockHeaderFrom === undefined ? {} : { suppressionFrom: blockHeaderFrom }) })
+    }
   }
 
   const dates = time?.split('~').map(part => part.trim().split('/').map(value => value.padStart(2, '0')).join('-')) ?? []
@@ -192,8 +200,12 @@ export function parse_story_html(source: string, config: StoryHtmlLintConfig, pa
   return { meta, document: doc, issues: sort_issues() }
 }
 
+export function normalize_story_line_endings(source: string) {
+  return source.replace(/\r\n?/gu, '\n')
+}
+
 export function story_html_template() {
-  return '---\ntitle: 新建档案\nlabels:\n  - /人上人\n---\n<p></p>\n'
+  return '---\ntitle: 新建档案\nlabels:\n  - /人上人\n---\n\n<p></p>\n'
 }
 
 export function has_private_story_html(source: string, doc = parseArchive(source)): boolean {
@@ -206,6 +218,7 @@ interface StoryHtmlReference extends SourceRange {
   media: boolean
   folderCard: boolean
   cover: boolean
+  blockHeaderFrom?: number
   confidential: boolean
   quote?: '"' | '\''
   label?: SourceRange & { text: string }
@@ -216,7 +229,8 @@ export function story_html_references(source: string, doc = parseArchive(source)
   const cover = doc.frontMatter.fields.find(field => field.name === 'cover')
   if (cover && typeof cover.value === 'string' && parseArchiveReference(cover.value)?.scheme === 'att') {
     const quote = cover.style === 'single' ? '\'' : cover.style === 'double' ? '"' : undefined
-    references.push({ from: cover.valueFrom, to: cover.valueTo, destination: cover.value, media: true, folderCard: false, cover: true, confidential: false, quote })
+    references.push({ ... frontMatterValueRange(cover), destination: cover.value, media: true, folderCard: false, cover: true,
+      ... (cover.blockContent ? { blockHeaderFrom: cover.valueFrom } : {}), confidential: false, quote })
   }
   function walk(node: ArchiveNode, private_parent: boolean) {
     if (node.type !== 'element')
@@ -266,8 +280,25 @@ function html_text(value: string) {
 
 function encode_destination(value: string, occurrence: StoryHtmlReference, source: string) {
   if (occurrence.cover) {
+    const original = source.slice(occurrence.from, occurrence.to)
+    if (occurrence.blockHeaderFrom !== undefined) {
+      // Each authored fold stands for a space. Keep it when the new path still has that word boundary.
+      const folds = [... original.matchAll(/ *(\r?\n[\t ]*)| +/gu)].map(match => match[1])
+      let spaceRun = 0
+      const folded = value.replace(/ +/gu, (spaces) => {
+        const fold = folds[spaceRun ++]
+        return fold ? spaces.slice(0, - 1) + fold : spaces
+      })
+      if (folded !== value) {
+        const candidate = source.slice(0, occurrence.from) + folded + source.slice(occurrence.to)
+        const cover = splitFrontMatter(candidate, false).fields.find(field => field.name === 'cover')
+        if (cover?.value === value)
+          return folded
+      }
+      return value
+    }
     const scalar = stringify(value, { lineWidth: 0, defaultStringType: occurrence.quote === '\'' ? 'QUOTE_SINGLE' : occurrence.quote === '"' ? 'QUOTE_DOUBLE' : 'PLAIN' }).trimEnd()
-    const newline = source.slice(occurrence.from, occurrence.to).match(/(?:\r?\n)+$/u)?.[0] ?? ''
+    const newline = original.match(/(?:\r?\n)+$/u)?.[0] ?? ''
     return scalar + newline
   }
   const encoded = html_text(value)

@@ -3,7 +3,7 @@ import type { EditorState, Text } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import type { StoryHtmlLintConfig } from '@shared/content-story-html'
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
-import type { ArchiveDiagnosticCode } from '../../../../../prototypes/story-html/src/lint-codes'
+import type { ArchiveDiagnosticCode } from '@stupig/stml/lint-codes'
 import { forceLinting, linter } from '@codemirror/lint'
 import { StateEffect } from '@codemirror/state'
 

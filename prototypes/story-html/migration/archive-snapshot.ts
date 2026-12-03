@@ -1,12 +1,14 @@
+import type { MigrationCatalog } from '@stupig/stml/markdown-migration-audit'
 import type { Connection, RowDataPacket } from 'mysql2/promise'
-import type { MigrationCatalog } from '../src/markdown-migration-audit.ts'
-import { parseArchive } from '../src/core.cutover-20261130.ts'
-import { auditArchiveMigration } from '../src/markdown-migration-audit.ts'
-import { parseArchiveReference, validArchiveAttachmentSegment, validArchiveTitle } from '../src/references.ts'
+/* eslint-disable perfectionist/sort-imports -- Frozen cutover bundles depend on this import order. */
+import { parseArchive } from '../../../packages/stml/src/core.cutover-20261130.ts'
+import { auditArchiveMigration } from '@stupig/stml/markdown-migration-audit'
+import { parseArchiveReference, validArchiveAttachmentSegment, validArchiveTitle } from '@stupig/stml/references'
 import { legacyArchiveFacts } from './legacy-audit.ts'
 import { convertLegacyArchive } from './legacy-dry-run.ts'
 import { readLegacyFrontMatter } from './legacy-front-matter.ts'
 import { auditPermissionProjection } from './permission-audit.ts'
+/* eslint-enable perfectionist/sort-imports */
 
 export interface Published extends RowDataPacket { id: string, title: string, cover: string, markdown: string, label: string, cover_label: string, revision: number }
 export interface Draft extends RowDataPacket {

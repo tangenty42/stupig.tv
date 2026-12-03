@@ -1,6 +1,6 @@
 import type { ContentStoryAttachment, ContentStorySummary } from './types/content'
+import { parseArchive } from '@stupig/stml'
 import { describe, expect, it } from 'vitest'
-import { parseArchive } from '../../prototypes/story-html/src/core'
 import { projectAuthoredContentHtml, projectContentHtml } from './content-html-view'
 
 function attachment(file_name: string, id: number, extra: Partial<ContentStoryAttachment> = {}): ContentStoryAttachment {
@@ -223,7 +223,7 @@ labels:
       id: 8, title: '空 格', labels: [], event_precision: 'day', event_dates: [],
       created_at: '', updated_at: '', desc: null, cover: 'unchecked-cover.good', cover_url: null, cover_label: 'unchecked-alt', cover_version: null,
     }
-    const source = `${title}<table><tr><td colspan="2" class="archive-align-right">公开</td></tr></table>
+    const source = `${title}<table><tr><td colspan="2" class="text-right">公开</td></tr></table>
 <link-card src="content://空 格"></link-card>
 <story-card src="content://空 格#章节"><p>作者写的图注</p></story-card>
 <story-card src="content://找不到的档案" />
@@ -232,7 +232,7 @@ labels:
     const result = projectContentHtml(parseArchive(source), { canReadPrivate: false, stories: [story] })
     const elements = result?.nodes.filter(node => node.type === 'element')
     expect(elements).toMatchObject([
-      { tag: 'table', children: [{ tag: 'tr', children: [{ tag: 'td', attrs: { colspan: '2', class: 'archive-align-right' } }] }] },
+      { tag: 'table', children: [{ tag: 'tr', children: [{ tag: 'td', attrs: { colspan: '2', class: 'text-right' } }] }] },
       { tag: 'link-card', sourceKind: 'link', resource: { status: 'ready', url: '/content/8', story: undefined } },
       {
         tag: 'story-card',

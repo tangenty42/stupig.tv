@@ -1,4 +1,4 @@
-import { archiveAttachmentForbiddenNameChars, archiveReservedAttachmentBase } from '../../prototypes/story-html/src/references'
+import { archiveAttachmentForbiddenNameChars, archiveReservedAttachmentBase } from '@stupig/stml/references'
 import { html_no_markdown_tags, html_void_tags } from './content-html'
 import { front_matter_line_count } from './content-markdown-source'
 import { content_markdown_literal_html_ranges } from './content-markdown-syntax'

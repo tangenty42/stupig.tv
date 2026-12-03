@@ -196,10 +196,21 @@ it('reports blank-line and tag spelling warnings before mounting and on save val
   expect(issues).toEqual(expect.arrayContaining([
     expect.objectContaining({ line: 4, severity: 'warning', source: 'format', message: expect.stringContaining('小写') }),
     expect.objectContaining({ line: expect.any(Number), severity: 'warning', source: 'format', message: expect.stringContaining('空行') }),
+    expect.objectContaining({ line: 5, code: 'W46', severity: 'warning' }),
   ]))
   expect(issues.every(issue => issue.severity === 'warning')).toBe(true)
   mount()
   expect(api.validate()).toEqual(issues)
+})
+
+it('counts the visible end-of-file row in the consecutive blank-line warning', () => {
+  const source = `${baseline}\n`
+  const { api, mount } = create(source)
+  const warning = expect.objectContaining({ line: 8, from: source.length, code: 'W17' })
+  expect(api.issues.value).toEqual([warning])
+  mount()
+  expect(api.validate()).toEqual([warning])
+  expect(api.format_for_save()).toBe(baseline)
 })
 
 it('reports a single nesting error for an explicitly closed table cell before and after mounting', () => {
@@ -525,15 +536,29 @@ it('uses current reference sources for synchronous save diagnostics', async () =
   expect(fixture.api.validate(visible).some(item => item.severity === 'error')).toBe(false)
 })
 
-it('formats HTML for publish in one editor history entry', () => {
-  const { api, model, mount } = create()
-  const original = '---\ntitle: 示例\n---\n<p>文字</p>  \n'
-  model.value = original
+it.each([{ ending: 'LF', separator: '\n' }, { ending: 'CRLF', separator: '\r\n' }])('formats $ending HTML for publish in one editor history entry', ({ separator }) => {
+  const original = '---\ntitle: 示例\n---\n\n<p>文字</p>  \n'
+  const source = original.replaceAll('\n', separator)
+  const { api, model, mount } = create(source)
   const view = mount()
-  expect(api.format_for_save()).toBe(original.replace('  \n', '\n'))
+  expect(model.value).toBe(source)
+  expect(view.state.doc.toString()).toBe(original)
+  expect(api.format_for_save()).toBe('---\ntitle: 示例\n---\n\n<p>文字</p>\n')
   expect(model.value).toBe(api.format_for_save())
   expect(undo(view)).toBe(true)
   expect(model.value).toBe(original)
+})
+
+it('writes LF back when publishing a CRLF draft that needs no other format fixes', () => {
+  const expected = '---\ntitle: 示例\n---\n\n<p>文字</p>\n'
+  const source = expected.replaceAll('\n', '\r\n')
+  const { api, model, mount } = create(source)
+  const view = mount()
+  expect(model.value).toBe(source)
+  expect(view.state.doc.toString()).toBe(expected)
+  expect(api.format_for_save()).toBe(expected)
+  expect(model.value).toBe(expected)
+  expect(undo(view)).toBe(false)
 })
 
 it('hides named warnings only on the directive line while keeping errors visible and blocking', () => {
@@ -545,6 +570,7 @@ it('hides named warnings only on the directive line while keeping errors visible
     '  - 重复 # suppress: W02',
     '  - 重复',
     '---',
+    '',
     '<p><file-card src="att://本行缺失.txt" /></p>   <!-- suppress: W12 -->',
     '',
     '<!-- suppress: W12 -->',
@@ -552,11 +578,12 @@ it('hides named warnings only on the directive line while keeping errors visible
     '<p><file-card src="att://其他行缺失.txt" /></p>',
     '',
     '<p><link-card src="content://示例">当前档案</link-card><!-- suppress: E52 --></p>  ',
+    '',
   ].join('\n')
   const { api, mount } = create(source)
   mount()
 
-  const expected = [[6, 'W02'], [8, 'W29'], [12, 'W12'], [14, 'E52'], [14, 'W18']]
+  const expected = [[6, 'W02'], [9, 'W29'], [13, 'W12'], [15, 'E52'], [15, 'W18']]
   expect(api.issues.value.map(({ line, code }) => [line, code])).toEqual(expected)
   expect(api.validate().map(({ line, code }) => [line, code])).toEqual(expected)
   expect(api.format_for_save()).toBe(source)
