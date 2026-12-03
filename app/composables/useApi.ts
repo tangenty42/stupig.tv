@@ -195,8 +195,8 @@ export function useApi() {
     create_draft: (request_id: string) => draft_call(signal => trpc.content.createDraft.mutate({ request_id }, { signal })),
     get_draft: (input: RouterInputs['content']['getDraft']) => draft_call(signal => trpc.content.getDraft.mutate(input, { signal })),
     list_drafts: () => draft_call(signal => trpc.content.listDrafts.query(undefined, { signal })),
-    acquire_draft: (input: RouterInputs['content']['acquireDraft']) => draft_call(signal => trpc.content.acquireDraft.mutate(input, { signal })),
-    command_draft: (input: RouterInputs['content']['commandDraft']) => draft_call(signal => trpc.content.commandDraft.mutate(input, { signal })),
+    acquire_draft: (input: Omit<RouterInputs['content']['acquireDraft'], 'source_format'>) => draft_call(signal => trpc.content.acquireDraft.mutate({ ... input, source_format: 'archive-html' }, { signal })),
+    command_draft: (input: Omit<RouterInputs['content']['commandDraft'], 'source_format'>) => draft_call(signal => trpc.content.commandDraft.mutate({ ... input, source_format: 'archive-html' }, { signal })),
     async draft_sync_credentials() {
       return trpc_call(trpc.content.draftSyncCredentials.query())
     },

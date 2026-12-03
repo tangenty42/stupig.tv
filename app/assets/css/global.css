@@ -21,6 +21,10 @@
 /* Shared by story cards, media frames and their placeholders. */
 :root {
   --content-card-surface: theme('colors.slate.100');
+  --content-card-default-brand: theme('colors.slate.700');
+  --content-card-default-ink: #fff;
+  --content-card-primary-brand: var(--p-primary-color);
+  --content-card-underline-width: 4px;
   --content-accent-neutral: theme('colors.slate.400');
   --content-accent-private: theme('colors.amber.600');
   --content-accent-redacted: theme('colors.sky.600');
@@ -32,9 +36,45 @@
 
 .dark {
   --content-card-surface: theme('colors.slate.800');
+  --content-card-default-brand: theme('colors.slate.300');
+  --content-card-default-ink: theme('colors.slate.900');
+  --content-card-primary-brand: var(--p-primary-600);
   --content-accent-neutral: theme('colors.slate.500');
   --content-accent-private: theme('colors.amber.400');
   --content-accent-redacted: theme('colors.sky.400');
+}
+
+[data-card-frame] {
+  --card-brand-light: initial;
+  --card-brand-dark: initial;
+  --card-brand-ink: initial;
+  --card-frame-theme: var(--content-card-default-brand);
+  --card-frame-theme-ink: var(--content-card-default-ink);
+  --card-frame-color: var(--card-brand-light, var(--card-frame-theme));
+  --card-frame-ink: var(--card-brand-ink, var(--card-frame-theme-ink));
+  --card-underline-width: 0px;
+}
+
+[data-card-brand-theme='primary'] {
+  --card-frame-theme: var(--content-card-primary-brand);
+  --card-frame-theme-ink: #fff;
+}
+
+[data-card-brand-theme='private'] {
+  --card-frame-theme: var(--content-accent-private);
+}
+
+[data-card-brand-theme='redacted'] {
+  --card-frame-theme: var(--content-accent-redacted);
+}
+
+.dark [data-card-frame] {
+  --card-frame-color: var(--card-brand-dark, var(--card-brand-light, var(--card-frame-theme)));
+}
+
+[data-card-frame='bordered'] {
+  --card-underline-width: var(--content-card-underline-width);
+  border-bottom: var(--card-underline-width) solid var(--card-frame-color);
 }
 
 .content-accent-neutral {
@@ -47,6 +87,29 @@
 
 .content-accent-redacted {
   color: var(--content-accent-redacted);
+}
+
+.story-preview-pane,
+.story-body {
+  scrollbar-color: var(--content-accent-neutral) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .story-preview-pane::-webkit-scrollbar,
+  .story-preview-pane::-webkit-scrollbar-track,
+  .story-body::-webkit-scrollbar,
+  .story-body::-webkit-scrollbar-track,
+  .story-body *::-webkit-scrollbar,
+  .story-body *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .story-preview-pane::-webkit-scrollbar-thumb,
+  .story-body::-webkit-scrollbar-thumb,
+  .story-body *::-webkit-scrollbar-thumb {
+    @apply rounded-full;
+    background: var(--content-accent-neutral);
+  }
 }
 
 .img-frame {
@@ -113,14 +176,15 @@ html .img-frame > img[role='button'] {
   @apply max-h-60 w-auto max-w-full;
 }
 
-/* CSS auto dimensions lose the unloaded image's HTML aspect hint in older
-   engines. Size the frame before the image has intrinsic dimensions. */
+/* Older engines lose the unloaded image's HTML aspect hint with auto sizes.
+   The frame reserves the same space while loading and after failure. */
 .content-cover[data-image-sized][aria-busy] {
   min-width: 0;
   min-height: 0;
 }
 
-.content-cover-constrained[data-image-sized][aria-busy] {
+.content-cover-constrained[data-image-sized][aria-busy],
+.content-cover-constrained[data-image-sized][data-image-error] {
   width: min(var(--content-image-width), calc(theme('spacing.60') * var(--content-image-ratio)));
 }
 
@@ -128,7 +192,8 @@ html .img-frame > img[role='button'] {
   @apply absolute inset-0;
 }
 
-.img-frame[data-image-sized][aria-busy]::after {
+.img-frame[data-image-sized][aria-busy]::after,
+.img-frame[data-image-sized][data-image-error]::after {
   content: '';
   display: block;
   padding-top: calc(100% / var(--content-image-ratio));
@@ -221,7 +286,7 @@ html .img-frame > img[role='button'] {
 }
 
 .img-frame > .image-unavailable {
-  @apply pointer-events-none invisible absolute inset-0 flex opacity-0;
+  @apply pointer-events-none invisible absolute inset-x-0 inset-y-0 flex opacity-0;
   transition: opacity var(--image-state-duration) ease, visibility 0s linear var(--image-state-duration);
 }
 
@@ -229,27 +294,32 @@ html .img-frame > img[role='button'] {
   @apply items-center justify-center text-3xl text-slate-500 dark:text-slate-400;
 }
 
-.img-frame > .image-unavailable:not(.content-placeholder) {
+.img-frame:not([data-image-sized]) > .image-unavailable:not(.content-placeholder) {
   @apply w-64 max-w-full;
 }
 
-.content-cover:not(.content-cover-constrained) > .image-unavailable {
+.content-cover:not(.content-cover-constrained):not([data-image-sized]) > .image-unavailable {
   @apply w-full;
 }
 
-/* The zero-width spacer reserves a 16:9 box, including in older browsers. */
-.img-frame > .image-unavailable:not(.content-placeholder)::before {
+/* Without dimensions, the icon's zero-width spacer supplies a 16:9 box. */
+.img-frame:not([data-image-sized]) > .image-unavailable:not(.content-placeholder)::before {
   content: '';
   padding-top: 56.25%;
 }
 
 .img-frame[data-image-error] > img {
-  @apply hidden;
+  /* Keep failed media out of flow even if a host sets the image's display. */
+  @apply invisible absolute hidden;
 }
 
 .img-frame[data-image-error] > .image-unavailable {
-  @apply visible relative inset-auto opacity-100;
+  @apply visible opacity-100;
   transition-delay: 0s;
+}
+
+.img-frame[data-image-error]:not([data-image-sized]) > .image-unavailable {
+  @apply relative inset-x-auto inset-y-auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

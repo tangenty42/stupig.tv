@@ -3,10 +3,9 @@ import type { RowDataPacket } from 'mysql2/promise'
 import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { redaction_rows } from '@server/services/content-attachments.service'
-import { find_delete_references } from '@shared/content-delete-impact'
-import { attachment_path_is_private, front_matter_line_count } from '@shared/content-markdown'
-import { redact_private_content_with_source_map } from '@shared/content-private'
-import { content_name_key, format_attachment_ref } from '@shared/content-reference'
+import { find_story_html_delete_references } from '@shared/content-delete-impact'
+import { attachment_path_is_private } from '@shared/content-markdown'
+import { content_name_key } from '@shared/content-reference'
 
 interface DeleteAttachmentRow extends RowDataPacket {
   id: number
@@ -54,29 +53,16 @@ export async function get_delete_impact(input: { kind: 'story', id: number } | {
   }
   const private_cover = (name: string) => file_privacy.get(content_name_key(name)) ?? attachment_path_is_private(name)
   const sources = stories.flatMap((story) => {
-    const visible = can_private ? { markdown: String(story.markdown), source_lines: undefined } : redact_private_content_with_source_map(String(story.markdown))
-    const cover_lines = ! can_private && input.kind === 'attachment' ? front_matter_line_count(visible.markdown) : 0
-    const references = find_delete_references(visible.markdown, targets, folders)
-      .filter(item => item.line > cover_lines || ! private_cover(item.target))
-      .map(item => ({
-        ... item, line: visible.source_lines ? (visible.source_lines[item.line - 1] ?? item.line - 1) + 1 : item.line,
-      }))
-    // Preserve the stored cover check even if historical metadata has drifted
-    // from the Markdown; do not expose a hidden confidential cover path.
-    const cover = input.kind === 'attachment' ? String(story.cover ?? '') : ''
-    if (cover && (can_private || ! private_cover(cover))) {
-      const cover_refs = find_delete_references(`---\ncover: ${format_attachment_ref(cover)}\n---`, targets, folders)
-      for (const item of cover_refs) {
-        if (! references.some(ref => content_name_key(ref.target) === content_name_key(item.target) && ref.effect === item.effect))
-          references.push({ ... item, line: 0 })
-      }
-    }
+    const references = find_story_html_delete_references(String(story.markdown), targets, folders, {
+      public_only: ! can_private, private_attachment: private_cover,
+      stored_cover: input.kind === 'attachment' ? String(story.cover ?? '') : undefined,
+    })
     return references.length ? [{ story_id: Number(story.id), title: String(story.title), references }] : []
   })
   let cloud_draft_references = false
   if (can_private) {
     const [drafts] = await db.execute<RowDataPacket[]>(`SELECT markdown FROM content_story_drafts ${input.kind === 'attachment' ? 'WHERE story_id = ?' : 'WHERE story_id IS NULL OR story_id != ?'}`, [input.id])
-    cloud_draft_references = drafts.some(draft => find_delete_references(String(draft.markdown), targets, folders).length > 0)
+    cloud_draft_references = drafts.some(draft => find_story_html_delete_references(String(draft.markdown), targets, folders).length > 0)
   }
   return { targets: can_private ? targets : targets.map(({ path, kind }) => ({ path, kind })), sources, cloud_draft_references }
 }

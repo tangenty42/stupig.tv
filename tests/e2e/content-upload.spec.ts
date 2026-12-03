@@ -5,7 +5,7 @@ test('inserts a renamed pasted attachment and keeps the editor writable until pu
   await login(page)
   const { id } = await create_story(page)
   await local_storage(page)
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable()
   await editor.press('Control+End')
   await editor.evaluate((element) => {

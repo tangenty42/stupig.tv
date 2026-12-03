@@ -8,6 +8,7 @@ import { primevue_preset } from './config/primevue-preset'
 import { style_root_id } from './config/ui-style'
 
 const settings = load_settings()
+const story_html_dependencies = ['@lezer/common', '@lezer/html', '@lezer/lr', 'entities']
 
 const alias = {
   '@config': resolve(__dirname, './config/lib'),
@@ -160,6 +161,9 @@ export default defineNuxtConfig({
   },
   vite: {
     plugins: [browser_regexp_plugin()],
+    ssr: {
+      noExternal: story_html_dependencies,
+    },
     build: {
       sourcemap: true,
       cssTarget: production_css_targets,
@@ -186,7 +190,7 @@ export default defineNuxtConfig({
     // "Cannot find module" 报错。相对路径在容器(/app)和本地都能正确解析。
     errorHandler: './server/error-handler.ts',
     externals: {
-      inline: ['pinia', 'yaml'],
+      inline: ['pinia', 'yaml', ... story_html_dependencies],
     },
   },
   modules: [

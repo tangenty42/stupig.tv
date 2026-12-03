@@ -12,7 +12,7 @@
 ## 前端组件与样式
 
 - Vue SFC 使用 `<script setup lang="ts">`，props 和 emits 使用类型声明，有运行时默认值时用 `withDefaults`。使用 Nuxt 自动导入，无需显式引入 `#imports`。自定义组件用 `My` 前缀，图标用 `<MyIcon name="lucide:..." />`。
-- 增加输入、弹窗、确认、附件行或 Markdown 正文组件前，先看现有组件及其调用方式。表单使用 `@primevue/forms` 和 Zod resolver，复用共享 schema 与默认值，完整接口输入仍在服务端组装。
+- 增加输入、弹窗、确认、附件行或 STML 正文组件前，先看现有组件及其调用方式。表单使用 `@primevue/forms` 和 Zod resolver，复用共享 schema 与默认值，完整接口输入仍在服务端组装。
 - 互斥切换且需要保留状态的模式，将带 key 的组件根节点直接放在 `<KeepAlive>` 内。中间的普通 DOM 包装会挡住缓存。
 - 同页内切换视图且在顶层等待首次取数时，用 `<Suspense suspensible>` 直接包住切换的组件。切换时保留旧视图，待新视图就绪再显示。首次进入页面仍由页面级边界等待。水合时，有服务端结果的视图沿用首屏快照；只在浏览器取数的视图跳过等待，先按服务端骨架完成水合。周边的标题、计数跟随 `@resolve` 时实际显示的视图，切换控件立即反映选择。例子见 [admin/index.vue](../../../app/pages/admin/index.vue)、[content/index.vue](../../../app/pages/content/index.vue)。
 - 使用 Tailwind 3 和 PrimeVue。全局样式分别由 [global.css](../../../app/assets/css/global.css) 与 [primevue-overrides.css](../../../app/assets/css/primevue-overrides.css) 维护，局部样式按需用 scoped `@apply`。语义色沿用现有色板及 `theme('colors.primary')`。

@@ -21,6 +21,7 @@ class ElementBoundary extends EventTarget {
   querySelectorAll = vi.fn((_selector: string): ElementBoundary[] => [])
   querySelector = vi.fn((_selector: string): ElementBoundary | null => null)
   closest = vi.fn((_selector: string): ElementBoundary | null => null)
+  matches = vi.fn(() => false)
   getAttribute = vi.fn(() => 'test-image')
   setAttribute = vi.fn()
   removeAttribute = vi.fn()

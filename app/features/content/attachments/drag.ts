@@ -2,6 +2,7 @@ import type { ImageAttachment } from '@shared/content-markdown'
 import type { ContentStoryAttachment } from '@shared/types/content'
 import { attachment_folder_of, attachment_markdown_path, compare_attachment_names } from '@shared/content-markdown'
 import { content_name_key } from '@shared/content-reference'
+import { formatArchiveReference } from '../../../../prototypes/story-html/src/references'
 
 export const content_attachment_drag_type = 'application/x-stupig-content-attachment'
 export const content_folder_drag_type = 'application/x-stupig-content-folder'
@@ -35,6 +36,14 @@ export function content_folder_markdown(folder: string) {
   return content_attachment_markdown({ file_name: folder, is_image: false })
 }
 
+export function content_attachment_html(attachment: ImageAttachment) {
+  const src = formatArchiveReference('att', attachment.file_name)
+  if (! src)
+    return ''
+  const tag = attachment.is_image ? 'image-card' : 'file-card'
+  return `<${tag} src="${src}"></${tag}>`
+}
+
 export type AttachmentMarkdownItem = { path: string } & ({ kind: 'folder' } | { kind: 'file', is_image: boolean })
 export type FolderMarkdownMode = 'folder' | 'files' | 'images'
 
@@ -58,6 +67,14 @@ export function resolve_markdown_selection(paths: readonly string[], attachments
 }
 
 export function content_selection_markdown(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode) {
+  return content_selection_source(selection, attachments, mode, content_attachment_markdown)
+}
+
+export function content_selection_html(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode) {
+  return content_selection_source(selection, attachments, mode, content_attachment_html)
+}
+
+function content_selection_source(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode, serialize: (attachment: ImageAttachment) => string) {
   const children = new Map<string, ImageAttachment[]>()
   if (mode !== 'folder') {
     const folder_keys = new Set(selection.filter(item => item.kind === 'folder').map(item => content_name_key(item.path)))
@@ -78,17 +95,17 @@ export function content_selection_markdown(selection: readonly AttachmentMarkdow
   const empty_folders: string[] = []
   const append = (path: string, markdown: string) => {
     const key = content_name_key(path)
-    if (! seen.has(key)) {
+    if (markdown && ! seen.has(key)) {
       seen.add(key)
       lines.push(markdown)
     }
   }
   for (const item of selection) {
     if (item.kind === 'file') {
-      append(item.path, content_attachment_markdown({ file_name: item.path, is_image: item.is_image }))
+      append(item.path, serialize({ file_name: item.path, is_image: item.is_image }))
     }
     else if (mode === 'folder') {
-      append(item.path, content_folder_markdown(item.path))
+      append(item.path, serialize({ file_name: item.path, is_image: false }))
     }
     else {
       const files = children.get(content_name_key(item.path))
@@ -98,7 +115,7 @@ export function content_selection_markdown(selection: readonly AttachmentMarkdow
       }
       files.sort((a, b) => compare_attachment_names(a.file_name, b.file_name))
       for (const file of files)
-        append(file.file_name, content_attachment_markdown(file))
+        append(file.file_name, serialize(file))
     }
   }
   return { markdown: content_attachment_markdown_group(lines), items: lines, empty_folders }

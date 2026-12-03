@@ -26,9 +26,10 @@ const saved_story = {
   cover_version: null,
   event_precision: 'day',
   event_dates: [],
-  markdown: '',
+  html: { meta: { title: '测试档案' }, nodes: [] },
+  referenced_attachments: [],
   has_private: false,
-  private_readable: true,
+  private_readable: false,
   revision: 1,
   namespace_revision: 1,
   viewer_key: 'public',
@@ -52,7 +53,7 @@ function setup_story_detail(initial_story: ContentStoryBody | null) {
 function mount_detail() {
   return mountSuspended(StoryDetail, { route: '/content/1', global: { stubs: {
     MyHeightSection: { template: '<section><slot /></section>' },
-    MyContentMarkdownPreview: true,
+    MyContentHtmlPreview: true,
     MyContentAttachmentWorkspace: true,
     MyContentStoryCalendar: true,
     MyIcon: true,
@@ -110,6 +111,20 @@ it('shows the missing story message only for confirmed absence', async () => {
   try {
     expect(page.text()).toContain('档案不存在或已被删除')
     expect(page.find('button[aria-label="重新加载"]').exists()).toBe(false)
+  }
+  finally {
+    page.unmount()
+  }
+})
+
+it('does not mount a cached private view after access changes', async () => {
+  const detail = setup_story_detail({ ... saved_story, private_readable: true })
+  const page = await mount_detail()
+  try {
+    expect(page.find('my-content-html-preview-stub').exists()).toBe(false)
+    detail.story.value = saved_story
+    await nextTick()
+    expect(page.find('my-content-html-preview-stub').exists()).toBe(true)
   }
   finally {
     page.unmount()

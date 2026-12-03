@@ -19,7 +19,7 @@ docs/2_domains/
 ├── 4_content/        蠢猪档案
 │   ├── 0_stories/     档案的元数据、列表、详情页、事件日历
 │   ├── 1_drafts/      云端草稿、编辑权、发布、舍弃、删除档案
-│   ├── 2_markdown/    正文语法、机密标记、编辑器、预览
+│   ├── 2_STML/        档案摘要与正文语法、机密标记、编辑器、预览
 │   ├── 3_references/  正文对附件和档案的引用、改名后的自动改写、删除影响
 │   ├── 4_attachments/ 附件目录、上传与替换、整理、命名与冲突、机密标记
 │   ├── 5_images/      图片处理、原图、删减版、图片编辑器
@@ -49,10 +49,10 @@ docs/2_domains/
 
 | 目录 | 源码 | 配置与云端 |
 | --- | --- | --- |
-| `4_content/0_stories` | `server/services/content/story.service.ts`、`server/shared/content-markdown.ts` 的 Front Matter 部分、`app/features/content/{stories,event,story-cover}.ts`、`app/pages/content/index.vue`、`app/pages/content/[id]/index.vue`、`app/components/MyContent/Story/` | — |
+| `4_content/0_stories` | `server/services/content/story.service.ts`、`server/shared/content-story-html.ts` 的摘要校验、`app/features/content/{stories,event,story-cover}.ts`、`app/pages/content/index.vue`、`app/pages/content/[id]/index.vue`、`app/components/MyContent/Story/` | — |
 | `4_content/1_drafts` | `server/services/content/draft*.ts`、`server/shared/content-draft.ts`、`server/shared/types/content-draft.ts`、`app/features/content/{draft.store,draft-list,editing}.ts`、`app/pages/content/[id]/edit.vue`、`app/pages/content/drafts.vue`、`app/components/MyContent/Story/DraftList.vue` | — |
-| `4_content/2_markdown` | `server/shared/content-{markdown,markdown-syntax,private,placeholder}.ts`、`app/features/content/markdown/**`、`app/components/MyContent/Markdown/*.vue` | — |
-| `4_content/3_references` | `server/shared/content-{reference,reference-replay,reference-definitions,reference-definitions-live,reference-error,delete-impact}.ts`、`server/services/content/{reference-history.service,reference-journal.repository,delete-impact.service}.ts`、`app/components/MyContent/DeleteImpact.vue` | `app.content.reference` |
+| `4_content/2_STML` | `prototypes/story-html/src/` 的语法、诊断和编辑操作、`server/shared/content-{story-html,html-view,placeholder}.ts`、`server/services/content/public-html-body.ts`、`app/features/content/markdown/editor.ts` 与 `editor/`、`app/components/MyContent/Markdown/Editor.vue`、`app/components/MyContent/Html/` | — |
+| `4_content/3_references` | `prototypes/story-html/src/references.ts`、`server/shared/content-{reference,reference-replay,reference-definitions,reference-error,delete-impact}.ts`、`server/services/content/{reference-history.service,reference-journal.repository,delete-impact.service}.ts`、`app/components/MyContent/DeleteImpact.vue` | `app.content.reference` |
 | `4_content/4_attachments` | `app/components/MyContent/Attachment/`、`app/features/content/{attachments,uploads}/`、`server/services/content/upload-admission.service.ts`、`server/shared/content-workspace.ts` | `app.content.{workspace,upload}` |
 | `4_content/5_images` | `server/lib/oss-image-processing.ts`（生产唯一的图片处理，在阿里云上转换）、`server/services/content/{image-job.service,image-scheduler.service,image-attempt-cleanup.service,upload-image.service,image-presentation,image-original-object,redacted-variant}.ts`、`server/shared/content-image-format.ts`、`app/features/content/image-editor/`、`app/components/MyContent/Attachment/ImageEditor.vue`。`server/lib/webp-image-processing.ts` 只供离线性能脚本，生产不走 | `app.content.{image,redact,imageEditor}`；`contentImages`（`config/shared.yaml`） |
 | `4_content/6_access` | `server/services/content/{attachment-access.service,edge-read.service,upload.service}.ts`、`server/lib/{esa,esa-access,content-disposition}.ts`、`server/api/hooks/esa/authorize.post.ts`、边缘函数 `config/esa/content-auth.mjs` | 签名有效期：`app.content.{read,download}.urlTtlSeconds`，上限 `aliyun.esa.urlTtlSeconds` 须与边缘函数的 `TTL_SECONDS` 一致；ESA 站点、路由、回源分片和响应头见 [SID#1.0 第 3 节](../1_workflows/0_setup/AGENT-DESIGN.md#3-在-esa-准备分发和授权) |

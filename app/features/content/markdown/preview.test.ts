@@ -4,7 +4,7 @@ import { computed, effectScope, nextTick, ref } from 'vue'
 import { useStoryPreview } from './preview'
 
 const boundary = vi.hoisted(() => ({ api: vi.fn() }))
-const a = 'iframe://player.bilibili.com/player.html?bvid=BV1xx411c7mD'
+const a = 'https://player.bilibili.com/player.html?bvid=BV1xx411c7mD'
 const scopes: ReturnType<typeof effectScope>[] = []
 
 beforeEach(() => {

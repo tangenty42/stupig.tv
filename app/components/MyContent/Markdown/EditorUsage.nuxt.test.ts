@@ -51,7 +51,7 @@ it('reports failed refreshes alongside cached and other usable suggestions, and 
   view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
   expect(status()).toBeNull()
   expect(list()).toBeNull()
-  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', altKey: true, bubbles: true, cancelable: true }))
   await expect.poll(() => status()?.textContent).toContain('档案列表更新失败')
   await expect.poll(() => list()?.textContent).toContain('note.txt')
 
@@ -81,7 +81,47 @@ it('keeps successful no-match completion closed and separately identifies a fail
   expect(view.dom.querySelector('[role="listbox"]')).toBeNull()
 })
 
-it('reopens a dismissed completion with Ctrl+Shift+Space', async () => {
+it('updates visible reference warnings when catalogs arrive and recover from a failed refresh', async () => {
+  const modelValue = [
+    '---',
+    'title: 示例',
+    '---',
+    '<p><image-card src="att://封面.png" /></p>',
+    '<p><image-card src="att://图注.pdf" /><!-- suppress: W43 --></p>',
+    '<p><link-card src="content://其他档案">档案</link-card></p>',
+  ].join('\n')
+  const wrapper = await mountSuspended(Editor, {
+    attachTo: document.body,
+    props: { modelValue, attachments: null, stories: null, attachmentsFailure: 'load', storiesFailure: 'load' },
+    global: { stubs: { MyIcon: true, MyContentHtmlDraftPreview: true } },
+  })
+  onTestFinished(() => wrapper.unmount())
+  await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
+  const visible_warnings = () => wrapper.findAll('[aria-label="档案诊断"] .editor-diagnostic-code')
+    .map(code => code.text()).filter(code => ['W11', 'W12', 'W43'].includes(code))
+  const save_warnings = () => wrapper.vm.validate()?.filter(issue => issue.source === 'reference').map(({ code, line }) => [code, line])
+  expect(save_warnings()).toEqual([])
+
+  await wrapper.setProps({ attachmentsFailure: undefined, storiesFailure: undefined })
+  expect(save_warnings()).toEqual([])
+  expect(visible_warnings()).toEqual([])
+
+  const pdf = { file_name: '图注.pdf', mime_type: 'application/pdf', file_size: 123, is_image: false, version: 'v1', url: null }
+  await wrapper.setProps({ attachments: [{ ... pdf, file_name: '封面.png' }, pdf], stories: [] })
+  await expect.poll(visible_warnings).toEqual(['W43', 'W11'])
+  expect(save_warnings()).toEqual([['W43', 4], ['W11', 6]])
+
+  await wrapper.setProps({ attachmentsFailure: 'refresh' })
+  expect(save_warnings()).toEqual([['W43', 4], ['W11', 6]])
+  expect(visible_warnings()).toEqual(['W43', 'W11'])
+
+  const cover = { ... pdf, file_name: '封面.png', mime_type: 'image/png', is_image: true }
+  await wrapper.setProps({ attachments: [cover, pdf], attachmentsFailure: undefined })
+  await expect.poll(visible_warnings).toEqual(['W11'])
+  expect(save_warnings()).toEqual([['W11', 6]])
+})
+
+it('reopens a dismissed completion with Alt+/', async () => {
   const doc = '---\ntitle: Test\ntime: 2026/11/22\n---\n\n@'
   const wrapper = await mountSuspended(Editor, {
     attachTo: document.body,
@@ -101,7 +141,7 @@ it('reopens a dismissed completion with Ctrl+Shift+Space', async () => {
   await expect.poll(() => list()?.textContent).toContain('note.txt')
   closeCompletion(view)
   expect(list()).toBeNull()
-  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', altKey: true, bubbles: true, cancelable: true }))
   await expect.poll(() => list()?.textContent).toContain('note.txt')
 })
 

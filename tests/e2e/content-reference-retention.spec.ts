@@ -4,7 +4,7 @@ import { append_reference_journal } from '@server/services/content/reference-jou
 import mysql from 'mysql2/promise'
 import { content_mutation, content_query, create_story, draft_timeout, local_storage, login, markdown, ready, test } from '../support/e2e-browser'
 
-interface StoryBody { markdown: string, revision: number, namespace_revision: number, title_revision: number }
+interface StoryBody { html: unknown, revision: number, namespace_revision: number, title_revision: number }
 interface Workspace { nodes: { id: number, path: string, version: string }[], attachments: { file_name: string }[] }
 
 test('whole-batch retention rejects an expired draft while the floor remains replayable', async ({ page }) => {
@@ -49,10 +49,10 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
     expect(Number(floor!.namespace_floor)).toBe(base + 1)
 
     const replay = await content_mutation<{ markdown: string, baseline_unavailable: { namespace: boolean } }>(page, 'rewriteDraftReferences', {
-      id, markdown: '[x](ATT://OLD.TXT?download=1#top)', base_namespace_revision: base + 1, base_title_revision: body.title_revision,
+      id, markdown: '<link-card src="ATT://OLD.TXT?download=1#top">x</link-card>', base_namespace_revision: base + 1, base_title_revision: body.title_revision,
     })
     expect(replay.baseline_unavailable.namespace).toBe(false)
-    expect(replay.markdown).toBe('[x](att://new.txt?download=1#top)')
+    expect(replay.markdown).toBe('<link-card src="att://new.txt?download=1#top">x</link-card>')
   }
   finally {
     await connection.end()
@@ -77,7 +77,7 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
       input.base_namespace_revision = base
     await route.continue({ postData: JSON.stringify(input) })
   })
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   // A timed-out initial read retries on the next keepalive before the page can acquire editing rights.
   await expect(editor).toBeEditable({ timeout: draft_timeout })
   await editor.fill(markdown(story.title, 'draft [old](att://old.txt)'))
@@ -86,5 +86,5 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
   await warning.getByRole('button', { name: '继续保存草稿', exact: true }).click()
   await expect(warning).not.toBeVisible()
   await page.getByRole('button', { name: '发布', exact: true }).click()
-  await expect.poll(async () => (await content_query<StoryBody>(page, 'getStoryBody', { id })).markdown, { timeout: draft_timeout }).toContain('draft [old](att://old.txt)')
+  await expect.poll(async () => JSON.stringify((await content_query<StoryBody>(page, 'getStoryBody', { id })).html), { timeout: draft_timeout }).toContain('old')
 })

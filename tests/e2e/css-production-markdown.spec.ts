@@ -29,6 +29,8 @@ test('mixed media retains captions, bottom alignment and independent card-only s
   await expect(root.locator('p').filter({ hasText: 'after' })).toContainText('normal prose')
   const ordinary_links = root.locator('p').filter({ hasText: 'Public ordinary link' }).locator('a')
   await expect(ordinary_links).toHaveCount(3)
+  await expect(ordinary_links.locator(':scope > .link-card-label + .link-card-open:last-child')).toHaveCount(3)
+  await expect(ordinary_links.locator('.link-card-icon, .link-card-tag')).toHaveCount(0)
   await expect(ordinary_links.nth(0)).toHaveAttribute('href', '/api/links/attachments/9001?version=fixture')
   await expect(ordinary_links.nth(1)).toHaveAttribute('href', '/api/links/attachments/9002?version=fixture')
 
@@ -64,13 +66,11 @@ test('mixed media retains captions, bottom alignment and independent card-only s
       }).toPass({ timeout: 3000 })
       const link_colors = await ordinary_links.evaluateAll(links => links.map((link) => {
         const style = getComputedStyle(link)
-        const icon = getComputedStyle(link.querySelector('.link-card-icon')!)
-        return [style.color, style.backgroundColor, style.borderBottomColor, icon.color, style.borderBottomWidth]
+        return [style.color, style.backgroundColor, style.borderBottomColor, style.borderBottomWidth]
       }))
       expect(link_colors[0]).toEqual(link_colors[2])
       expect(link_colors[1]).toEqual(link_colors[2])
-      expect(link_colors[0]?.[2]).toBe(link_colors[0]?.[3])
-      expect(link_colors[0]?.[4]).toBe('4px')
+      expect(link_colors[0]?.[3]).toBe('4px')
       const card_lines = await mixed.locator('.link-card').evaluateAll(cards => cards.map((card) => {
         const style = getComputedStyle(card)
         return { width: style.borderBottomWidth, border: style.borderBottomColor }
@@ -261,6 +261,7 @@ test('activates either nested link and applies outer hover brightness across the
   await expect(inner).toHaveJSProperty('href', inner_url)
   await expect(outer).toHaveJSProperty('tabIndex', 0)
   await expect(inner).toHaveJSProperty('tabIndex', 0)
+  await expect(inner).toHaveCSS('font-size', await card.evaluate(element => getComputedStyle(element).fontSize))
 
   await card.scrollIntoViewIfNeeded()
   const card_box = (await card.boundingBox())!
@@ -288,7 +289,8 @@ test('activates either nested link and applies outer hover brightness across the
     await tab.close()
   }
   await expect_tab(outer_url, () => page.mouse.click(title_point.x, title_point.y))
-  await expect_tab(inner_url, () => inner.click())
+  await expect_tab(inner_url, () => inner.locator('.link-card-open').click())
+  await expect_tab(outer_url, () => outer.locator('.link-card-open').click())
   await expect_tab(outer_url, () => outer.press('Enter'))
 })
 

@@ -39,25 +39,26 @@ it.each([
   (body: string) => `<carousel title="ignored [](att://old.txt) [p]">${body}</carousel>`,
   (body: string) => `前缀😀 <carousel title="ignored [](att://old.txt) [p]">${body}</carousel> tail`,
   (body: string) => `<carousel><carousel title="ignored [](att://old.txt) [p]">${body}</carousel></carousel>`,
-])('tracks inline and defined references without rewriting attribute text: %#', (wrap) => {
+])('tracks only direct links without rewriting carousel attributes or retired references: %#', (wrap) => {
   const source = `${wrap('[](att://old.txt) [shared][p]')}\n\n[p]: <att://shared.txt> 'keep title'`
-  expect(extract_attachment_names(source).sort()).toEqual(['old.txt', 'shared.txt'])
+  expect(extract_attachment_names(source)).toEqual(['old.txt'])
   const next = rename_attachment_references(source, 'old.txt', 'new.txt')
   expect(next).toBe(`${wrap('[](att://new.txt) [shared][p]')}\n\n[p]: <att://shared.txt> 'keep title'`)
   const changes = content_ref_changes(source, next)
   expect(changes).toHaveLength(1)
   expect(changes[0]!.from).toBe(source.lastIndexOf('[](att://old.txt)'))
   expect(source.slice(changes[0]!.from, changes[0]!.to)).toBe('[](att://old.txt)')
-  expect(rename_attachment_references(source, 'shared.txt', 'next.txt')).toBe(source.replace('att://shared.txt', 'att://next.txt'))
+  expect(rename_attachment_references(source, 'shared.txt', 'next.txt')).toBe(source)
 })
 
-it.each(['', '> ', '  '])('maps definitions inside attributed containers with prefix %j and CRLF', (prefix) => {
-  const source = ['<carousel title=\'😀 > quoted\'>', '[p]: <att://old.txt> "keep"', '', '[label][p]', '</carousel>'].map(line => prefix + line).join('\r\n')
+it.each(['', '> ', '  '])('maps direct destinations inside attributed containers with prefix %j and CRLF', (prefix) => {
+  const link = '[label](<att://old.txt> "keep")'
+  const source = ['<carousel title=\'😀 > quoted\'>', '[p]: <att://old.txt> "keep"', '', link, '</carousel>'].map(line => prefix + line).join('\r\n')
   expect(extract_attachment_names(source)).toEqual(['old.txt'])
   const next = rename_attachment_references(source, 'old.txt', 'new.txt')
-  expect(next).toBe(source.replace('att://old.txt', 'att://new.txt'))
+  expect(next).toBe(source.replace(link, link.replace('att://old.txt', 'att://new.txt')))
   const [change] = content_ref_changes(source, next)
-  expect(source.slice(change!.from, change!.to)).toBe('att://old.txt')
+  expect(source.slice(change!.from, change!.to)).toBe(link)
 })
 
 it.each(['</good>', '<good>', '<good>attribute text</good>'])('ignores private delimiters inside carousel attributes when closing a real private element: %s', (attribute) => {

@@ -7,7 +7,7 @@ import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { wire_resource } from '@server/lib/sync-channel'
 import { draft_lease_ms } from '@shared/content-draft'
-import { story_markdown_template } from '@shared/content-markdown'
+import { story_html_template } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
 import { require_draft_actor } from './draft-auth.service'
 import { draft_title } from './draft-summary'
@@ -116,7 +116,7 @@ export async function create_draft(actor: AuthUser, request_id: string): Promise
     const title = await lock_title_namespace(connection)
     await require_draft_actor(connection, actor)
     const id = randomBytes(16).toString('hex')
-    const markdown = story_markdown_template()
+    const markdown = story_html_template()
     await connection.execute(`INSERT INTO content_story_drafts (id, create_request_id, markdown, title_revision, created_by, updated_by)
       VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id`, [id, request_id, markdown, title.revision, actor.id, actor.id])
     const [rows] = await connection.execute<DraftRow[]>(`${draft_select} WHERE d.created_by = ? AND d.create_request_id = ? FOR UPDATE`, [actor.id, request_id])

@@ -8,7 +8,9 @@
 
 | 位置 | 内容 |
 | --- | --- |
-| `server/shared/content-markdown.ts` | Front Matter 解析、评分与置顶标签 |
+| `server/shared/content-story-html.ts` | STML 摘要的解析、发布校验和标签序列化 |
+| `server/shared/content-markdown.ts` | 评分、置顶和日期区间等仍在使用的共用规则 |
+| `server/shared/content-html-view.ts`、`app/components/MyContent/Html/Preview.vue` | 按阅读权限生成正文投影，由详情页和编辑预览渲染 |
 | `server/services/content/story.service.ts` | `list_stories`、`get_story_body`，以及发布时写入 `content_stories` 的 `create_story`、`update_story` |
 | `app/features/content/stories.ts` | `useContentStories`、`useContentStory` |
 | `app/pages/content/index.vue`、`app/pages/content/[id]/index.vue` | 列表页、详情页 |
@@ -21,50 +23,57 @@
 
 ## 摘要的来源
 
-摘要写在档案 Markdown 最前面的 Front Matter 里，档案 Markdown 是唯一来源，发布时解析并写进 `content_stories` 的列：
+摘要来自 STML 首行开始的 YAML Front Matter。发布时解析并把摘要写进 `content_stories` 的相应列。
 
-```markdown
+```yaml
 ---
 title: 蠢猪大闹食堂
-label: #人上人 食堂 爆笑
+labels:
+  - /人上人
+  - 食堂
+  - 爆笑
 time: 2026/3/14 ~ 2026/3/16
 desc: 一段说明
-cover: ![食堂里的蠢猪小组](cover.jpg)
+cover: att://cover.jpg
 ---
 ```
 
 | 键 | 列 | 规则 |
 | --- | --- | --- |
 | `title` | `title` | 必填；不能为空、超长、含非法字符或与别的档案重名 |
-| `time` | `event_precision`、`event_dates`（JSON 数组，排好序） | 选填，省略时 `event_dates` 为空数组。填写时用一天 `YYYY/M/D`、一月 `YYYY/M`，或用 `~` 连接的同精度区间。空值报错 |
-| `label` | `label` | 选填，空格分隔，不能重复；`#` 开头的是特殊标签，只认评分五档和 `#置顶`，评分标签最多一个 |
+| `time` | `event_precision`、`event_dates`（JSON 数组，排好序） | 选填，省略时 `event_dates` 为空数组。填写时用 `YYYY/M/D` 或 `YYYY/M`，也可用 `~` 连接同一精度且起止有序的区间 |
+| `labels` | `label` | 选填，每行一个 YAML 列表项。空列表可写成 `labels: []`，重复项报 W02，评分标签多于一档时报 E48 |
 | `desc` | `description` | 选填，纯文字 |
-| `cover` | `cover`、`cover_label` | 选填，图片语法或文件名 |
+| `cover` | `cover` | 选填，填写 `https://` 图片地址或 `att://` 附件图片引用。存储附件封面时取引用的附件路径 |
 
-解析器前后端共用：编辑器实时检查用它，服务端发布时也用它。
+编辑器实时检查与服务端发布共用摘要解析器。`cover_label` 是旧 Markdown 封面图片说明的存储字段。STML 发布时将该列写为空，封面的替代文字按文件名回退，缺少文件名则使用档案标题。
 
 ## 特殊标签
 
-| 标签 | 效果 |
+| STML 写法 | 效果 |
 | --- | --- |
-| `#拉完了` `#NPC` `#人上人` `#顶级` `#夯` | 评分，由低到高；`story_rating_rank` 返回 1 到 5，水印图为 `imgs/ratings/{6 - rank}.svg` |
+| `/拉完了` `/NPC` `/人上人` `/顶级` `/夯` | 评分，由低到高。`story_rating_rank` 返回 1 到 5，水印图为 `imgs/ratings/{6 - rank}.svg` |
 | 无评分标签 | `story_rating` 返回“难评”，没有水印 |
-| `#置顶` | `story_pinned` 为真，排在最前 |
+| `/置顶` | `story_pinned` 为真，排在最前 |
 
-所有 `#` 标签都不在卡片、详情页和标签筛选里显示。各展示入口共用 `story-presentation.ts` 的 `visible_story_labels()`；评分水印和正文引用卡的徽章图片共用 `story_rating_image_url()`。
+存储和摘要接口继续用 `#` 表示这六个特殊标签。`label` 列以 Tab 分隔。卡片、详情页和筛选通过 `story-presentation.ts` 的 `visible_story_labels()` 隐藏这六项。评分水印和正文档案卡片的徽章图片共用 `story_rating_image_url()`。
 
 列表卡、详情和编辑页摘要共用 `MyContentStoryWatermark`。当前评分的 SVG 加载成功后，斜纹水印用 500 毫秒渐入。切换评分时按新图片的加载结果展示，无法读取时不铺水印。系统开启减少动态效果时直接显示水印。
 
 ## 接口
 
+`content_stories.markdown` 列存储 STML 源码。`body_revision` 是正式档案源码的版本号，初始为 1。数据库在源码字节实际变化时加一，覆盖发布、引用改写和维护写入。`revision` 仍按正式发布推进，供云草稿校验基线。
+
+`content_stories.public_html_body` 是允许为空的 `MEDIUMTEXT`。正式发布和引用改写在写正文的同一条 SQL 中生成这份派生正文。它存放带格式版本和 `body_revision` 的 JSON，`<good>` 中的内容在写入前裁掉。访客读取时匹配两个版本号，再用当前附件与档案目录解析引用。遮盖版不可用时，服务端从源码生成投影，并在读取事务提交后尝试补写。只有源码版本和原遮盖版仍与读取时一致才写入。补写失败或生成结果超过字段上限时，仍返回已生成的权限投影。修改解析校验或存储结构时递增格式版本。草稿不生成此字段。[派生正文](../../../../server/services/content/public-html-body.ts)
+
 | 接口 | 权限 | 返回 |
 | --- | --- | --- |
 | `content.listStories` | 公开 | 全部档案的摘要，按 `updated_at` 倒序；附带 `title_revision` |
-| `content.getStoryBody` | 公开，按身份决定是否删减 | 正文和摘要；传入的 `base_representation_version` 与当前一致时返回 `null`；档案不存在时 404 |
+| `content.getStoryBody` | 公开，按身份决定是否删减 | 按阅读权限生成的 `html` 正文投影及摘要。传入的 `base_representation_version` 与当前一致时返回 `null`。档案不存在时返回 404 |
 
 封面地址由 `list_cover_presentations` 生成，始终使用公开投影。旧已发布档案仍引用机密附件时，有公开删减版就显示它，没有则不返回封面地址。列表和详情沿用现有占位，正文档案引用卡省略不可读封面。
 
-使用档案附件作封面时，发布会检查被引用附件当前有效的 `is_private`，机密附件拒绝发布并提示『封面不能使用机密附件，请改用公开图片或删减版！』。明确引用公开删减版可以发布，云端草稿自动保存照常。发布后才改变附件机密状态时，封面沿用上述公开投影回退，下一次发布再检查。新增发布检查待人工验收。
+使用 `att://` 引用档案附件作封面时，发布会检查被引用附件当前有效的 `is_private`，机密附件拒绝发布并提示『封面不能使用机密附件，请改用公开图片或删减版！』。明确引用公开删减版可以发布，云端草稿自动保存照常。发布后才改变附件机密状态时，封面沿用上述公开投影回退，下一次发布再检查。新增发布检查待人工验收。
 
 ## 数据加载与更新
 
@@ -82,12 +91,14 @@ cover: ![食堂里的蠢猪小组](cover.jpg)
 - 标签筛选的状态和排序方式都是页面内的 `reactive`/`ref`，不写进地址栏。非空列表始终提供排序按钮，不依赖普通标签；数据更新使已选标签消失后仍保留『清除』。
 - `?view=drafts` 只对有 `full` 权限的人生效，其他人一律看到已发布列表。
 - 宽屏为两列，卡片交替放进两列，所以阅读顺序是按行的。
+- 列表卡片的封面铺满卡片宽度，四角沿用卡片圆角，封面下角露出摘要底色。[档案卡片](../../../../app/components/MyContent/Story/Card.vue)
 - 列表和详情的 `Cover.vue` 在水合时接续服务端输出的图片和低清层。直接打开时延续已经开始的呼吸周期，换封面地址时启动新一轮加载。
 - 已发布档案查询尚无结果且正在请求时用骨架。首载失败时在空态位置显示带刷新图标、大号描边次要样式的『重新加载』按钮。取到数据后才显示数量和日历。后台刷新失败时保留已读到的列表。
 
 ## 详情页
 
 - `MyContentStoryHeader` 显示摘要和评分水印，`editable` 为真时显示编辑按钮。页头的高度动画容器与色带同宽，操作栏和摘要文字对齐正文栏；封面加载引起高度变化时，色带两侧仍铺到视口边缘
+- `MyContentHtmlPreview` 渲染服务端返回的 STML 正文投影。档案查到但 `html` 为空时显示『暂无可显示的正文』。
 - 无日期时省略页头的日期和整块『事件日历』。
 - 页面标题为“蠢猪档案 - {标题}”；设置 `og:*` 和 `article:*` 元信息。以 `#` 开头的封面不作为 `og:image`。
 - 正文中的文件夹链接会展开附件区里对应的文件夹，并滚动到附件区。
@@ -110,7 +121,8 @@ cover: ![食堂里的蠢猪小组](cover.jpg)
 
 | 条目 | 测试 |
 | --- | --- |
-| Front Matter 的解析和报错 | `server/shared/content-markdown.test.ts` |
+| STML Front Matter 的解析和报错 | [摘要校验测试](../../../../server/shared/content-story-html.test.ts) |
+| 正文按阅读权限投影并渲染 | [正文投影测试](../../../../server/shared/content-html-view.test.ts) · [正文组件测试](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts) |
 | 列表和正文带相同的封面尺寸与 LQIP | `story.service.test.ts` 的 “includes the same public cover dimensions …” |
 | 正文的版本标识按服务端的身份计算 | `story.service.test.ts` 的 “checks server viewer identity …” |
 | 机密封面只给删减版，没有删减版就不给 | `cover-presentation.test.ts` 的 “uses only the redaction metadata …” |

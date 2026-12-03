@@ -1,3 +1,4 @@
+import type { Plugin } from 'esbuild'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { builtinModules } from 'node:module'
@@ -8,6 +9,43 @@ import { migration_script_names, sha256 } from './catalog'
 import { package_native_runtime, sharp_tag } from './native'
 
 const project_root = resolve(import.meta.dirname, '../..')
+const archive_cutover = '20261130120000_content_html_archive.ts'
+const frozen_cutover_modules = {
+  name: 'frozen-cutover-modules',
+  setup(bundle) {
+    const parser_directory = resolve(project_root, 'prototypes/story-html/src')
+    const shared_directory = resolve(project_root, 'server/shared')
+    const frozen_modules = [
+      ... ['card-spacing', 'core', 'front-matter', 'pre-layout', 'prose-spacing', 'references', 'source-format', 'table-spans', 'tag-layout'].map(name => resolve(parser_directory, name)),
+      ... ['content-html-view', 'content-story-html'].map(name => resolve(shared_directory, name)),
+    ]
+    const snapshots = new Map(frozen_modules.map(path => [`${path}.ts`, `${path}.cutover-20261130.ts`]))
+
+    // Keep the Markdown renderer used to build the applied cutover artifact.
+    // Store that source as text and resolve its imports from the original module directory.
+    const renderer_directory = resolve(project_root, 'app/features/content/markdown/render')
+    const renderer_snapshots = resolve(project_root, 'prototypes/story-html/migration/render-cutover-20261130')
+    for (const name of ['code-blocks.ts', 'html-wrappers.ts', 'images.ts', 'link-cards.ts', 'sanitize.ts'])
+      snapshots.set(resolve(renderer_directory, name), resolve(renderer_snapshots, `${name}.txt`))
+
+    // Direct imports of cutover snapshots resolve to their original module identities in the bundle.
+    bundle.onResolve({ filter: /\.cutover-20261130\.ts$/ }, ({ path, resolveDir }) => {
+      const original = resolve(resolveDir, path.replace(/\.cutover-20261130\.ts$/, '.ts'))
+      if (snapshots.has(original))
+        return { path: original }
+    })
+    bundle.onLoad({ filter: /\.ts$/ }, async ({ path }) => {
+      const snapshot = snapshots.get(path)
+      if (! snapshot)
+        return
+      return {
+        contents: await readFile(snapshot, 'utf8'),
+        loader: 'ts',
+        resolveDir: dirname(path),
+      }
+    })
+  },
+} satisfies Plugin
 
 async function write_complete(path: string, data: string | Uint8Array) {
   const bytes = Buffer.from(data)
@@ -43,7 +81,7 @@ export const maintenance_build_options = {
   platform: 'node' as const,
   format: 'esm' as const,
   target: 'node24',
-  alias: { '@config': resolve(project_root, 'config/lib'), '@shared': resolve(project_root, 'server/shared'), '@server': resolve(project_root, 'server') },
+  alias: { '~': resolve(project_root, 'app'), '@config': resolve(project_root, 'config/lib'), '@shared': resolve(project_root, 'server/shared'), '@server': resolve(project_root, 'server') },
   banner: { js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);' },
   external: ['proxy-agent', 'sharp'],
 }
@@ -64,6 +102,8 @@ export async function build_migration_scripts(dir: string, output_dir: string) {
       metafile: true,
       legalComments: 'none',
       minify: true,
+      // Keep the applied artifact's module identity while live HTML support evolves.
+      plugins: filename === archive_cutover ? [frozen_cutover_modules] : [],
     })
     for (const item of Object.values(result.metafile!.outputs).flatMap(item => item.imports)) {
       if (item.external && ! item.path.startsWith('node:') && ! builtinModules.includes(item.path) && ! ['proxy-agent', 'sharp'].includes(item.path))

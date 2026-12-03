@@ -11,7 +11,7 @@ test('takes over after lease expiry when a closed page cannot deliver its releas
     const second = await other.newPage()
     await second.goto(`/content/${story.id}/edit`)
     await ready(second)
-    const editor = second.getByRole('textbox', { name: /Markdown/ })
+    const editor = second.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
     await expect(editor).not.toBeEditable()
     // Actual transport failure; a local focus/offline event would leave the
     // server's active lease unchanged and would not verify expiry fallback.

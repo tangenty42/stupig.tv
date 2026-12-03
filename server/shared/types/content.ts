@@ -1,3 +1,4 @@
+import type { ContentHtmlView } from '../content-html-view'
 import type { ContentEventPrecision } from '../content-markdown'
 import type { WorkspaceReport } from '../content-workspace'
 
@@ -9,16 +10,16 @@ export interface ContentStorySummary {
   title_revision?: number
   id: number
   title: string
-  /** Space-separated front matter labels; `#`-prefixed ones are hidden rating tiers. */
+  /** Materialized front matter labels. Special tags use their presentation identifiers. */
   labels: string[]
   event_precision: ContentEventPrecision
   /** Empty when undated; otherwise 'YYYY-MM-DD' strings, using the first day for month precision. */
   event_dates: string[]
   created_at: string
   updated_at: string
-  /** Plain-text description from the markdown front matter, shown under the title. */
+  /** Plain-text description from the front matter, shown under the title. */
   desc: string | null
-  /** Cover image link from the markdown front matter (attachment file name or external URL). */
+  /** Cover image link from the front matter (attachment file name or external URL). */
   cover: string | null
   /** Cover image alt text (`![label](file.jpg)`); null when written as a bare link. */
   cover_label: string | null
@@ -55,10 +56,11 @@ export interface ContentStoryAttachment {
   is_private?: boolean
 }
 
-/** Attachments and tasks are fetched independently of the body projection. */
+/** A viewer-scoped presentation. Editable source is only available from the draft endpoint. */
 export interface ContentStoryBody extends ContentStorySummary {
   title_revision: number
-  markdown: string
+  html: ContentHtmlView | null
+  referenced_attachments: string[] | null
   has_private: boolean
   private_readable: boolean
   revision: number

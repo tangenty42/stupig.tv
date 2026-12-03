@@ -33,6 +33,8 @@ it('renders the exact documented nested attachment label with independent links'
   expect(inner.textContent).toContain('这期神了')
   expect(outer.getAttribute('aria-label')).toBe('打开外层链接')
   expect(outer.getAttribute('data-attachment-url')).toBe('/outer')
+  for (const link of [inner, outer])
+    expect(link.querySelector(':scope > .link-card-open')?.classList.contains('i-lucide:external-link')).toBe(true)
   expect(root.textContent).not.toContain('](att://')
   expect(root.querySelector('a a')).toBeNull()
   const public_view = render(redact_private_content(source), attachments).root
@@ -45,10 +47,7 @@ it.each([
   ['[<good>[内](att://docs/file.txt)</good> 外](https://example.com/out)', '/file', '.private-content-body'],
   ['[<carousel>[内](att://docs/file.txt)</carousel> 外](https://example.com/out)', '/file', '.image-carousel'],
   ['[![图片[内](att://docs/file.txt)](att://image.png)](https://example.com/out)', '/file', '.carousel-caption'],
-  ['[<a href="/raw">内</a> 外](https://example.com/out)', '/raw', '.link-card-label'],
-  ['<a href="https://example.com/out">外 [内](att://docs/file.txt)</a>', '/file', '.link-card-label'],
-  ['<a href="https://example.com/out">\n[内](att://docs/file.txt)\n</a>', '/file', '.link-card-label'],
-  ['[[内](att://docs/file.txt)][outer]\n\n[outer]: https://example.com/out', '/file', '.link-card-label'],
+  ['[<a href="#raw">内</a> 外](https://example.com/out)', '#raw', '.link-card-label'],
 ])('keeps independently actionable descendants in %j', (source, inner_href, container) => {
   const { root, images } = render(source)
   const group = root.querySelector('.link-group')!
@@ -56,6 +55,13 @@ it.each([
   expect(group.querySelector(`${container} a[href="${inner_href}"]`)).not.toBeNull()
   expect(group.querySelector('a a')).toBeNull()
   expect(images).toEqual(source.includes('att://image.png') ? ['/image'] : [])
+})
+
+it.each(['外 [内](att://docs/file.txt)', '\n[内](att://docs/file.txt)\n'])('keeps a raw HTML anchor around %j free of card controls', (label) => {
+  const { root } = render(`<a href="#outer" target="_self">${label}</a>`)
+  expect(root.querySelector('a[href="#outer"]')?.getAttribute('target')).toBe('_self')
+  expect(root.querySelector('a[href="/file"] > .link-card-open')).not.toBeNull()
+  expect(root.querySelector('.link-group')).toBeNull()
 })
 
 it('keeps private attachment restrictions for either level of a nested link', () => {
@@ -93,8 +99,8 @@ it('keeps a nested link together beside adjacent cards in a carousel', () => {
 })
 
 it('keeps the destinations of three levels and the next sibling in reading order', () => {
-  const { root } = render('[前[一](/one)[[二](/two) 中](/middle) 后](/outer)[三](/three)')
-  expect([... root.querySelectorAll('a[href]')].map(link => link.getAttribute('href'))).toEqual(['/one', '/two', '/middle', '/outer', '/three'])
+  const { root } = render('[前[一](#one)[[二](#two) 中](#middle) 后](#outer)[三](#three)')
+  expect([... root.querySelectorAll('a[href]')].map(link => link.getAttribute('href'))).toEqual(['#one', '#two', '#middle', '#outer', '#three'])
   expect(root.querySelectorAll('.link-group')).toHaveLength(2)
   expect(root.querySelector('a a')).toBeNull()
 })
@@ -111,7 +117,7 @@ it.each(['<carousel>one two</carousel>', 'before <carousel>one two</carousel> af
 })
 
 it.each(['', ' ', '\n', '  \n'])('groups explicitly wrapped images, file, folder, story and iframe cards across separator %j', (separator) => {
-  const source = ['![**caption**](att://image.png)', '[](att://docs/file.txt)', '[](att://empty)', '[](content://Known)', '![player](iframe://player.bilibili.com/player.html?bvid=123)'].join(separator)
+  const source = ['![**caption**](att://image.png)', '[](att://docs/file.txt)', '[](att://empty)', '[](content://Known)', '![player](https://player.bilibili.com/player.html?bvid=123)'].join(separator)
   const { root, images } = render(`<carousel>\n${source}\n</carousel>`)
   const strip = root.querySelector('.image-carousel')!
   expect(root.querySelectorAll('.carousel-shell')).toHaveLength(1)
@@ -122,7 +128,7 @@ it.each(['', ' ', '\n', '  \n'])('groups explicitly wrapped images, file, folder
 })
 
 it.each(['', ' ', '\n', '  \n'])('keeps unwrapped mixed media in the paragraph across separator %j', (separator) => {
-  const source = ['![caption](att://image.png)', '[](att://docs/file.txt)', '[](att://empty)', '[](content://Known)', '![player](iframe://player.bilibili.com/player.html?bvid=123)'].join(separator)
+  const source = ['![caption](att://image.png)', '[](att://docs/file.txt)', '[](att://empty)', '[](content://Known)', '![player](https://player.bilibili.com/player.html?bvid=123)'].join(separator)
   const { root, images } = render(source)
   expect(root.querySelector('.carousel-shell')).toBeNull()
   expect(root.querySelector('.image-carousel')).toBeNull()
@@ -133,7 +139,7 @@ it.each(['', ' ', '\n', '  \n'])('keeps unwrapped mixed media in the paragraph a
   expect(images).toEqual(['/image'])
 })
 
-it.each(['![**caption**](att://image.png)', '![**caption**](att://secret.png)', '![**caption**](att://missing.png)', '![**caption**](iframe://player.bilibili.com/player.html?bvid=123)'])('keeps the same complete image item alone, amid prose, and beside a file: %s', (image) => {
+it.each(['![**caption**](att://image.png)', '![**caption**](att://secret.png)', '![**caption**](att://missing.png)', '![**caption**](https://player.bilibili.com/player.html?bvid=123)'])('keeps the same complete image item alone, amid prose, and beside a file: %s', (image) => {
   const item = (source: string) => render(source).root.querySelector('.carousel-item')!.outerHTML
   expect(item(`before ${image} after`)).toBe(item(image))
   expect(item(`${image} [](att://docs/file.txt)`)).toBe(item(image))
@@ -210,8 +216,8 @@ it.each(['', ' ', '\n', '\n\n'])('renders explicit mixed items with only authore
   expect(root.querySelector('carousel')).toBeNull()
 })
 
-it('keeps reference-style images, ordinary links and private items in an explicit carousel', () => {
-  const { root, images } = render('[photo]: att://image.png\n[site]: https://example.com\n\n<carousel>\n![caption][photo] <good>[ordinary][site]</good>\n</carousel>')
+it('keeps direct images, ordinary links and private items in an explicit carousel', () => {
+  const { root, images } = render('<carousel>\n![caption](att://image.png) <good>[ordinary](https://example.com)</good>\n</carousel>')
   expect(root.querySelectorAll('.carousel-shell')).toHaveLength(1)
   expect(root.querySelector('.image-carousel > .private-inline a')?.getAttribute('href')).toBe('https://example.com')
   expect(images).toEqual(['/image'])

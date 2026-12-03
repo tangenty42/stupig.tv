@@ -1,3 +1,4 @@
+import type { LintListItem } from '~/features/content/markdown/editor/diagnostics'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -11,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   position_at_coords: vi.fn(),
   picks: vi.fn(),
   info: vi.fn(),
+  jump: vi.fn(),
+  issues: [] as LintListItem[],
 }))
 mockNuxtImport('useMyToast', () => () => ({ info: mocks.info }))
 // CodeMirror, its view-state persistence and the browser file-entry adapters
@@ -18,13 +21,14 @@ mockNuxtImport('useMyToast', () => () => ({ info: mocks.info }))
 vi.mock('~/features/content/markdown/editor', () => ({
   useStoryEditor: () => ({
     editor_ready: ref(true),
-    issues: ref([]),
+    issues: ref(mocks.issues),
     search: reactive({ open: false }),
-    jump_to_line: vi.fn(),
+    jump_to_line: mocks.jump,
     insert_at_position: mocks.insert,
     track_upload_insertion: (position: number) => (markdown: string) => mocks.insert(markdown, position),
     track_attachment_insertion: (position: number) => (items: readonly string[]) => mocks.insert(items, position),
     apply_reference_changes: vi.fn(),
+    format_for_save: vi.fn(),
     validate: vi.fn(),
     capture_position: () => null,
     restore_position: vi.fn(),
@@ -38,6 +42,7 @@ const wrappers: { unmount: () => void, setProps: (props: Record<string, unknown>
 afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.innerHTML = ''
+  mocks.issues.splice(0)
   vi.clearAllMocks()
 })
 
@@ -45,11 +50,28 @@ async function mount_editor(props: Record<string, unknown> = {}) {
   const wrapper = await mountSuspended(Editor, {
     attachTo: document.body,
     props,
-    global: { stubs: { MyIcon: { props: ['name'], template: '<span :data-icon="name" />' }, MyContentMarkdownPreview: { props: ['markdown', 'publicView'], template: '<div class="preview-stub" :data-public="String(publicView)" />' }, MyContentMarkdownEditorSearchPanel: true } },
+    global: { stubs: { MyIcon: { props: ['name'], template: '<span :data-icon="name" />' }, MyContentHtmlDraftPreview: { props: ['source', 'publicView'], template: '<div class="preview-stub" :data-public="String(publicView)" />' }, MyContentMarkdownEditorSearchPanel: true } },
   })
   wrappers.push(wrapper)
   return wrapper
 }
+
+it('shows diagnostic codes, messages and sources and navigates to the clicked issue', async () => {
+  mocks.issues.push(
+    { from: 0, line: 1, code: 'E28', severity: 'error', source: 'html', message: '标签未闭合' },
+    { from: 7, line: 2, code: 'W18', severity: 'warning', source: 'format', message: '行尾空白' },
+  )
+  const wrapper = await mount_editor()
+  const diagnostics = wrapper.get('[aria-label="档案诊断"]')
+  const rows = diagnostics.findAll('button.editor-diagnostic-row')
+  expect(rows.map(row => row.attributes('data-severity'))).toEqual(['error', 'warning'])
+  expect(rows.map(row => row.findAll('span').map(item => item.text()))).toEqual([
+    ['E28', '标签未闭合', 'html'],
+    ['W18', '行尾空白', 'format'],
+  ])
+  await rows[1]!.trigger('click')
+  expect(mocks.jump).toHaveBeenCalledWith(7)
+})
 
 /** Minimal DataTransfer stand-in; the drop path only reads these members. */
 function fake_data_transfer() {
@@ -183,7 +205,7 @@ it('inserts a dragged file immediately at the pointer position', async () => {
   const attachment = fake_data_transfer()
   set_content_attachment_drag_data({ dataTransfer: attachment } as unknown as DragEvent, { file_name: 'a.png', is_image: true, url: '/a.png' })
   await drop(wrapper, attachment)
-  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(['![](att://a.png)'], 12)
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(['<image-card src="att://a.png"></image-card>'], 12)
 
   expect(new DOMWrapper(document.body).find('[role="dialog"][aria-label="选择文件夹展开方式"]').exists()).toBe(false)
   expect(mocks.picks).not.toHaveBeenCalled()
@@ -202,7 +224,7 @@ it('expands all selected folders once at the captured drop position and reports 
   const dialog = new DOMWrapper(document.body).get('[role="dialog"][aria-label="选择文件夹展开方式"]')
   mocks.position_at_coords.mockReturnValue(99)
   await dialog.get('button[aria-label="展开直属图片"]').trigger('click')
-  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(['![](att://cards/1.png)', '[](att://note.txt)'], 12)
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(['<image-card src="att://cards/1.png"></image-card>', '<file-card src="att://note.txt"></file-card>'], 12)
   expect(mocks.info).toHaveBeenCalledExactlyOnceWith('没有直属图片：empty')
 })
 

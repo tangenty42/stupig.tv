@@ -6,7 +6,7 @@ test('a draft keeps same-title references while checking the latest publish snap
   await login(page)
   const target = await create_story(page)
   const source = await create_story(page)
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   const draft = markdown(source.title, `[引用](content://${target.title})`)
   await editor.fill(draft)
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(source.id) })).snapshot!.markdown).toBe(draft)
@@ -25,7 +25,7 @@ test('a draft keeps same-title references while checking the latest publish snap
     await expect(actor).toHaveURL(/\/content$/)
     await actor.goto('/content/new/edit')
     await ready(actor)
-    await actor.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).fill(markdown(target.title, 'replacement'))
+    await actor.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(markdown(target.title, 'replacement'))
     await actor.getByRole('button', { name: '首次发布', exact: true }).click()
     await expect(actor).toHaveURL(/\/content\/\d+\/edit$/, { timeout: draft_timeout })
     const replacement_path = new URL(actor.url()).pathname.replace(/\/edit$/, '')
@@ -36,15 +36,15 @@ test('a draft keeps same-title references while checking the latest publish snap
     await expect(editor).toContainText(`content://${target.title}`)
     await page.getByRole('button', { name: '发布', exact: true }).click()
     const changed = page.getByText('云端草稿已变化，请重新核对后操作', { exact: true })
-    const main = async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })).markdown
+    const main = async () => JSON.stringify(await content_query(page, 'getStoryBody', { id: Number(source.id) }))
     // Creation advances all stored baselines. If its notification has not yet
     // arrived, the first publish must return the fresh snapshot for review.
-    await expect.poll(async () => (await main()).includes(`content://${target.title}`) || await changed.isVisible(), { timeout: draft_timeout }).toBe(true)
+    await expect.poll(async () => (await main()).includes(replacement_path) || await changed.isVisible(), { timeout: draft_timeout }).toBe(true)
     if (await changed.isVisible()) {
       await expect(editor).toContainText(`content://${target.title}`)
       await page.getByRole('button', { name: '发布', exact: true }).click()
     }
-    await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })).markdown, { timeout: draft_timeout }).toContain(`content://${target.title}`)
+    await expect.poll(main, { timeout: draft_timeout }).toContain(replacement_path)
     await page.reload()
     await ready(page)
     await expect(editor).toContainText(target.title)

@@ -27,7 +27,7 @@ export function sharp_package(request: NodeJS.Require) {
 }
 export interface InconsistentMigration {
   filename: string
-  reason: 'modified' | 'missing' | 'out_of_order'
+  reason: 'modified' | 'missing' | 'out_of_order' | 'conflicting_cutover'
 }
 export interface MigrationPlan {
   pending: MigrationFile[]
@@ -35,6 +35,8 @@ export interface MigrationPlan {
 }
 export const runtime_migration = '20261024020000_migration_runs.sql'
 export const legacy_baseline_through = '20261024010000_content_preload.sql'
+const frozen_archive_cutover = '20261130120000_content_html_archive.ts'
+const revised_stml_cutover = '20261130120001_content_stml_archive.ts'
 
 export function sha256(value: string | Buffer) {
   return createHash('sha256').update(value).digest('hex')
@@ -80,7 +82,7 @@ export function read_migrations(dir: string, manifest_path?: string): MigrationF
   return files.sort((a, b) => a.filename.localeCompare(b.filename))
 }
 
-export function plan_migrations(files: MigrationFile[], applied: Map<string, string>, started = new Map<string, string>()): MigrationPlan {
+export function plan_migrations(files: MigrationFile[], applied: Map<string, string>, started = new Map<string, string>(), through?: string): MigrationPlan {
   const by_name = new Map(files.map(file => [file.filename, file]))
   const inconsistent: InconsistentMigration[] = []
   for (const [filename, checksum] of [... applied, ... started]) {
@@ -91,7 +93,15 @@ export function plan_migrations(files: MigrationFile[], applied: Map<string, str
       inconsistent.push({ filename, reason: 'modified' })
   }
   const latest = [... applied.keys(), ... started.keys()].sort().at(- 1)
-  const pending = files.filter(file => ! applied.has(file.filename))
+  // These files perform the same cutover. Even a failed receipt pins its
+  // original artifact so that the same version can resume its checkpoint.
+  const frozen_recorded = applied.has(frozen_archive_cutover) || started.has(frozen_archive_cutover)
+  const revised_recorded = applied.has(revised_stml_cutover) || started.has(revised_stml_cutover)
+  if (frozen_recorded && revised_recorded)
+    inconsistent.push({ filename: revised_stml_cutover, reason: 'conflicting_cutover' })
+  const frozen_selected = frozen_recorded || (! revised_recorded && (through === frozen_archive_cutover || ! by_name.has(revised_stml_cutover)))
+  const skipped_cutover = frozen_selected ? revised_stml_cutover : frozen_archive_cutover
+  const pending = files.filter(file => file.filename !== skipped_cutover && ! applied.has(file.filename))
   for (const file of pending) {
     // The additive runtime table can be introduced into an existing SQL history.
     if (latest && file.filename < latest && file.filename !== runtime_migration)

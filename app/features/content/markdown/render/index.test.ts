@@ -44,6 +44,18 @@ describe('story Markdown preset contracts', () => {
     expect(html).not.toContain('onclick')
   })
 
+  it('resolves Markdown cards while stripping archive protocols from raw HTML resources', () => {
+    const html = render([
+      '[卡片](att://a.txt)', '',
+      '<a href="att://a.txt">原生链接</a>', '',
+      '<img src="att://a.txt">', '',
+      '<video poster="att://a.txt"><source src="att://a.txt"></video>',
+    ].join('\n'))
+    expect(html).toContain('href="/objects/a.txt"')
+    expect(html).toContain('原生链接</a>')
+    expect(html).not.toContain('att://')
+  })
+
   it('also sanitizes the public inline rendering entry point', () => {
     const md = create_story_markdown({
       story_id: () => 1,
@@ -61,7 +73,13 @@ describe('story Markdown preset contracts', () => {
   it.each([true, false])('keeps formatted story labels as balanced links (target exists: %s)', (exists) => {
     for (const label of ['**label**', '*label*', '`label`']) {
       const html = render(`[${label}](content://Other)`, exists)
-      expect(html).toContain(`href="${exists ? '/content/2' : 'content://Other'}"`)
+      if (exists) {
+        expect(html).toContain('href="/content/2"')
+      }
+      else {
+        expect(html).toContain(' data-invalid-link ')
+        expect(html).not.toContain('href=')
+      }
       expect(html).not.toContain('story-card')
       expect(html).toContain('link-card-label')
       expect(html.match(/<a\b/g)).toHaveLength(1)
@@ -78,26 +96,38 @@ describe('story Markdown preset contracts', () => {
   it('escapes code without expanding references or raw HTML', () => {
     const source = '```html extra-info\n<script>[](att://a.txt)</script>\n```\n\n    <b>indented</b>\n\n`[](att://a.txt)`'
     const html = render(source)
-    expect(html).toContain('class="language-html"')
-    expect(html).toContain('&lt;script&gt;[](att://a.txt)&lt;/script&gt;')
+    expect(html).toContain('<pre class="code-block-frame" data-line="0"><span class="code-scroll"><code class="language-html">&lt;script&gt;[](att://a.txt)&lt;/script&gt;\n</code></span></pre>')
     expect(html).toContain('&lt;b&gt;indented&lt;/b&gt;')
-    expect(html).toContain('code-scroll')
     expect(html).not.toContain('href=')
     expect(extract_attachment_names(source)).toEqual([])
     expect(rename_attachment_references(source, 'a.txt', 'b.txt')).toBe(source)
   })
 
-  it('does not linkify bare URLs but renders explicit autolinks and reference links', () => {
+  it('renders angle-bracket autolinks and direct links without linkifying bare URLs', () => {
     expect(render('https://example.test/path')).not.toContain('<a ')
     expect(render('<https://example.test/path>')).toContain('href="https://example.test/path"')
-    expect(render('[label][target]\n\n[target]: https://example.test/path "title"')).toContain('href="https://example.test/path" title="title"')
+    expect(render('[label](https://example.test/path "title")')).toContain('href="https://example.test/path" title="title"')
   })
 
-  it('gives fenced and indented code the same escaped scroll frame and source anchor', () => {
+  it.each(['#heading', 'https://example.test/#heading'])('keeps a usable destination: %s', (href) => {
+    const html = render(`[label](${href})`)
+    expect(html).toContain(`href="${href}"`)
+    expect(html).not.toContain('data-invalid-link')
+    if (href.startsWith('#'))
+      expect(html).not.toContain('target="_blank"')
+  })
+
+  it.each(['/page', 'docs/page.md', 'http://example.test', 'mailto:editor@example.test', 'tel:+123456789'])('disables %s on cards and native anchors', (href) => {
+    const html = render(`[卡片](${href}) <a href="${href}">文字</a>`)
+    expect(html).not.toContain('href=')
+    expect(html).toContain('data-invalid-link')
+  })
+
+  it('renders fenced and indented code in native pre blocks with the same source anchor', () => {
     const fenced = render('```\n<a>& text\n```')
     const indented = render('    <a>& text\n')
     expect(indented).toBe(fenced)
-    expect(indented).toBe('<pre data-line="0"><div class="code-scroll"><code>&lt;a&gt;&amp; text\n</code></div></pre>\n')
+    expect(indented).toBe('<pre class="code-block-frame" data-line="0"><span class="code-scroll"><code>&lt;a&gt;&amp; text\n</code></span></pre>\n')
   })
 
   it.each(['<good>\nBOOM\n</good>', '<div>\nBOOM\n</div>'])('restores source anchors after a nested render fails: %s', (source) => {

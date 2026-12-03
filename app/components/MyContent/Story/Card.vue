@@ -107,7 +107,7 @@ const labels = computed(() => visible_story_labels(props.story?.labels ?? []))
 /* Cover sits at the very top of the card and takes its width, so the card's
    rounded corners are the image's corners. */
 .story-card-cover {
-  @apply relative w-full shrink-0 overflow-hidden rounded-t-sm;
+  @apply relative w-full shrink-0 overflow-hidden rounded-sm;
 }
 
 .story-card-desc {

@@ -4,7 +4,7 @@ import { create_story, login, markdown, ready, set_page_visibility, test } from 
 test('hands the latest unsaved draft between editor tabs', async ({ page, context }) => {
   await login(page)
   const { id, title } = await create_story(page)
-  const first = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const first = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(first).toBeEditable()
   await first.fill(markdown(title, 'first tab text'))
   await set_page_visibility(page, 'hidden')
@@ -13,7 +13,7 @@ test('hands the latest unsaved draft between editor tabs', async ({ page, contex
   await other.goto(`/content/${id}/edit`)
   await other.bringToFront()
   await ready(other)
-  const second = other.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const second = other.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(second).toBeEditable()
   await expect(first).not.toBeEditable()
   await expect.poll(async () => (await second.locator('.cm-line').allTextContents()).join('\n').trimEnd()).toBe(markdown(title, 'first tab text').trimEnd())

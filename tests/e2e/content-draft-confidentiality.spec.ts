@@ -6,7 +6,7 @@ test('keeps unfinished confidential input out of SSR, browser storage and unauth
   await login(page)
   const story = await create_story(page)
   const secret = `unfinished-confidential-${story.id}`
-  const editor = page.getByRole('textbox', { name: /Markdown/ })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await editor.fill(markdown(story.title, `<good>${secret}`))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain(secret)
   const response = await page.request.post('/api/trpc/content.getDraft', { data: { story_id: Number(story.id) } })

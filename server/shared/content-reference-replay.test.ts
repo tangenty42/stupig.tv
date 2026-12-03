@@ -9,12 +9,12 @@ const catalogs = {
 
 describe('reference journal replay', () => {
   it('updates default basenames on declassification while preserving custom captions', () => {
-    const source = '![photo.png.good](att://docs/photo.png.good) [photo.png.good][p] ![自定义说明][p]\n\n[p]: att://docs/photo.png.good "keep"'
+    const source = '![photo.png.good](att://docs/photo.png.good) [photo.png.good](att://docs/photo.png.good) ![自定义说明](att://docs/photo.png.good "keep")'
     const result = replay_content_references(source, {
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://docs/photo.png.good', to: 'att://docs/photo.png' }] }],
       titles: [], attachment_targets: [{ id: 1, name: 'docs/photo.png' }], title_targets: [],
     })
-    expect(result.markdown).toBe('![photo.png](att://docs/photo.png) [photo.png][p] ![自定义说明][p]\n\n[p]: att://docs/photo.png "keep"')
+    expect(result.markdown).toBe('![photo.png](att://docs/photo.png) [photo.png](att://docs/photo.png) ![自定义说明](att://docs/photo.png "keep")')
     expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), source)).toBe(result.markdown)
   })
   it.each([
@@ -25,12 +25,9 @@ describe('reference journal replay', () => {
     ['![](att://docs/photo.png.good)', '![](att://docs/photo.png)'],
     ['![**photo.png.good**](att://docs/photo.png.good "caption")', '![**photo.png.good**](att://docs/photo.png "caption")'],
     ['[custom photo.png.good](att://docs/photo.png.good)', '[custom photo.png.good](att://docs/photo.png)'],
-    ['![photo.png.good][p]\n\n[p]: att://docs/photo.png.good', '![photo.png][p]\n\n[p]: att://docs/photo.png'],
-    ['![photo.png.good][] [photo.png.good] [说明][photo.png.good]\n\n[photo.png.good]: att://docs/photo.png.good',
-      '![photo.png][photo.png.good] [photo.png][photo.png.good] [说明][photo.png.good]\n\n[photo.png.good]: att://docs/photo.png'],
-    ['> ![photo.png.good][p]\r\n>\r\n> [p]: <att://docs/photo.png.good> "keep"\r\n', '> ![photo.png][p]\r\n>\r\n> [p]: <att://docs/photo.png> "keep"\r\n'],
+    ['> ![photo.png.good](<att://docs/photo.png.good> "keep")\r\n', '> ![photo.png](<att://docs/photo.png> "keep")\r\n'],
     ['---\ntitle: [photo.png.good][p]\ncover: ![photo.png.good](att://docs/photo.png.good)\n---\n![photo.png.good][p]\n\n[p]: att://docs/photo.png.good',
-      '---\ntitle: [photo.png.good][p]\ncover: ![photo.png](att://docs/photo.png)\n---\n![photo.png][p]\n\n[p]: att://docs/photo.png'],
+      '---\ntitle: [photo.png.good][p]\ncover: ![photo.png](att://docs/photo.png)\n---\n![photo.png.good][p]\n\n[p]: att://docs/photo.png.good'],
   ])('keeps helper and journal replay aligned for default labels: %s', (source, expected) => {
     const result = replay_content_references(source, {
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://docs/photo.png.good', to: 'att://docs/photo.png' }] }],
@@ -47,33 +44,30 @@ describe('reference journal replay', () => {
     expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), source)).toBe(expected)
   })
   it.each([
-    '[![photo.png.good](att://docs/photo.png.good)][outer]',
-    '![outer [photo.png.good][p] ![photo.png.good][p]](att://outer.png)',
-    '![outer [photo.png.good][p]][outer]',
-    '<div>\n    ![outer [photo.png.good][p]][outer]\n</div>',
-  ])('returns disjoint editor patches for nested definition uses: %s', (usage) => {
-    const source = `${usage}\n\n${usage.includes('[p]') ? '[p]: att://docs/photo.png.good\n' : ''}[outer]: att://outer.png`
+    '[![photo.png.good](att://docs/photo.png.good)](att://outer.png)',
+    '![outer [photo.png.good](att://docs/photo.png.good) ![photo.png.good](att://docs/photo.png.good)](att://outer.png)',
+    '![outer [photo.png.good][p]](att://outer.png)',
+    '<div>\n    ![outer [photo.png.good](att://docs/photo.png.good)](att://outer.png)\n</div>',
+  ])('returns disjoint editor patches for nested direct targets: %s', (usage) => {
+    const source = `${usage}\n\n[p]: att://docs/photo.png.good`
     const result = replay_content_references(source, {
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://docs/photo.png.good', to: 'att://docs/photo.png' }] }],
       titles: [], attachment_targets: [], title_targets: [],
     })
-    expect(result.markdown).toBe(source.replaceAll('[photo.png.good][p]', '[photo.png][p]').replaceAll('![photo.png.good](att://docs/photo.png.good)', '![photo.png](att://docs/photo.png)').replace('att://docs/photo.png.good', 'att://docs/photo.png'))
+    expect(result.markdown).toBe(source.replaceAll('[photo.png.good](att://docs/photo.png.good)', '[photo.png](att://docs/photo.png)'))
     expect(result.markdown).toContain('outer')
     for (let index = 1; index < result.changes.length; index ++)
       expect(result.changes[index - 1]!.to).toBeLessThanOrEqual(result.changes[index]!.from)
     expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), source)).toBe(result.markdown)
   })
-  it('preserves inactive definitions, code, HTML attributes and custom uses of a shared definition', () => {
+  it('preserves disabled definitions, their labels, code and HTML attributes', () => {
     const source = '![photo.png.good][p] ![说明][p]\n`![photo.png.good][p]`\n\n```md\n![photo.png.good][p]\n```\n<div data-name="photo.png.good">![photo.png.good][p]</div>\n\n[p]: att://docs/photo.png.good\n[p]: att://shadow.good\n[unused]: att://docs/photo.png.good'
-    const expected = source.replaceAll('![photo.png.good][p]', '![photo.png][p]')
-      .replace('`![photo.png][p]`', '`![photo.png.good][p]`').replace('```md\n![photo.png][p]', '```md\n![photo.png.good][p]')
-      .replace('[p]: att://docs/photo.png.good', '[p]: att://docs/photo.png')
     const result = replay_content_references(source, {
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://docs/photo.png.good', to: 'att://docs/photo.png' }] }],
       titles: [], attachment_targets: [], title_targets: [],
     })
-    expect(result.markdown).toBe(expected)
-    expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), source)).toBe(expected)
+    expect(result.markdown).toBe(source)
+    expect(result.changes).toEqual([])
   })
   it('leaves ordinary names and unresolved definition syntax unchanged', () => {
     const source = 'photo.png.good [photo.png.good] ![photo.png.good][missing]\nordinary att://docs/photo.png.good'
@@ -131,18 +125,18 @@ describe('reference journal replay', () => {
     expect(result.markdown).toBe('[](att://new.png)')
     expect(result.diagnostics).toEqual([])
   })
-  it('replays live definition destinations and silently resolves a same-name replacement', () => {
-    const markdown = '[picture][p] [story][s]\r\n\r\n[p]: att://A/a.png "keep"\r\n[s]: content://Old\r\n[unused]: att://A/a.png'
+  it('replays direct destinations across CRLF and silently resolves a same-name replacement', () => {
+    const markdown = '[picture](att://A/a.png "keep") [story](content://Old)\r\n\r\n[unused]: att://A/a.png'
     const result = replay_content_references(markdown, {
       attachment_targets: [{ id: 1, name: 'B/a.png' }], title_targets: [{ id: 2, name: 'New' }],
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://A', to: 'att://B', is_folder: true }] }],
       titles: [{ revision: 1, changes: [{ node_id: 2, from: 'content://Old', to: 'content://New' }] }],
     })
-    expect(result.markdown).toBe(markdown.replace('[p]: att://A/a.png', '[p]: att://B/a.png').replace('content://Old', 'content://New'))
+    expect(result.markdown).toBe(markdown.replace('(att://A/a.png', '(att://B/a.png').replace('content://Old', 'content://New'))
     expect(result.diagnostics).toEqual([])
     expect(result.changes).toHaveLength(2)
     expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), markdown)).toBe(result.markdown)
-    const deleted = replay_content_references('[f]\n\n[f]: att://old', {
+    const deleted = replay_content_references('[f](att://old)', {
       attachment_targets: [{ id: 99, name: 'old' }], title_targets: [], titles: [],
       attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://old', to: null }] }],
     })

@@ -2,14 +2,14 @@ import type { ContentDeleteImpact } from '@shared/types/content-delete-impact'
 import type { ContentReferenceRewriteResult } from '@shared/types/content-reference'
 import type { AttachmentPanelInteraction } from './attachments/panel'
 import type { CompletionSourceFailure } from './markdown/editor/completions'
-import type { LintListItem } from './markdown/editor/lint'
+import type { LintListItem } from './markdown/editor/diagnostics'
 import type { UploadEntry } from './uploads/admission'
 import type { AttachmentUploadPick } from './uploads/picks'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
 import { storeToRefs } from 'pinia'
 import { get_error_status } from '~/composables/useApi'
-import { content_attachment_markdown } from './attachments/drag'
+import { content_attachment_html } from './attachments/drag'
 import { useAttachmentPanel } from './attachments/panel'
 import { watch_draft_beforeunload } from './draft-leave'
 import { draft_random_id, useContentDraftStore } from './draft.store'
@@ -17,6 +17,7 @@ import { useContentStories } from './stories'
 
 export interface StoryEditorActions {
   apply_reference_changes: (before: string, changes: ContentReferenceRewriteResult['changes']) => boolean
+  format_for_save?: () => void
   /** Check the publish snapshot synchronously, even while the editor view is catching up. */
   validate: (markdown: string) => readonly LintListItem[] | null
 }
@@ -315,15 +316,18 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
       options.toast.error('代码编辑器尚未就绪，请稍后再发布')
       return false
     }
-    if (diagnostics.some(item => item.severity === 'error')) {
-      options.toast.error('请先修正 Markdown 中的错误，再发布档案')
+    const error = diagnostics.find(item => item.severity === 'error')
+    if (error) {
+      options.toast.error(error.code ? `[${error.code}] ${error.message}` : '请先修正源码中的错误，再发布档案')
       return false
     }
     return current()
   }
-  async function perform(kind: 'publish' | 'reset' | 'delete', expected?: number) {
+  async function perform(kind: 'publish' | 'reset' | 'delete', expected?: number, format = false) {
     if (! current() || ! store.check_writable())
       return
+    if (kind === 'publish' && format)
+      editor.format_for_save?.()
     const requested = kind === 'publish' && cloud.value
       ? { draft: cloud.value.id, epoch: cloud.value.lease_epoch, text: markdown.value }
       : null
@@ -353,7 +357,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
     }
   }
   function on_save_click() {
-    return perform('publish')
+    return perform('publish', undefined, true)
   }
   async function confirm_reference_history_save() {
     if (! current() || ! review.value || ! store.check_writable())
@@ -429,7 +433,8 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
         const land = () => {
           if (! current())
             return
-          if (session_key === editor_session_key.value && may_insert() && insert(content_attachment_markdown(file)))
+          const html = content_attachment_html(file)
+          if (html && session_key === editor_session_key.value && may_insert() && insert(html))
             return
           if (notified)
             return

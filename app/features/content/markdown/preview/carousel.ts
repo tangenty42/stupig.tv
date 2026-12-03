@@ -13,12 +13,16 @@ interface CarouselSnapshot {
   hint: boolean
 }
 
+export function create_carousel_snapshot_store() {
+  return new Map<string, CarouselSnapshot>()
+}
+
 // Preview patches and remounts can replace a carousel; without a
 // snapshot each keystroke would reset scroll position, nav visibility, and
 // the dismissed first-scroll hint, flickering the buttons. Keyed by content
 // so entries match the same carousel across re-renders. Bound retention as
 // editing ordinary text produces new content keys.
-const carousel_snapshots = new Map<string, CarouselSnapshot>()
+const carousel_snapshots = create_carousel_snapshot_store()
 const carousel_snapshot_limit = 32
 
 // Include ordinary Markdown alongside media, but omit runtime-only overlays
@@ -46,21 +50,12 @@ function carousel_key(carousel: HTMLElement) {
   return JSON.stringify(carousel_content_identity(carousel))
 }
 
-function update_carousel_navs(carousel: HTMLElement, prev: HTMLElement, next: HTMLElement, key: string, restore_left = 0) {
+function update_carousel_navs(carousel: HTMLElement, prev: HTMLElement, next: HTMLElement) {
   const max_left = carousel.scrollWidth - carousel.clientWidth
   const prev_on = carousel.scrollLeft > 1
   const next_on = carousel.scrollLeft < max_left - 1
   prev.dataset.on = String(prev_on)
   next.dataset.on = String(next_on)
-  carousel_snapshots.delete(key)
-  carousel_snapshots.set(key, {
-    left: restore_left || carousel.scrollLeft,
-    prev: prev_on,
-    next: next_on,
-    hint: next.dataset.hint === 'true',
-  })
-  if (carousel_snapshots.size > carousel_snapshot_limit)
-    carousel_snapshots.delete(carousel_snapshots.keys().next().value!)
   return { prev: prev_on, next: next_on }
 }
 
@@ -74,7 +69,7 @@ function carousel_fade_width(shell: HTMLElement) {
   return Number.parseFloat(raw) || 0
 }
 
-function setup_carousel(carousel: HTMLElement) {
+export function setup_carousel(carousel: HTMLElement, snapshots = carousel_snapshots) {
   const shell = carousel.closest<HTMLElement>('.carousel-shell')
   if (! shell || shell.dataset.wired) {
     return
@@ -87,7 +82,7 @@ function setup_carousel(carousel: HTMLElement) {
   let active = true
   let initialized = false
   const key = carousel_key(carousel)
-  const snapshot = carousel_snapshots.get(key)
+  const snapshot = snapshots.get(key)
   let restore_left = snapshot?.left ?? 0
   let frame: number | undefined
   const release_fx = () => {
@@ -119,7 +114,11 @@ function setup_carousel(carousel: HTMLElement) {
         frame = requestAnimationFrame(release_fx)
       }
     }
-    const navs = update_carousel_navs(carousel, prev_button, next_button, key, restore_left)
+    const navs = update_carousel_navs(carousel, prev_button, next_button)
+    snapshots.delete(key)
+    snapshots.set(key, { left: restore_left || carousel.scrollLeft, ... navs, hint: next_button.dataset.hint === 'true' })
+    if (snapshots.size > carousel_snapshot_limit)
+      snapshots.delete(snapshots.keys().next().value!)
     const width = carousel_fade_width(shell)
     fades.set([navs.prev ? width : 0, navs.next ? width : 0], restoring || ! initialized || reduced_motion())
     initialized = true
@@ -170,9 +169,10 @@ function setup_carousel(carousel: HTMLElement) {
       next_button.dataset.on = String(snapshot.next)
     }
   }
-  if (next_button && snapshot?.hint !== false) {
+  if (snapshot?.hint === false)
+    delete next_button.dataset.hint
+  else
     next_button.dataset.hint = 'true'
-  }
   const on_scroll = (event: Event) => {
     if (event.target !== carousel)
       return
@@ -237,6 +237,6 @@ function setup_carousel(carousel: HTMLElement) {
 
 /** Wire unwired shells and return the disposer for exactly those resources. */
 export function setup_carousels(body: HTMLElement) {
-  const cleanups = [... body.querySelectorAll<HTMLElement>('.image-carousel')].map(setup_carousel)
+  const cleanups = [... body.querySelectorAll<HTMLElement>('.image-carousel')].map(carousel => setup_carousel(carousel))
   return () => cleanups.forEach(cleanup => cleanup?.())
 }

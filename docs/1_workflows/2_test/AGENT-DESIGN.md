@@ -22,13 +22,13 @@ Service 测试覆盖输入校验、异常状态与提示，以及数据库、对
 | [Vitest 单元与工具](../../../vitest.config.ts) | app、server、tools 分组；仅 app 的 `import.meta.client=true`，server 相反；tools 按文件串行，避免打包与子进程互抢资源 |
 | 单元测试别名 | `~` 指向 `app/`，另有 `@config`、`@server`、`@shared`；H3 使用 Nuxt 已安装的版本，真实适配器测试不再引入第二份 |
 | [组件挂载](../../../vitest.component.config.ts) | Nuxt 测试环境、happy-dom，独立构建目录 `.nuxt/component-tests`；不自动加载应用插件，挂载所需边界由测试准备 |
-| 组件替身 | 使用 `mountSuspended` 挂载真实 SFC；自动导入边界可用 `mockNuxtImport`，模块边界用 `vi.mock`；结束后卸载并清理 DOM。示例见 [Markdown 预览测试](../../../app/components/MyContent/Markdown/Preview.nuxt.test.ts) |
+| 组件替身 | 使用 `mountSuspended` 挂载真实 SFC；自动导入边界可用 `mockNuxtImport`，模块边界用 `vi.mock`；结束后卸载并清理 DOM。示例见 [STML 预览测试](../../../app/components/MyContent/Html/Preview.nuxt.test.ts) |
 
 定向运行选择对应分组；`pnpm test` 是三个脚本的串联，不用于统一传递文件过滤参数：
 
 ```sh
 pnpm test:tools scripts/testing/e2e-target.test.ts
-pnpm test:component app/components/MyContent/Markdown/Preview.nuxt.test.ts
+pnpm test:component app/components/MyContent/Html/Preview.nuxt.test.ts
 pnpm test:e2e tests/e2e/content-cloud-draft.spec.ts
 ```
 

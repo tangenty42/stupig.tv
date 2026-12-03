@@ -18,6 +18,7 @@ import { api_schema, draft_schema } from '@server/trpc/schemas'
 import { upload_batch_schema } from '@shared/content-upload'
 import { workspace_command_schema } from '@shared/content-workspace'
 import { has_permission } from '@shared/permissions'
+import { getRequestURL } from 'h3'
 
 const content_admin_procedure = permission_procedure('content_access', 'full')
 
@@ -63,7 +64,7 @@ export const content_router = router({
   getTitleReferenceVersion: public_procedure.query(() => get_title_reference_version()),
   getStoryBody: public_procedure
     .input(api_schema.content.get_story_body)
-    .query(async ({ ctx, input }) => get_story_body(input.id, await optional_auth_user(ctx.event), input.base_representation_version)),
+    .query(async ({ ctx, input }) => get_story_body(input.id, await optional_auth_user(ctx.event), input.base_representation_version, getRequestURL(ctx.event).origin)),
   getAttachmentWorkspace: public_procedure
     .input(api_schema.content.get_attachment_workspace)
     .query(async ({ ctx, input }) => get_attachment_workspace(input.id, await optional_auth_user(ctx.event))),

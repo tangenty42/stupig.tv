@@ -66,13 +66,8 @@ function collect_search_matches(spec: SearchSpec, state: EditorState) {
   if (! regex)
     return matches
   const text = state.doc.toString()
-  for (;;) {
-    const result = regex.exec(text)
-    if (result === null)
-      break
+  for (const result of text.matchAll(regex)) {
     matches.push({ from: result.index, to: result.index + result[0].length })
-    if (result[0].length === 0)
-      regex.lastIndex += 1
   }
   return matches
 }

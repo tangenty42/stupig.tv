@@ -14,7 +14,6 @@ export const story_compiled_icons = [... new Set([
   ... Object.values(alert_icons).map(icon => `lucide:${icon}`),
   'lucide:external-link',
   // The plain link chip's leading chain icon.
-  'lucide:link',
   // The carousel's prev/next buttons (added by DOM wiring, not md.render).
   'lucide:chevron-left',
   'lucide:chevron-right',

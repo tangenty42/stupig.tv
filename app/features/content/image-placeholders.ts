@@ -201,7 +201,8 @@ export function observe_image_placeholders(root: HTMLElement) {
       image.removeEventListener('error', failed)
     })
   })
-  root.querySelectorAll<HTMLElement>('.img-frame.iframe-frame').forEach((frame) => {
+  const iframe_frames = root.matches('.img-frame.iframe-frame') ? [root] : root.querySelectorAll<HTMLElement>('.img-frame.iframe-frame')
+  iframe_frames.forEach((frame) => {
     const iframe = frame.querySelector<HTMLIFrameElement>(':scope > iframe')
     if (! iframe) {
       frame.dataset.imageError = ''

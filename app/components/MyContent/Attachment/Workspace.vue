@@ -105,7 +105,7 @@ import type { AttachmentMenuItem } from '~/features/content/attachments/list-int
 import type { MyContentAttachmentRow } from '~/features/content/attachments/list-model'
 import type { useAttachmentPanel } from '~/features/content/attachments/panel'
 import type { WorkspaceListRow } from '~/features/content/attachments/workspace-model'
-import { find_delete_references } from '@shared/content-delete-impact'
+import { find_story_html_delete_references } from '@shared/content-delete-impact'
 import { attachment_mime_type, attachment_name_without_private_suffix, split_attachment_editable_name } from '@shared/content-markdown'
 import { attachment_name_key } from '@shared/content-workspace'
 import { resolve_markdown_selection } from '~/features/content/attachments/drag'
@@ -304,7 +304,7 @@ function start_uploads(picks: UploadPicks) {
   void model.start(picks)
 }
 let delete_impact_generation = 0
-const draft_delete_references = computed(() => delete_impact.value ? find_delete_references(model.draft_markdown, delete_impact.value.targets, model.catalog.data?.folders) : [])
+const draft_delete_references = computed(() => delete_impact.value ? find_story_html_delete_references(model.draft_markdown, delete_impact.value.targets, model.catalog.data?.folders) : [])
 async function check_delete_impact(rows: WorkspaceListRow[]) {
   if (model.readonly || delete_impact_pending.value || delete_visible.value)
     return
@@ -460,10 +460,10 @@ async function copy_markdown(markdown: string) {
     await navigator.clipboard.writeText(markdown)
   }
   catch {
-    error('无法复制 Markdown')
+    error('无法复制 STML')
     return
   }
-  ok('已复制 Markdown')
+  ok('已复制 STML')
 }
 function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
   const { selected, single } = attachment_menu_context(row, model.selected_rows)
@@ -495,7 +495,7 @@ function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
       read_entries.push({ label: '下载原图', icon_name: 'lucide:download', command: () => void model.download(row, 'original') })
   }
   if (selected.every(item => item.node)) {
-    read_entries.push({ label: '复制 Markdown', icon_name: 'lucide:copy', command: () => {
+    read_entries.push({ label: '复制 STML', icon_name: 'lucide:copy', command: () => {
       const catalog = model.catalog.data
       const selection = resolve_markdown_selection(selected.map(item => item.path), markdown_attachments(), catalog?.folders ?? [])
       request_markdown(selection, markdown => void copy_markdown(markdown))

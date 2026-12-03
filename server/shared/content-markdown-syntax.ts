@@ -21,6 +21,11 @@ export function create_content_markdown_parser() {
   return md
 }
 
+/** Live story Markdown uses direct destinations. The base parser also serves legacy scans. */
+export function create_direct_content_markdown_parser() {
+  return create_content_markdown_parser().disable('reference')
+}
+
 // HTML wrappers that are allowed to contain markdown: every element except
 // raw-text/code/embedded ones (see features/content/markdown/html).
 
@@ -101,11 +106,11 @@ export function dedent_html_inner(text: string) {
   return lines.map(line => line.slice(min_indent)).join('\n').trim()
 }
 
-/** Rendered containers, mapped back through wrappers, captions and Markdown containers. */
-export function content_markdown_container_ranges(source: string, env: object = {}, front_matter_end = 0) {
-  const ranges: { kind: 'carousel' | 'private', inline: boolean, from: number, to: number, open_from: number, close_to: number, content: string, offsets: number[] }[] = []
+function scan_content_markdown_ranges(source: string, env: object, front_matter_end: number) {
+  const containers: { kind: 'carousel' | 'private', inline: boolean, from: number, to: number, open_from: number, close_to: number, content: string, offsets: number[] }[] = []
+  const literal_html: { from: number, to: number }[] = []
   let carousel_depth = 0
-  const md = create_content_markdown_parser().use(content_private_plugin, () => carousel_depth > 0)
+  const md = create_direct_content_markdown_parser().use(content_private_plugin, () => carousel_depth > 0)
   const rules = md.inline.ruler.getRules('')
   md.inline.ruler.disable('image')
   const remaining = md.inline.ruler.getRules('')
@@ -124,7 +129,7 @@ export function content_markdown_container_ranges(source: string, env: object = 
     const body = content_markdown_token_body(current, token, start)
     const kind = token.type.startsWith('content_carousel') ? 'carousel' : 'private'
     const is_inline = token.type.endsWith('_inline')
-    ranges.push({ kind, inline: is_inline, from: body.from, to: body.to, open_from: body.open_from, close_to: body.close_to, content: token.content, offsets: body.source.offsets })
+    containers.push({ kind, inline: is_inline, from: body.from, to: body.to, open_from: body.open_from, close_to: body.close_to, content: token.content, offsets: body.source.offsets })
     carousel_depth += Number(kind === 'carousel')
     if (is_inline)
       inline(body.source, md.parseInline(body.source.text, env)[0]?.children ?? [])
@@ -174,19 +179,38 @@ export function content_markdown_container_ranges(source: string, env: object = 
       }
       else if (token.type === 'html_block') {
         const block = content_markdown_fragment(current, token.content, starts[line])
+        const chunks = split_html_wrappers(block.text)
+        if (! chunks) {
+          literal_html.push({ from: block.offsets[0]!, to: block.offsets.at(- 1)! })
+          continue
+        }
         let cursor = 0
-        for (const chunk of split_html_wrappers(block.text) ?? []) {
+        for (const chunk of chunks) {
           const at = block.text.indexOf(chunk.source, cursor)
           cursor = at + chunk.source.length
-          if (! chunk.closed || html_no_markdown_tags.has(chunk.tag) || html_table_tags.has(chunk.tag))
+          if (! chunk.closed || html_no_markdown_tags.has(chunk.tag) || html_table_tags.has(chunk.tag)) {
+            literal_html.push({ from: block.offsets[at]!, to: block.offsets[cursor]! })
             continue
+          }
           scan(content_markdown_fragment(block, dedent_html_inner(chunk.inner), at + chunk.source.indexOf('>') + 1))
         }
       }
     }
   }
   scan(content_markdown_source(source, front_matter_end))
-  return ranges
+  return { containers, literal_html }
+}
+
+/** Rendered containers, mapped back through wrappers, captions and Markdown containers. */
+export function content_markdown_container_ranges(source: string, env: object = {}, front_matter_end = 0) {
+  return scan_content_markdown_ranges(source, env, front_matter_end).containers
+}
+
+/** Skip raw block HTML when discovering direct Markdown destinations. */
+export function content_markdown_literal_html_ranges(source: string, front_matter_end = 0) {
+  if (! source.includes('<'))
+    return []
+  return scan_content_markdown_ranges(source, {}, front_matter_end).literal_html.sort((a, b) => a.from - b.from)
 }
 
 /** Complete carousel bodies for their other source-level consumers. */

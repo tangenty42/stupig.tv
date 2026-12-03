@@ -41,7 +41,7 @@ test('admits a large file without reading its bytes and displays only file-row s
     await expect(page.getByText(large.name, { exact: true })).toBeVisible()
     await expect(page.getByText('正在确认上传', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '取消准备', exact: true })).toHaveCount(0)
-    const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+    const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
     await expect(editor).toBeEditable()
     await editor.press('Control+End')
     await editor.pressSequentially(' admission stays editable')

@@ -11,6 +11,7 @@ import { attachment_can_read, attachment_display_url, attachment_is_restricted, 
 import { cover_alt, render_story_cover, story_front_cover_url } from '~/features/content/story-cover'
 import { story_rating_image_url } from '~/features/content/story-presentation'
 import { format_bytes } from '~/utils/size'
+import { authoredArchiveUrl } from '../../../../../prototypes/story-html/src/urls'
 import { attachment_brand } from './attachment-brand'
 import { find_story_by_title, local_file_name, resolve_content_url, with_reference_suffix } from './links'
 
@@ -85,7 +86,7 @@ function link_close_index(tokens: Token[], idx: number) {
   return tokens.length
 }
 
-export function consume_inline_tokens(tokens: Token[], from: number, to: number) {
+function consume_inline_tokens(tokens: Token[], from: number, to: number) {
   for (let index = from; index < to; index ++) {
     const token = tokens[index]!
     token.type = 'text'
@@ -106,7 +107,6 @@ function placeholder_link(tokens: Token[], idx: number, kind: ContentPlaceholder
 // These tokens can produce independent controls, including through a nested
 // render inside a private span, a carousel, or an image caption.
 const interactive_label_tokens = new Set(['link_open', 'image', 'html_inline', 'content_private_inline', 'content_carousel_inline'])
-const link_label_brand = '<span class="link-card-icon iconify i-lucide:link" aria-hidden="true"></span><span class="link-card-tag">链接</span>'
 const link_open_icon = '<span class="link-card-open iconify i-lucide:external-link" aria-hidden="true"></span>'
 const html_controls = new Set(['a', 'button', 'details', 'iframe'])
 
@@ -128,20 +128,6 @@ function label_has_control(html: string) {
   return false
 }
 
-function link_group(label: string, action: string, tag: 'span' | 'div' = 'span') {
-  return `<${tag} class="link-card link-chip link-group">${link_label_brand}<${tag} class="link-card-label">${label}</${tag}><span class="link-group-action">${action}</span></${tag}>`
-}
-
-/** Keeps the raw anchor's authored attributes on its independent action. */
-export function render_html_anchor(open: string, label: string, close: string, tag: 'span' | 'div' = 'span') {
-  if (! label_has_control(label))
-    return open + label + close
-  if (! html_has_attribute(open, ['href']))
-    return open + close + label
-  const action = `${open}${link_open_icon}<span class="sr-only">打开外层链接</span>${close}`
-  return link_group(label, action, tag)
-}
-
 // Label-off links (`[](dest)`) render as cards — story reference cards for
 // `@title` and file cards for story-relative file names.
 export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
@@ -149,9 +135,13 @@ export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
     ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
-    let href = token?.attrGet('href')
+    const source = token?.attrGet('href') ?? ''
+    let href = authoredArchiveUrl(source, 'link-card')
+    if (! href)
+      token!.attrSet('href', '')
     const next = tokens[idx + 1]
     const closing = next?.type === 'link_close' ? next : undefined
+    token!.attrJoin('class', 'link-card')
     if (href) {
       // `[](@title)` (label-off) renders as a story card; a labeled
       // `[text](@title)` keeps the normal-link rendering with the story URL
@@ -172,16 +162,17 @@ export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
           token!.attrSet('href', with_reference_suffix(`/content/${story.id}`, href))
           token!.attrSet('target', '_blank')
           token!.attrSet('rel', 'noopener noreferrer')
-          token!.attrJoin('class', 'link-card story-card')
+          token!.attrJoin('class', 'story-card')
           return `${default_link_rule(tokens, idx, options, env, self)}${story_card_inner(md, ctx, story)}`
         }
       }
 
       const file_name = local_file_name(href)
       token!.attrSet('href', resolve_content_url(ctx.options, href))
-      token!.attrSet('target', '_blank')
-      token!.attrSet('rel', 'noopener noreferrer')
-      token!.attrJoin('class', 'link-card')
+      if (! href.startsWith('#')) {
+        token!.attrSet('target', '_blank')
+        token!.attrSet('rel', 'noopener noreferrer')
+      }
       const link_attachment = file_name ? ctx.options.attachments().find(item => content_name_key(item.file_name) === content_name_key(file_name)) : undefined
       const restricted = link_attachment && attachment_is_restricted(link_attachment)
       const link_twin = restricted ? redacted_version_of(ctx.options.attachments(), link_attachment.file_name) : null
@@ -253,13 +244,14 @@ export const link_cards_plugin: StoryMarkdownPlugin = (md, ctx) => {
         // its controls outside the destination anchor to preserve their tab
         // stops and prevent the browser from repairing invalid nested anchors.
         close.meta = { ... close.meta, link_group: true }
-        token!.attrs?.splice(token!.attrIndex('class'), 1)
+        token!.attrSet('class', 'link-group-target')
         token!.attrSet('aria-label', '打开外层链接')
         const action = default_link_rule(tokens, idx, options, env, self)
-        return link_group(rendered_label, `${action}${link_open_icon}</a>`)
+        return `<span class="link-card link-chip link-group"><span class="link-card-label">${rendered_label}</span><span class="link-group-action">${action}${link_open_icon}</a></span></span>`
       }
     }
-    return `${default_link_rule(tokens, idx, options, env, self)}${link_label_brand}<span class="link-card-label">${rendered_label}`
+    const label_content = closing ? md.utils.escapeHtml(href || source || '链接无效') : rendered_label
+    return `${default_link_rule(tokens, idx, options, env, self)}<span class="link-card-label">${label_content}`
   }
 
   const default_link_close_rule = md.renderer.rules.link_close

@@ -48,7 +48,7 @@ test('uploads the selected file when the system picker returns before the editor
     page.waitForEvent('filechooser'),
     page.getByRole('menuitem', { name: '上传', exact: true }).click(),
   ])
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await set_page_visibility(page, 'hidden')
   await expect(editor).not.toBeEditable({ timeout: draft_timeout })
   const lease = Promise.withResolvers<void>()

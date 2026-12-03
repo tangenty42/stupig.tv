@@ -1,0 +1,2 @@
+ALTER TABLE content_stories
+  ADD COLUMN body_revision BIGINT UNSIGNED NOT NULL DEFAULT 1;

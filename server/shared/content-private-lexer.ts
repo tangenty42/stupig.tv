@@ -21,9 +21,9 @@ export interface PrivateMarkupTag extends SourceRange {
 
 export const private_markup_candidate = /<\/?good(?![\w:-])/i
 
-const block_parser = markdown({ base: commonmarkLanguage, extensions: { remove: ['HTMLBlock'] } }).language.parser
-const inline_parser = new MarkdownIt({ html: true, linkify: false }).use(multimd_table, { rowspan: true, autolabel: false })
-const reference_parser = new MarkdownIt({ html: true, linkify: false })
+const direct_markdown = markdown({ base: commonmarkLanguage, extensions: { remove: ['LinkReference'] } }).language.parser
+const block_parser = markdown({ base: commonmarkLanguage, extensions: { remove: ['HTMLBlock', 'LinkReference'] } }).language.parser
+const inline_parser = new MarkdownIt({ html: true, linkify: false }).disable('reference').use(multimd_table, { rowspan: true, autolabel: false })
 inline_parser.block.ruler.disable('html_block')
 const parse_link_label = inline_parser.helpers.parseLinkLabel
 inline_parser.helpers.parseLinkLabel = (state, start) => parse_link_label(state, start, false)
@@ -135,22 +135,16 @@ export function scan_private_markup(source: string) {
       container_ranges.push({ from: node.from, to: node.to })
   } })
 
-  const original_tree = commonmarkLanguage.parser.parse(source)
+  const original_tree = direct_markdown.parse(source)
   const original_code = new Map<number, number>()
   original_tree.iterate({ enter(node) {
     if (node.name === 'CodeBlock')
       original_code.set(node.from, node.to)
-    if (node.name === 'LinkReference')
-      ignored.set(node.from, { to: node.to, indented: false })
   } })
   const env = {}
-  // The HTML-disabled scan finds table boundaries inside custom wrappers,
-  // but must not turn declarations inside raw HTML into live references.
-  if (source.includes(']:'))
-    reference_parser.block.parse(source, reference_parser, env, [])
   const blocks: Token[] = []
   inline_parser.block.parse(source, inline_parser, {}, blocks)
-  const has_links = source.includes('](') || 'references' in env
+  const has_links = source.includes('](')
   const { cells, captions } = table_ranges(blocks, source)
   container_ranges.push(... cells, ... captions)
   let cell_index = 0
@@ -249,11 +243,10 @@ export function scan_private_markup(source: string) {
       const close = parse_link_label(inline, open, false)
       if (close > open) {
         inline_parser.inline.skipToken(inline)
-        if (inline.pos >= close + 1) {
+        if (inline.pos > close + 1) {
           link_label_ranges.push({ from: open + 1, to: close })
           label_ends.push(close)
-          if (inline.pos > close + 1)
-            suffixes.set(close + 1, inline.pos)
+          suffixes.set(close + 1, inline.pos)
         }
       }
       cursor = open + 1

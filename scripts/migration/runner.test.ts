@@ -154,6 +154,28 @@ describe('mixed migration runtime', () => {
     expect(again.preflight?.fingerprint).toBe(result.preflight?.fingerprint)
   })
 
+  it.each([false, true])('uses one consistent archive cutover in preflight and maintenance (explicit frozen target=%s)', async (pin_frozen) => {
+    const frozen = '20261130120000_content_html_archive.ts'
+    const revised = '20261130120001_content_stml_archive.ts'
+    const after = '20261201104609_content_public_html_body.sql'
+    await rm(resolve(dir, filename))
+    await writeFile(resolve(dir, frozen), script.replace('SELECT apply_called', 'SELECT apply_frozen'))
+    await writeFile(resolve(dir, revised), script.replace('SELECT apply_called', 'SELECT apply_revised'))
+    await writeFile(resolve(dir, after), 'SELECT after_cutover')
+    await run_migrations({ dir, through: runtime_migration })
+
+    const options = { dir, through: pin_frozen ? frozen : undefined }
+    const plan = (await run_migrations({ ... options, preflight: true })).preflight!
+    expect(plan.pending.map(item => item.filename)).toEqual(pin_frozen ? [frozen] : [revised, after])
+    await run_migrations({ ... options, maintenance: true })
+    const selected = pin_frozen ? frozen : revised
+    expect(completed().get(selected)).toBe(plan.pending[0]!.checksum)
+
+    await run_migrations({ dir, maintenance: true })
+    expect([... completed().keys()]).toEqual([runtime_migration, selected, after])
+    expect(state.queries.filter(sql => /^SELECT apply_(?:frozen|revised)$/.test(sql))).toEqual([pin_frozen ? 'SELECT apply_frozen' : 'SELECT apply_revised'])
+  })
+
   it('allows new SQL online only when its exact digest is declared', async () => {
     const sql_file = '20261113010000_online.sql'
     const sql = 'SELECT online_sql'

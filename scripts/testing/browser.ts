@@ -162,6 +162,7 @@ export default async function setup(playwright: FullConfig) {
     })
     await copy_source('app')
     await copy_source('server')
+    await copy_source('prototypes/story-html/src')
     await copy_source('config/esa')
     // Configuration loading is cwd-relative; fixture copies contain no secrets.
     for (const name of ['shared.yaml', 'dev.yaml', 'prod.yaml', 'app-settings.yaml'])

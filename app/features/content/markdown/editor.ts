@@ -1,24 +1,27 @@
 import type { ChangeDesc } from '@codemirror/state'
+import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
+import type { ArchiveDocument, ArchiveNode } from '../../../../prototypes/story-html/src/core'
 import type { EditorCompletionSources } from './editor/completions'
-import type { LintListItem } from './editor/lint'
+import type { LintListItem } from './editor/diagnostics'
 import type { StoryEditorPosition } from './editor/view-state'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
-import { startCompletion } from '@codemirror/autocomplete'
-import { historyField, indentWithTab } from '@codemirror/commands'
+import { closeBrackets, deleteBracketPair } from '@codemirror/autocomplete'
+import { history, historyField, undo } from '@codemirror/commands'
+import { bracketMatching } from '@codemirror/language'
 import { lintGutter } from '@codemirror/lint'
 import { Annotation, Compartment, EditorState, Prec, Transaction } from '@codemirror/state'
-import { EditorView, keymap, scrollPastEnd } from '@codemirror/view'
-import { front_matter_line_count } from '@shared/content-markdown'
-import { content_carousel_content_ranges } from '@shared/content-markdown-syntax'
+import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, scrollPastEnd } from '@codemirror/view'
+import { link_file_name_byte_length } from '@shared/content-markdown'
+import { parse_story_html } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
-import { basicSetup } from 'codemirror'
 import { content_attachment_markdown_group } from '~/features/content/attachments/drag'
 import { attachment_pick_from_file } from '~/features/content/uploads/picks'
-import { alert_marker_plugin } from './editor/alert-marker'
-import { create_completion_extensions, refresh_completion_sources, refresh_completion_usage } from './editor/completions'
-import { content_tag_marker_plugin } from './editor/content-tag-marker'
-import { editor_close_brackets, editor_markdown_lang } from './editor/language'
-import { build_diagnostics, create_markdown_lint, diagnostics_to_items, refresh_markdown_lint, story_lint_config } from './editor/lint'
+import { parseArchive, scanFrontMatter } from '../../../../prototypes/story-html/src/core'
+import { formatStoryHtmlForSave, readArchive, storyHtmlEditor } from '../../../../prototypes/story-html/src/editor'
+import { parseArchiveForEditor } from '../../../../prototypes/story-html/src/editor-archive'
+import { isArchiveWarningSuppressed } from '../../../../prototypes/story-html/src/lint-suppressions'
+import { create_story_html_completion, refresh_completion_sources, refresh_completion_usage } from './editor/completions'
+import { create_story_lint, diagnostics_to_items, refresh_story_lint, story_lint_config } from './editor/diagnostics'
 import { search_field } from './editor/search'
 import { theme_extensions } from './editor/themes'
 import { useMarkdownEditorScrollSync } from './scroll-sync'
@@ -33,13 +36,41 @@ interface StoryEditorOptions {
   readonly?: () => boolean
   allow_write?: () => boolean
   history_key?: () => number | undefined
-  sources: EditorCompletionSources
+  sources: Omit<EditorCompletionSources, 'stories' | 'attachments'> & {
+    stories: () => ContentStorySummary[] | null
+    attachments: () => ContentStoryAttachment[] | null
+  }
   on_lint: (items: LintListItem[]) => void
   on_files_pasted: (files: AttachmentUploadPick[], position: number) => void
 }
 
 interface DocumentVersion {
   next?: { changes: ChangeDesc, version: DocumentVersion }
+}
+
+function enclosing_carousel(nodes: readonly ArchiveNode[], position: number): { from: number, to: number, opener: number } | undefined {
+  for (const node of nodes) {
+    if (node.type !== 'element' || position < node.openTo || node.closeFrom === undefined || position > node.closeFrom)
+      continue
+    const child = enclosing_carousel(node.children, position)
+    if (child)
+      return child
+    if (node.tag === 'carousel')
+      return { from: node.openTo, to: node.closeFrom, opener: node.openFrom }
+  }
+}
+
+function attachment_position(nodes: readonly ArchiveNode[], position: number): number {
+  for (const node of nodes) {
+    if (node.type !== 'element' || position <= node.from || position >= node.to)
+      continue
+    if (node.tag === 'pre' || node.tag === 'code' || (node.closeFrom !== undefined && position > node.closeFrom))
+      return node.to
+    if (position < node.openTo)
+      return node.from
+    return attachment_position(node.children, position)
+  }
+  return position
 }
 
 /** Owns one CodeMirror instance and every subscription that depends on it. */
@@ -64,7 +95,8 @@ export function useStoryEditor(options: StoryEditorOptions) {
   let pending_position: StoryEditorPosition | null = null
   let restore_generation = 0
   let restore_observer: ResizeObserver | null = null
-  const scroll_sync = useMarkdownEditorScrollSync(() => view, options.preview_pane, () => front_matter_line_count(model.value), () => restoring_scroll)
+  const summary_line_count = computed(() => model.value.slice(0, scanFrontMatter(model.value).bodyFrom).split('\n').length - 1)
+  const scroll_sync = useMarkdownEditorScrollSync(() => view, options.preview_pane, () => summary_line_count.value, () => restoring_scroll)
   const restore_measure_key = {}
   const intent_events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
   let resume_focus = false
@@ -139,15 +171,20 @@ export function useStoryEditor(options: StoryEditorOptions) {
         active_view.scrollDOM.scrollLeft = scroll.left
         const pane = options.preview_pane.value
         if (pane) {
-          pane.scrollTop = position.preview.top
+          // The saved preview pixels can refer to a different card layout.
+          // In split view its vertical position follows the restored editor.
+          if (! fullscreen.value)
+            pane.scrollTop = position.preview.top
           pane.scrollLeft = position.preview.left
         }
         window.scrollTo?.(position.page.left, position.page.top)
         // Scroll events from both assignments must not drive each other.
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
-            if (generation === restore_generation)
-              restoring_scroll = false
+            if (generation !== restore_generation)
+              return
+            restoring_scroll = false
+            scroll_sync.refresh()
           })
         }
         else {
@@ -169,12 +206,13 @@ export function useStoryEditor(options: StoryEditorOptions) {
     if (! view || disposed)
       return
     pending_position = position
-    // Retry after delayed preview images, font/layout measurement and Teleport.
+    // Retry after editor measurement and Teleport. In inline mode the
+    // preview can also change the restored page's scroll range.
     // User input immediately takes ownership and disconnects the observer.
     if (typeof ResizeObserver !== 'undefined') {
       restore_observer = new ResizeObserver(measure_position)
       restore_observer.observe(view.contentDOM)
-      const body = options.preview_pane.value?.firstElementChild
+      const body = ! fullscreen.value && options.preview_pane.value?.firstElementChild
       if (body)
         restore_observer.observe(body)
       restore_observer.observe(document.documentElement)
@@ -195,16 +233,33 @@ export function useStoryEditor(options: StoryEditorOptions) {
     void nextTick(restore_focus)
     restore_scroll(position)
   }
-  const get_lint_config = () => story_lint_config(settings.app.content.story, sources.stories(), sources.story_id(), sources.attachments(), sources.folders())
-  const lint_source = create_markdown_lint(get_lint_config, (items) => {
+  const get_lint_config = () => story_lint_config(
+    settings.app.content.story,
+    sources.stories(),
+    sources.story_id(),
+    sources.attachments(),
+    sources.folders(),
+  )
+  function get_diagnostics(source: string, archive?: ArchiveDocument) {
+    const config = get_lint_config()
+    const parsed = archive ?? (link_file_name_byte_length(source) <= config.markdown_max_bytes ? parseArchiveForEditor(source) : undefined)
+    const { issues } = parse_story_html(source, config, parsed)
+    return issues.filter(issue => ! isArchiveWarningSuppressed(parsed?.suppressions, issue))
+  }
+  const get_editor_diagnostics = (state: EditorState) => get_diagnostics(state.doc.toString(), readArchive(state))
+  const lint_source = create_story_lint(get_editor_diagnostics, (items) => {
     if (! view || disposed)
       return
     issues.value = items
     options.on_lint(items)
   })
   const initial_doc = EditorState.create({ doc: model.value }).doc
-  issues.value = diagnostics_to_items(build_diagnostics(model.value, initial_doc, get_lint_config()), initial_doc)
-  const autocomplete_ext = create_completion_extensions(sources)
+  issues.value = diagnostics_to_items(get_diagnostics(initial_doc.toString()), initial_doc)
+  const { completion, status: completion_status } = create_story_html_completion({
+    ... sources,
+    stories: () => sources.stories() ?? [],
+    attachments: () => sources.attachments() ?? [],
+  })
 
   watch(options.mode, (mode) => {
     if (mode !== 'edit')
@@ -258,8 +313,27 @@ export function useStoryEditor(options: StoryEditorOptions) {
           Prec.highest(keymap.of([
             {
               key: 'Mod-f',
+              preventDefault: true,
               run: () => {
                 search.open_search()
+                return true
+              },
+            },
+            {
+              key: 'Mod-g',
+              preventDefault: true,
+              run: () => {
+                if (search.open)
+                  search.find_next()
+                else
+                  search.open_search()
+                return true
+              },
+              shift: () => {
+                if (search.open)
+                  search.find_previous()
+                else
+                  search.open_search()
                 return true
               },
             },
@@ -273,17 +347,26 @@ export function useStoryEditor(options: StoryEditorOptions) {
               },
             },
           ])),
-          autocomplete_ext,
-          basicSetup,
+          completion_status,
+          storyHtmlEditor({ completion: { ... completion, diagnostics: get_editor_diagnostics }, lint: false }),
+          lineNumbers(),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          dropCursor(),
+          EditorState.allowMultipleSelections.of(true),
+          bracketMatching(),
+          closeBrackets(),
+          highlightActiveLine(),
+          keymap.of([
+            { key: 'Mod-z', run: undo, preventDefault: true },
+            { key: 'Backspace', run: deleteBracketPair },
+          ]),
           history_compartment.of([]),
-          keymap.of([indentWithTab]),
-          editor_markdown_lang,
-          editor_close_brackets,
           lint_source,
           lintGutter(),
           search_field,
-          alert_marker_plugin,
-          content_tag_marker_plugin,
           theme_compartment.of(theme_extensions(color_mode.value)),
           overscroll_compartment.of(fullscreen.value ? scrollPastEnd() : []),
           readonly_compartment.of(readonly_extensions()),
@@ -313,11 +396,8 @@ export function useStoryEditor(options: StoryEditorOptions) {
               model.value = update.state.doc.toString()
             }
             search.on_editor_update(update)
-            // Backspacing reopens @ completion; its source rejects unrelated edits.
-            if (update.transactions.some(tr => tr.isUserEvent('delete.backward')))
-              startCompletion(update.view)
           }),
-          EditorView.contentAttributes.of({ 'aria-label': '档案内容 Markdown 编辑器' }),
+          EditorView.contentAttributes.of({ 'aria-label': '档案 STML 编辑器' }),
         ],
       }),
     })
@@ -370,7 +450,7 @@ export function useStoryEditor(options: StoryEditorOptions) {
   }
   watch([sources.stories, sources.attachments, sources.folders], () => {
     if (view) {
-      refresh_markdown_lint(view)
+      refresh_story_lint(view)
       refresh_completion_sources(view)
     }
   })
@@ -429,18 +509,37 @@ export function useStoryEditor(options: StoryEditorOptions) {
   function track_upload_insertion(position: number, keep_selection = true) {
     // More files from the same paste follow this link. Text typed at the
     // original caret during upload stays after the link.
-    return track_insertion(position, (markdown: string, at) => insert_at_position(markdown, at, at, keep_selection))
+    return track_insertion(position, (html: string, at) => {
+      if (! html)
+        return
+      const target = attachment_target(at)
+      if (target)
+        return insert_at_position(html, target.position, target.position, keep_selection)
+    })
+  }
+
+  function attachment_target(position: number) {
+    if (! view)
+      return
+    const doc = view.state.doc
+    const archive = readArchive(view.state) ?? parseArchive(doc.toString())
+    if (archive.frontMatter.status === 'unclosed')
+      return
+    const at = Math.max(position, archive.frontMatter.bodyFrom)
+    return { doc, nodes: archive.nodes, position: attachment_position(archive.nodes, at) }
   }
 
   function track_attachment_insertion(position: number) {
     return track_insertion(position, (items: readonly string[], at) => {
-      if (! view || ! items.length)
+      const target = attachment_target(at)
+      if (! target || ! items.length)
         return
-      const doc = view.state.doc
-      const carousel = content_carousel_content_ranges(doc.toString()).filter(range => at >= range.from && at <= range.to).at(- 1)
+      const { doc } = target
+      at = target.position
+      const carousel = enclosing_carousel(target.nodes, at)
       if (carousel) {
         const line = doc.lineAt(at)
-        const prefix = /^(?:[ \t]*>[ \t]?)*[ \t]*/.exec(line.text)?.[0] ?? ''
+        const prefix = /^[ \t]*/.exec(line.text)?.[0] ?? ''
         const starts_here = carousel.from > line.from && carousel.from <= line.to
         const ends_here = carousel.to > line.from + prefix.length && carousel.to <= line.to
         if (starts_here || ends_here) {
@@ -451,10 +550,11 @@ export function useStoryEditor(options: StoryEditorOptions) {
           return insert_at_position(space_before + items.join(' ') + space_after, insert, insert, false, 'inline')
         }
         // A drop within an existing reference inserts before that item rather
-        // than breaking its destination into two invalid Markdown lines.
+        // than breaking its tag or attribute.
         if (at < line.to && line.text.trim())
           at = line.from
-        return insert_at_position(items.map(item => prefix + item).join('\n'), at, at, false, 'block')
+        const indent = `${/^[ \t]*/.exec(doc.lineAt(carousel.opener).text)![0]}  `
+        return insert_at_position(items.map(item => indent + item).join('\n'), at, at, false, 'block')
       }
       return insert_at_position(content_attachment_markdown_group(items), at, at, false, items.length > 1 ? 'block' : 'auto')
     })
@@ -475,17 +575,24 @@ export function useStoryEditor(options: StoryEditorOptions) {
     return true
   }
 
-  // Save uses the same diagnostics immediately, without waiting for debounce.
+  // Publication validates the current snapshot without waiting for debounce.
   function validate(markdown?: string) {
     if (! view && markdown === undefined)
       return [] as LintListItem[]
     const doc = markdown === undefined ? view!.state.doc : EditorState.create({ doc: markdown }).doc
-    return diagnostics_to_items(build_diagnostics(doc.toString(), doc, get_lint_config()), doc)
+    const archive = view && doc === view.state.doc ? readArchive(view.state) : undefined
+    return diagnostics_to_items(get_diagnostics(doc.toString(), archive), doc)
+  }
+
+  function format_for_save() {
+    if (! view || view.state.doc.toString() !== model.value || options.allow_write?.() === false || validate().some(issue => issue.severity === 'error'))
+      return model.value
+    return formatStoryHtmlForSave(view)?.source ?? model.value
   }
 
   function position_at_coords(coords: { x: number, y: number }) {
     return view ? (view.posAtCoords(coords) ?? view.state.selection.main.from) : null
   }
 
-  return { editor_ready, issues, search, jump_to_line, insert_at_position, track_upload_insertion, track_attachment_insertion, apply_reference_changes, validate, position_at_coords, capture_position, restore_position }
+  return { editor_ready, issues, search, jump_to_line, insert_at_position, track_upload_insertion, track_attachment_insertion, apply_reference_changes, validate, format_for_save, position_at_coords, capture_position, restore_position }
 }

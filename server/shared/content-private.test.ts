@@ -229,4 +229,9 @@ describe('private elements nested in links and image captions', () => {
     expect(redacted).toContain(CONTENT_PRIVATE_INLINE_PLACEHOLDER)
     expect(redacted).not.toContain('secret')
   })
+
+  it('redacts active private markup in text that used to be a reference definition', () => {
+    const source = '[link][id]\n\n[id]: /url "<good>secret</good>"'
+    expect(redact_private_content(source)).toBe(`[link][id]\n\n[id]: /url "${CONTENT_PRIVATE_INLINE_PLACEHOLDER}"`)
+  })
 })

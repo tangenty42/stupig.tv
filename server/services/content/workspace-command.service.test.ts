@@ -22,7 +22,7 @@ const { node_version } = await import('./workspace.repository')
 let rows: WorkspaceRow[]
 let admin: boolean
 let receipts: Map<string, { fingerprint: string, result: string }>
-let story: { markdown: string, cover: string, cover_version: string | null }
+let story: { markdown: string, cover: string, cover_version: string | null, body_revision: string }
 let reservations: { id: string, target_parent_id: number, target_path: string, target_name_key?: string, intent: { target_name: string } }[]
 let expired: { id: string }[]
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   admin = true
   receipts = new Map()
-  story = { markdown: '[a](att://a.txt)', cover: '', cover_version: null }
+  story = { markdown: '<link-card src="att://a.txt">a</link-card>', cover: '', cover_version: null, body_revision: '1' }
   reservations = []
   expired = []
   // Observe committed outbox rows at the SQL boundary, not MQTT delivery.
@@ -140,7 +140,7 @@ it('uses the privacy command for a whole directory, preserves independent marker
     { ... rows[2]!, id: 6, parent_id: 5, name: 'deep.txt', name_key: 'deep.txt', file_name: 'docs/nested/deep.txt' },
     { ... rows[1]!, id: 7, parent_id: 2, name: 'own.good', name_key: 'own.good', file_name: 'docs/own.good', is_private: 1 },
     { ... rows[2]!, id: 8, parent_id: 7, name: 'own.txt', name_key: 'own.txt', file_name: 'docs/own.good/own.txt', is_private: 1 })
-  story.markdown = '[a](att://docs/a.txt)\n\n[](att://docs)'
+  story.markdown = '<link-card src="att://docs/a.txt">a</link-card>\n\n<file-card src="att://docs" />'
   const input = command([2, 3], true)
   const report = await confirmed(input)
   expect(report.succeeded).toEqual(['docs.good'])
@@ -150,7 +150,7 @@ it('uses the privacy command for a whole directory, preserves independent marker
   expect(rows[5]).toMatchObject({ file_name: 'docs.good/nested/deep.txt', is_private: 1, read_revision: 2 })
   expect(rows[3]).toMatchObject({ file_name: 'docs.good/b.txt.good', is_private: 1, read_revision: 1 })
   const writes = mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith('UPDATE content_stories SET'))
-  expect(writes.some(([, args]) => args.includes('[a](att://docs.good/a.txt)\n\n[](att://docs.good)'))).toBe(true)
+  expect(writes.some(([, args]) => args.includes('<link-card src="att://docs.good/a.txt">a</link-card>\n\n<file-card src="att://docs.good" />'))).toBe(true)
   const after = structuredClone(rows)
   await expect(execute_workspace_command(7, input)).resolves.toEqual(report)
   expect(rows).toEqual(after)
@@ -188,12 +188,12 @@ it('merges a renamed folder into a same-named sibling folder instead of conflict
 it('rewrites folder and file references to follow a folder merge', async () => {
   rows.push({ ... rows[1]!, id: 5, name: 'other', name_key: 'other', file_name: 'other' },
     { ... rows[2]!, id: 6, parent_id: 5, name: 'inner.txt', name_key: 'inner.txt', file_name: 'other/inner.txt' })
-  story.markdown = '[](att://other) [file](att://other/inner.txt)'
+  story.markdown = '<file-card src="att://other" /> <link-card src="att://other/inner.txt">file</link-card>'
   await confirmed(workspace_command_schema.parse({ operation: 'rename', request_id: crypto.randomUUID(), scope_id: 1,
     name: 'docs', target: { id: 5, version: node_version(rows, rows[4]!) } }))
   const writes = mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith('UPDATE content_stories SET'))
   const markdowns = writes.flatMap(([, args]) => args as unknown[]).filter(value => typeof value === 'string')
-  expect(markdowns.some(value => String(value).includes('[](att://docs) [file](att://docs/inner.txt)'))).toBe(true)
+  expect(markdowns.some(value => String(value).includes('<file-card src="att://docs" /> <link-card src="att://docs/inner.txt">file</link-card>'))).toBe(true)
 })
 
 it('merges a moved folder into the same-named folder at its destination', async () => {
@@ -471,7 +471,7 @@ it('commits deletion and its retirement without depending on a post-commit clean
   expect(mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith('INSERT IGNORE INTO content_object_retirements'))).toHaveLength(1)
 })
 
-it.each(['[label][f]', '[f][]', '[f]', '![f]'])('deletes a referenced target while preserving the saved definition: %s', async (usage) => {
+it.each(['[label][f]', '[f][]', '[f]', '![f]'])('leaves retired syntax intact when deleting its former target: %s', async (usage) => {
   story.markdown = `${usage}\n\n[f]: att://b.txt`
   const input = workspace_command_schema.parse({ operation: 'delete', scope_id: 1, request_id: crypto.randomUUID(),
     targets: [{ id: 4, version: node_version(rows, rows[3]!) }] })
@@ -482,19 +482,19 @@ it.each(['[label][f]', '[f][]', '[f]', '![f]'])('deletes a referenced target whi
   expect(resources()).toContain('content_attachments:1')
 })
 
-it('rewrites a saved definition on rename and enqueues document and list refresh', async () => {
-  story.markdown = '[f]\n\n[f]: att://b.txt "keep"'
+it('rewrites a link card on rename and preserves native links in the same document', async () => {
+  story.markdown = '<link-card src="att://b.txt" title="keep">f</link-card> <a href="att://b.txt">原文</a>'
   await execute_workspace_command(7, workspace_command_schema.parse({ operation: 'rename', scope_id: 1, request_id: crypto.randomUUID(), name: 'c.txt',
     target: { id: 4, version: node_version(rows, rows[3]!) } }))
   const writes = mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith('UPDATE content_stories SET'))
-  expect(writes.some(([, args]) => args.includes('[f]\n\n[f]: att://c.txt "keep"'))).toBe(true)
+  expect(writes.some(([, args]) => args.includes('<link-card src="att://c.txt" title="keep">f</link-card> <a href="att://b.txt">原文</a>'))).toBe(true)
   expect(resources()).toEqual(['content_attachments:1', 'content_stories:all', 'content_story:1'])
 })
 
 it('declassifies a nested file and rewrites default labels in main, cloud draft and cover while preserving captions', async () => {
   Object.assign(rows[3]!, { parent_id: 2, name: 'b.txt.good', name_key: 'b.txt.good', file_name: 'docs/b.txt.good', is_private: 1 })
   story.cover = 'docs/b.txt.good'
-  story.markdown = '---\ncover: ![b.txt.good](att://DOCS/B.TXT.GOOD)\n---\n![b.txt.good](att://docs/b.txt.good) [说明][p]\n\n[p]: att://docs/b.txt.good'
+  story.markdown = '---\ntitle: Story\ncover: att://DOCS/B.TXT.GOOD\n---\n<image-card src="att://docs/b.txt.good">b.txt.good</image-card> <link-card src="att://docs/b.txt.good">说明</link-card>'
   const draft = { id: 'd'.repeat(32), story_id: 1, markdown: `${story.markdown}\n未发布文字`, namespace_revision: 1, title_revision: 0, draft_revision: 3 }
   const execute = mocks.execute.getMockImplementation()!
   mocks.execute.mockImplementation(async (sql: string, args: unknown[] = []) => {
@@ -512,7 +512,7 @@ it('declassifies a nested file and rewrites default labels in main, cloud draft 
   await confirmed(input)
   expect(rows[3]).toMatchObject({ name: 'b.txt', file_name: 'docs/b.txt', is_private: 0, node_revision: 2, read_revision: 2 })
   expect(story.cover).toBe('docs/b.txt')
-  expect(story.markdown).toBe('---\ncover: ![b.txt](att://docs/b.txt)\n---\n![b.txt](att://docs/b.txt) [说明][p]\n\n[p]: att://docs/b.txt')
+  expect(story.markdown).toBe('---\ntitle: Story\ncover: att://docs/b.txt\n---\n<image-card src="att://docs/b.txt">b.txt</image-card> <link-card src="att://docs/b.txt">说明</link-card>')
   expect(draft).toMatchObject({ markdown: `${story.markdown}\n未发布文字`, namespace_revision: 2, draft_revision: 4 })
   expect(resources()).toEqual(['content_attachments:1', wire_resource(`content_draft:${draft.id}`), 'content_stories:all', 'content_story:1'].sort())
   await execute_workspace_command(7, input)
@@ -636,7 +636,7 @@ it('sets and clears privacy for every target in one transaction, and replays wit
   expect(rows.filter(row => ! row.is_folder).map(row => row.is_private)).toEqual([1, 1])
   expect(updates()).toHaveLength(2)
   expect(mocks.commit).toHaveBeenCalledOnce()
-  expect(mocks.execute.mock.calls.find(([sql]) => String(sql).startsWith('UPDATE content_stories SET markdown'))?.[1]).toEqual(expect.arrayContaining(['[a](att://a.txt.good)']))
+  expect(mocks.execute.mock.calls.find(([sql]) => String(sql).startsWith('UPDATE content_stories SET markdown'))?.[1]).toEqual(expect.arrayContaining(['<link-card src="att://a.txt.good">a</link-card>']))
   await execute_workspace_command(7, input)
   expect(updates()).toHaveLength(2)
   const cleared = await execute_workspace_command(7, command([3, 4], false))

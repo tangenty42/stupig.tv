@@ -37,11 +37,18 @@ const frozen_migrations: Record<string, string> = {
   '20261116000000_drop_legacy_attachment_storage.sql': '80c903e1b5000c438a724a3c8288737ee6489d3ee4890c9acebdd1c7f9bd1d59',
   '20261117220000_redaction_files.sql': '7074bd59868a7c10450a13b35ef0d5618c1d7d0f100715470711c4417dd97068',
   '20261123111552_clear_bcrypt_passwords.sql': 'f1cae6b8bdc7b2e3692120ceda1780f627a83961ae14467ef7f746a44d360aef',
+  '20261201104609_content_public_html_body.sql': 'ca94233edf5fa954532fa00dc33dbdb54d2567b931a9c30811b419af7083e726',
+  '20261201111308_content_body_revision.sql': '45e0eee2c5d082783d475417ce576dc0b7c3a96811cb2e6c3d4db517477ab3db',
+  '20261201111309_content_body_revision_trigger.sql': '85f398e067a00bf171ef8cae680cefac43cb65350a3205028b3a0661cac88feb',
 }
 
 const migrations_dir = resolve(import.meta.dirname, '../../migrations')
 // Pin the bundled dependency closure, not just the entry file. Add each TS artifact digest here.
-const frozen_scripts: Record<string, string> = {}
+const frozen_scripts: Record<string, string> = {
+  '20261130120000_content_html_archive.ts': 'a5523562ced85933d71fb229d4fc35754b0ae6a287f5f98de4e85ae5c0f3de80',
+  '20261130120001_content_stml_archive.ts': 'd49a6511bb297c8c0b1ebf485ac8ef011cada7a37088d75d0723948fc589aa36',
+  '20261202134000_content_https_player_urls.ts': 'efdadce6e6d5543de1d78f26f9bb8b23b6588fa8b5ff3cc9b26e4451237f2bc6',
+}
 
 function canonical_sha256(filename: string) {
   const content = readFileSync(resolve(migrations_dir, filename), 'utf-8').replaceAll('\r\n', '\n')

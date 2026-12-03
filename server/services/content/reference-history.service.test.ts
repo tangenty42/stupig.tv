@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { serializePublicContentHtmlBody } from './public-html-body'
 
 interface AttachmentRow {
   id: number
@@ -10,10 +11,10 @@ interface AttachmentRow {
 }
 
 const state = vi.hoisted(() => ({
-  story: { id: 1, title: '本文', markdown: '---\ntitle: 本文\ntime: 2026/10/14\ncover: att://old.png\n---\n[](att://old.png)', revision: 7, namespace_revision: 0, namespace_floor: 0, cover: 'old.png', cover_version: 'v1' },
+  story: { id: 1, title: '本文', markdown: '---\ntitle: 本文\ntime: 2026/10/14\ncover: att://old.png\n---\n<file-card src="att://old.png" />', revision: 7, body_revision: '4', namespace_revision: 0, namespace_floor: 0, cover: 'old.png', cover_version: 'v1', public_html_body: null as string | null },
   nodes: [{ id: 11, file_name: 'old.png', is_folder: 0, object_key: 'key', version: 'v1' }] as AttachmentRow[],
   journals: [] as { scope_id: number, revision: number, changes: unknown }[],
-  other_stories: [] as { id: number, markdown: string }[],
+  other_stories: [] as { id: number, markdown: string, body_revision: string, public_html_body?: string | null }[],
   title_revision: 0,
   title_floor: 0,
   committed: 0,
@@ -26,6 +27,13 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@server/lib/db', () => {
+  function update_markdown(target: { markdown: string, body_revision: string }, value: unknown) {
+    const markdown = String(value)
+    if (markdown !== target.markdown)
+      target.body_revision = (BigInt(target.body_revision) + 1n).toString()
+    target.markdown = markdown
+  }
+
   const execute = vi.fn(async (sql: string, params: unknown[] = []) => {
     if (sql.includes('FROM content_story_drafts'))
       return [[]]
@@ -60,7 +68,7 @@ vi.mock('@server/lib/db', () => {
       return [[{ id: 1, title: state.story.title }, { id: 2, title: '新标题' }].filter(row => ! sql.includes('WHERE id !=') || row.id !== params[0])]
     if (sql.startsWith('SELECT id FROM content_stories'))
       return [[]]
-    if (sql.startsWith('SELECT id, markdown FROM content_stories'))
+    if (sql.startsWith('SELECT id, markdown,') && sql.includes('FROM content_stories'))
       return [[{ ... state.story }, ... structuredClone(state.other_stories)]]
     if (sql.includes('FROM content_stories'))
       return [[{ ... state.story }]]
@@ -70,7 +78,9 @@ vi.mock('@server/lib/db', () => {
     }
     if (sql.startsWith('UPDATE content_stories SET markdown')) {
       const target = params.at(- 1) === 1 ? state.story : state.other_stories.find(row => row.id === params.at(- 1))!
-      target.markdown = String(params[0])
+      update_markdown(target, params[0])
+      if (sql.includes('public_html_body ='))
+        target.public_html_body = params.at(- 2) as string | null
       if (sql.includes('cover =')) {
         state.story.cover = String(params[1])
         state.story.cover_version = String(params[2])
@@ -79,7 +89,7 @@ vi.mock('@server/lib/db', () => {
     }
     if (sql.startsWith('UPDATE content_stories SET title')) {
       state.story.title = String(params[0])
-      state.story.markdown = String(params[8])
+      update_markdown(state.story, params[8])
       state.story.revision ++
       return [{ affectedRows: 1 }]
     }
@@ -123,11 +133,19 @@ beforeEach(() => {
 
 describe('transactional reference history', () => {
   it('rewrites every saved title reference without relying on a pre-existing reverse index or a 200-link limit', async () => {
-    state.other_stories = [{ id: 3, markdown: `${Array.from({ length: 205 }, (_, index) => `[](content://missing${index})`).join(' ')} [](CONTENT://本文?view=card#top)` }]
+    state.other_stories = [{
+      id: 3,
+      markdown: `---\ntitle: 引用者\n---\n${Array.from({ length: 205 }, (_, index) => `<link-card src="content://missing${index}"></link-card>`).join(' ')} <link-card src="CONTENT://本文?view=card#top"></link-card>\n<good>私密标题卡片</good>`,
+      body_revision: '9007199254740993',
+    }]
     const renamed = state.story.markdown.replace('title: 本文', 'title: 改标题')
     await update_story(1, renamed, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
-    expect(state.other_stories[0]!.markdown).toContain('[](content://改标题?view=card#top)')
+    expect(state.other_stories[0]!.markdown).toContain('<link-card src="content://改标题?view=card#top"></link-card>')
     expect(state.other_stories[0]!.markdown).toContain('content://missing204')
+    expect(state.other_stories[0]!.public_html_body).toContain('content://改标题?view=card#top')
+    expect(state.other_stories[0]!.public_html_body).not.toContain('私密标题卡片')
+    expect(state.other_stories[0]!.body_revision).toBe('9007199254740994')
+    expect(JSON.parse(state.other_stories[0]!.public_html_body!)).toMatchObject({ body_revision: '9007199254740994' })
     expect(state.events).toContainEqual(expect.objectContaining({ resource: 'content_story:3' }))
     expect(state.journals).toContainEqual(expect.objectContaining({ scope_id: 0, changes: [{ node_id: 1, from: 'content://本文', to: 'content://改标题', is_folder: false }] }))
   })
@@ -135,8 +153,8 @@ describe('transactional reference history', () => {
   it('replays global title history for a not-yet-created story without an attachment scope', async () => {
     state.title_revision = 1
     state.journals = [{ scope_id: 0, revision: 1, changes: [{ node_id: 2, from: 'content://旧标题', to: 'content://新标题' }] }]
-    const result = await rewrite_draft_references(0, '[](CONTENT://旧标题#part)', { base_namespace_revision: null, base_title_revision: 0 }, true)
-    expect(result).toMatchObject({ markdown: '[](content://新标题#part)', base_namespace_revision: 0, base_title_revision: 1, baseline_unavailable: { namespace: false, title: false } })
+    const result = await rewrite_draft_references(0, '<link-card src="CONTENT://旧标题#part"></link-card>', { base_namespace_revision: null, base_title_revision: 0 }, true)
+    expect(result).toMatchObject({ markdown: '<link-card src="content://新标题#part"></link-card>', base_namespace_revision: 0, base_title_revision: 1, baseline_unavailable: { namespace: false, title: false } })
     expect(state.writes).toEqual([])
   })
 
@@ -194,27 +212,37 @@ describe('transactional reference history', () => {
     expect(state.updates).toEqual([[0, 12]])
   })
 
-  it('atomically journals the final rename, rewrites cover/body and leaves body revision unchanged', async () => {
+  it('atomically journals the final rename, rewrites cover/body and leaves publication revision unchanged', async () => {
+    state.story.markdown += '\n<good>私密附件卡片</good>'
     await with_namespace_change(1, async () => {
       state.nodes[0]!.file_name = 'new.png'
     })
-    expect(state.story).toMatchObject({ markdown: expect.stringContaining('[](att://new.png)'), cover: 'new.png', revision: 7, namespace_revision: 1 })
+    expect(state.story).toMatchObject({ markdown: expect.stringContaining('<file-card src="att://new.png" />'), cover: 'new.png', revision: 7, body_revision: '5', namespace_revision: 1 })
+    expect(state.story.public_html_body).toContain('att://new.png')
+    expect(state.story.public_html_body).not.toContain('att://old.png')
+    expect(state.story.public_html_body).not.toContain('私密附件卡片')
+    expect(JSON.parse(state.story.public_html_body!)).toMatchObject({ body_revision: '5' })
     expect(state.journals).toEqual([{ scope_id: 1, revision: 1, changes: [{ node_id: 11, from: 'att://old.png', to: 'att://new.png', is_folder: false }] }])
     expect(state.committed).toBe(1)
     expect(state.locks[0]).toContain('FROM content_stories')
   })
 
   it('records an upload/byte replacement with an empty mapping and skips no-op revisions', async () => {
+    const snapshot = serializePublicContentHtmlBody(state.story.markdown, state.story.body_revision)
+    expect(snapshot).not.toBeNull()
+    state.story.public_html_body = snapshot
     await with_namespace_change(1, async () => {})
     expect(state.journals).toEqual([])
     await with_namespace_change(1, async () => {
       state.nodes[0]!.version = 'v2'
     })
-    expect(state.story).toMatchObject({ revision: 7, namespace_revision: 1, cover_version: 'v2' })
+    expect(state.story).toMatchObject({ revision: 7, body_revision: '4', namespace_revision: 1, cover_version: 'v2' })
+    expect(state.story.public_html_body).toBe(snapshot)
+    expect(state.writes.some(sql => sql.includes('public_html_body ='))).toBe(false)
     expect(state.journals[0]?.changes).toEqual([])
   })
 
-  it('rewrites a draft without writing, refreshing or consuming its body revision', async () => {
+  it('rewrites a draft without writing or refreshing the published story', async () => {
     const old = state.story.markdown
     await with_namespace_change(1, async () => {
       state.nodes[0]!.file_name = 'new.png'
@@ -278,8 +306,8 @@ describe('transactional reference history', () => {
     expect(state.story.markdown).not.toContain('att://old.png')
   })
 
-  it('saves ordinary Markdown targets unchanged without migration diagnostics or reference rewriting', async () => {
-    const submitted = `${state.story.markdown}\n[文件](old.png) [档案](@其他档案)\n[label][f]\n\n[f]: docs/file.pdf`
+  it('keeps literal Markdown samples unchanged during HTML publication', async () => {
+    const submitted = `${state.story.markdown}\n<pre><code>[文件](old.png) [档案](@其他档案)\n[label][f]\n\n[f]: docs/file.pdf</code></pre>`
     const result = await update_story(1, submitted, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
     expect(result.markdown).toBe(submitted)
     expect(result.diagnostics).toEqual([])
@@ -296,9 +324,9 @@ describe('transactional reference history', () => {
       { id: 12, file_name: 'last.png', is_folder: 0, object_key: 'key2', version: 'v1' },
     ]
     state.journals = [{ scope_id: 1, revision: 1, changes: [{ node_id: 11, from: 'old.png', to: 'new.png' }, { node_id: 12, from: 'new.png', to: 'last.png' }] }]
-    const submitted = `${state.story.markdown.replace('title: 本文', 'title: 改标题')} [](att://new.png)`
+    const submitted = `${state.story.markdown.replace('title: 本文', 'title: 改标题')} <file-card src="att://new.png" />`
     const result = await update_story(1, submitted, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
-    expect(result.markdown).toContain('[](att://new.png) [](att://last.png)')
+    expect(result.markdown).toContain('<file-card src="att://new.png" /> <file-card src="att://last.png" />')
     expect(result.markdown).toContain('cover: att://new.png')
     expect(state.story.revision).toBe(8)
     const title_locks = state.locks.filter(sql => sql.includes('content_title_namespace'))

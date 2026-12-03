@@ -3,7 +3,7 @@
     <MyFilteredInput
       v-bind="$attrs"
       :model-value="modelValue"
-      :filter="link_file_name_illegal_chars"
+      :filter="attachment_name_illegal_chars"
       :disabled="disabled"
       class="min-w-0 w-full"
       @update:model-value="emit('update:modelValue', $event)"
@@ -15,7 +15,7 @@
 </template>
 
 <script setup lang="ts">
-import { link_file_name_illegal_chars } from '@shared/content-markdown'
+import { attachment_name_illegal_chars } from '@shared/content-markdown'
 
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<{
@@ -26,5 +26,5 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 // A raw pasted name can put illegal characters inside the locked extension
 // (`.png:`, `.p n g`); the locked part is filtered just like the editable one.
-const clean_suffix = computed(() => props.suffix.replace(link_file_name_illegal_chars, '_'))
+const clean_suffix = computed(() => props.suffix.replace(attachment_name_illegal_chars, '_'))
 </script>

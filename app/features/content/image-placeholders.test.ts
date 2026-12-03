@@ -9,7 +9,7 @@ function image_boundary(complete = false, naturalWidth = 0, lqip = false) {
     getAttribute: (name: string) => source_attributes.get(name) ?? null })
   if (lqip)
     frame.dataset.lqip = ''
-  const root = { querySelectorAll: (selector: string) => selector === '.img-frame > img' || (lqip && selector === '.img-frame[data-lqip] > img') ? [image] : [] }
+  const root = { matches: () => false, querySelectorAll: (selector: string) => selector === '.img-frame > img' || (lqip && selector === '.img-frame[data-lqip] > img') ? [image] : [] }
   return { image, frame, attributes, source_attributes, root: root as unknown as HTMLElement }
 }
 
@@ -201,7 +201,7 @@ it.each(['element', 'source'] as const)('does not reuse the previous loaded fram
   if (replacement === 'element') {
     const next = image_boundary(true, 120).image
     next.parentElement = frame
-    next_root = { querySelectorAll: (selector: string) => selector === '.img-frame > img' ? [next] : [] } as unknown as HTMLElement
+    next_root = { matches: () => false, querySelectorAll: (selector: string) => selector === '.img-frame > img' ? [next] : [] } as unknown as HTMLElement
   }
   else {
     source_attributes.set('src', '/next')
@@ -341,7 +341,7 @@ it('tracks iframe loading across preview rebindings and resets for a new player'
   const attributes = new Map<string, string>()
   let iframe = Object.assign(new EventTarget(), { contentWindow: null, contentDocument: null })
   const frame = { dataset: {} as Record<string, string>, setAttribute: (key: string, value: string) => attributes.set(key, value), removeAttribute: (key: string) => attributes.delete(key), querySelector: () => iframe }
-  const root = { querySelectorAll: (selector: string) => selector === '.img-frame.iframe-frame' ? [frame] : [] } as unknown as HTMLElement
+  const root = { matches: () => false, querySelectorAll: (selector: string) => selector === '.img-frame.iframe-frame' ? [frame] : [] } as unknown as HTMLElement
   let cleanup = observe_image_placeholders(root)
   expect(attributes.get('aria-busy')).toBe('true')
   iframe.dispatchEvent(new Event('load'))
@@ -358,11 +358,10 @@ it('tracks iframe loading across preview rebindings and resets for a new player'
   cleanup()
 })
 
-it('settles a cross-origin iframe that loaded before observation', () => {
+it('settles a cross-origin iframe that loaded before observation on a standalone frame', () => {
   const iframe = Object.assign(new EventTarget(), { contentWindow: {}, contentDocument: null })
-  const frame = { dataset: {} as Record<string, string>, setAttribute: () => {}, removeAttribute: () => {}, querySelector: () => iframe }
-  const root = { querySelectorAll: (selector: string) => selector === '.img-frame.iframe-frame' ? [frame] : [] } as unknown as HTMLElement
-  const cleanup = observe_image_placeholders(root)
+  const frame = { dataset: {} as Record<string, string>, setAttribute: () => {}, removeAttribute: () => {}, matches: () => true, querySelectorAll: () => [], querySelector: () => iframe }
+  const cleanup = observe_image_placeholders(frame as unknown as HTMLElement)
   expect(frame.dataset.imageLoaded).toBe('')
   cleanup()
 })

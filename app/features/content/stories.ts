@@ -31,12 +31,18 @@ export function useContentStory(story_key: Readonly<Ref<string | number>>) {
   const loading = useState(`content_story_view_loading_${scope}`, () => false)
   const error = useState(`content_story_view_error_${scope}`, () => false)
   const story_id = computed(() => Number(story_key.value))
+  const body_resource = computed(() => Number.isInteger(story_id.value) && story_id.value > 0 ? sync_resource('content_story', story_id.value) : null)
+  // The viewer's document includes resolved attachment and story cards.
+  const projection_resources = computed(() => body_resource.value
+    ? [body_resource.value, sync_resource('content_attachments', story_id.value), sync_resource('content_stories', 'all')]
+    : [])
   const ready = useSyncedData(
-    computed(() => Number.isInteger(story_id.value) && story_id.value > 0 ? sync_resource('content_story', story_id.value) : null),
+    projection_resources,
     () => read_content_resource(() => content.get_story_body(story_id.value)),
     story,
     loading,
     {
+      query_key: body_resource,
       on_data: () => { error.value = false },
       on_error: () => { error.value = true },
       default_error_toast: true,

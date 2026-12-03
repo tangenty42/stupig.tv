@@ -1,7 +1,7 @@
 import type { ContentReferenceJournal } from '@shared/types/content-reference'
 import type { Connection, RowDataPacket } from 'mysql2/promise'
 import { ApiError } from '@server/errors/ApiError'
-import { replay_content_references } from '@shared/content-reference-replay'
+import { replay_story_html_references } from '@shared/content-reference-replay'
 import { enqueue_content_refresh } from './sync-outbox.repository'
 
 export interface DraftRow extends RowDataPacket {
@@ -41,7 +41,7 @@ export async function rewrite_cloud_drafts(connection: Connection, scope: number
       continue
     if (previous !== journal.revision - 1)
       throw new ApiError(503, '云端草稿引用基线不一致，请先核对迁移状态')
-    const markdown = replay_content_references(row.markdown, {
+    const markdown = replay_story_html_references(row.markdown, {
       attachments: scope ? [journal] : [], titles: scope ? [] : [journal], attachment_targets: [], title_targets: [],
     }, false).markdown
     await connection.execute(`UPDATE content_story_drafts SET markdown = ?, ${scope ? 'namespace_revision' : 'title_revision'} = ?, draft_revision = draft_revision + 1,

@@ -198,8 +198,8 @@ describe('shared cloud draft session', () => {
   })
 
   it('replays default filename labels in unsaved input after a cloud privacy rename without losing trailing text', async () => {
-    const old = '![photo.png.good](att://docs/photo.png.good) [说明][p]\n\n[p]: att://docs/photo.png.good'
-    const current = '![photo.png](att://docs/photo.png) [说明][p]\n\n[p]: att://docs/photo.png'
+    const old = '![photo.png.good](att://docs/photo.png.good) [说明](att://docs/photo.png.good)'
+    const current = '![photo.png](att://docs/photo.png) [说明](att://docs/photo.png)'
     const f = await fixture({ markdown: old })
     f.store.markdown = `${old}\n尚未上传的文字`
     f.change({ markdown: current, namespace_revision: 1, draft_revision: 2 })

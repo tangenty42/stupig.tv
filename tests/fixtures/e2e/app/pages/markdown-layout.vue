@@ -105,7 +105,7 @@ const markdown = `# Markdown layout
 Before **normal prose**.
 
 <carousel>
-![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](iframe://player.bilibili.com/player.html?bvid=fixture)
+![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](https://player.bilibili.com/player.html?bvid=fixture)
 </carousel>
 
 after *normal prose*.
