@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -169,7 +169,6 @@ async function verify() {
       if (/\.(?:sql|ts)$/.test(filename) || filename === 'deployment.json')
         await copyFile(resolve(migration_dir, filename), resolve(production, 'migrations', filename))
     }
-    await cp(resolve(migration_dir, 'frozen'), resolve(production, 'migrations/frozen'), { recursive: true })
     const production_manifest = await build_migration_scripts(migration_dir, resolve(production, 'migration-scripts'))
     await package_native_runtime(production)
     const production_env = { ... env, MYSQL_DATABASE: production_name }
@@ -192,7 +191,7 @@ async function verify() {
     const recovery_sql = '20261113000000_qa_recovery.sql'
     const recovery_dir = resolve(production, 'migrations')
     await writeFile(resolve(recovery_dir, recovery_sql), 'INSERT INTO qa_recovery_fixture VALUES (1);\n')
-    const recovery_options = { ... chain_options, dir: recovery_dir, database_config: { ... chain_options.database_config, name: recovery_name } }
+    const recovery_options = { ... chain_options, dir: recovery_dir, manifest: production_manifest, database_config: { ... chain_options.database_config, name: recovery_name } }
     await assert.rejects(run_migrations(recovery_options), { code: 'execution_failed' })
     const { preflight } = await run_migrations({ ... recovery_options, preflight: true })
     assert.deepEqual(preflight?.sql_recovery_required, [recovery_sql])

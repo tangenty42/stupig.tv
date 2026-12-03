@@ -1,6 +1,7 @@
+import type { ContentStoryBody } from '@shared/types/content'
 import { expect } from '@playwright/test'
 import sharp from 'sharp'
-import { create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_query, create_story, draft_timeout, login, markdown, ready, test } from '../support/e2e-browser'
 
 type CoverDecodeWindow = Window & { __COVER_DECODE__?: { native_ready: boolean, completed: boolean, release: () => void } }
 
@@ -168,7 +169,8 @@ test('the rated story banner stays full width from SSR through hydration and lat
   const body = markdown(title, 'A story with a delayed cover').replace('labels:', `cover: ${cover_url}\nlabels:`)
   await page.getByRole('textbox', { name: '档案 STML 编辑器' }).fill(body)
   await page.getByRole('button', { name: '发布', exact: true }).click()
-  await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await content_query<ContentStoryBody>(page, 'getStoryBody', { id: Number(id) })).html?.meta.cover, { timeout: draft_timeout })
+    .toMatchObject({ status: 'ready', url: cover_url })
 
   const scripts = Promise.withResolvers<void>()
   const cover = Promise.withResolvers<void>()
