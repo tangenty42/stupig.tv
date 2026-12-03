@@ -12,6 +12,11 @@ on:
         required: true
         default: false
         type: boolean
+      confirm_temporary_trigger_creation:
+        description: Authorize temporarily enabling MySQL trigger creation for this maintenance run
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-production
@@ -26,14 +31,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Validate approval
+        id: approval
         env:
           PLAN_ID: ${{ inputs.plan_id }}
           CONFIRM: ${{ inputs.confirm_maintenance }}
+          CONFIRM_TEMPORARY_TRIGGER_CREATION: ${{ inputs.confirm_temporary_trigger_creation }}
         run: |
           [[ "$PLAN_ID" =~ ^[a-f0-9]{64}$ ]] && [ "$CONFIRM" = true ] || {
             echo 'A valid plan and explicit maintenance confirmation are required.' >&2
             exit 1
           }
+          case "$CONFIRM_TEMPORARY_TRIGGER_CREATION" in
+            true|false) ;;
+            *) echo 'Temporary trigger creation confirmation must be true or false.' >&2; exit 1 ;;
+          esac
+          printf 'confirm_temporary_trigger_creation=%s\n' "$CONFIRM_TEMPORARY_TRIGGER_CREATION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -106,6 +118,7 @@ jobs:
         id: execute
         env:
           PLAN_ID: ${{ inputs.plan_id }}
+          CONFIRM_TEMPORARY_TRIGGER_CREATION: ${{ steps.approval.outputs.confirm_temporary_trigger_creation }}
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_USER: ${{ vars.SSH_USER }}
@@ -118,6 +131,7 @@ jobs:
           set -euo pipefail
           {
             printf 'DEPLOY_EXECUTION_ID=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'export CONFIRM_TEMPORARY_TRIGGER_CREATION=%s\n' "$CONFIRM_TEMPORARY_TRIGGER_CREATION"
             printf 'ACR_USERNAME=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$ACR_USERNAME" | base64 -w0)"
             printf 'ACR_PASSWORD=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$ACR_PASSWORD" | base64 -w0)"
             printf 'MYSQL_BACKUP_CONTAINER=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$MYSQL_BACKUP_CONTAINER" | base64 -w0)"

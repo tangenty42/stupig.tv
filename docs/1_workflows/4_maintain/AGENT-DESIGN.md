@@ -207,6 +207,8 @@ pnpm content:reset:dev '--manifest=.nuxt/content-reset/替换为记录文件名.
 
 当前自动备份适配同主机的 Docker MySQL。默认容器名取应用 DB host；若它是网络别名，通过仓库 Variable `MYSQL_BACKUP_CONTAINER` 指定真实容器名。容器须提供 `MYSQL_ROOT_PASSWORD`，实际 MySQL UUID 须与计划一致，目标库须没有其他连接。当前适配器只接受 InnoDB 基表，且没有视图、触发器、存储程序、事件或跨库外键；远程数据库或其他结构需要专用方案。
 
+计划包含正文版本触发器 `20261201111309_content_body_revision_trigger.sql` 时，Maintenance Deploy 另需确认 `confirm_temporary_trigger_creation`。验证备份并完成前置迁移后，部署脚本核对批准计划中的 MySQL UUID。若实例开启 binlog 且限制创建触发器，脚本只在执行该条迁移期间临时打开 `log_bin_trust_function_creators`。迁移退出后先恢复并核对原值，再继续后续迁移或启动服务。设置的原值和复核结果见本次恢复目录的 `temporary-trigger-creation.txt`。异常退出后若缺少恢复记录，保持停写并在同一 MySQL 实例核对原值。
+
 备份位于服务器部署目录的 `.release-plans/<plan_id>/recovery-*`：
 
 | 文件 | 用途 |
