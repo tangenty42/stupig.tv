@@ -1,23 +1,25 @@
-// Autocompletion sources for the story markdown editor: `@story` references,
-// attachment file names, front-matter `label:` tags and blockquote alert
-// markers, plus the lucide type icons injected into the completion list.
+// Archive completion sources and shared business presentation for the editor menu.
 import type { Completion, CompletionResult } from '@codemirror/autocomplete'
 import type { EditorState } from '@codemirror/state'
 import type { Tooltip } from '@codemirror/view'
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
+import type { ResourceCompletionContext, StoryHtmlEditorOptions, StoryHtmlResourceOption } from '../../../../../prototypes/story-html/src/editor'
 import type { ContentItemPresentation } from '~/features/content/attachments/presentation'
 import { autocompletion, closeCompletion, CompletionContext, completionStatus, startCompletion } from '@codemirror/autocomplete'
 import { syntaxTree } from '@codemirror/language'
 import { Prec, StateEffect, StateField } from '@codemirror/state'
 import { EditorView, keymap, showTooltip } from '@codemirror/view'
 import { html_no_markdown_tags } from '@shared/content-html'
-import { attachment_folder_of, compare_attachment_items } from '@shared/content-markdown'
+import { attachment_base_name, attachment_folder_of, compare_attachment_items } from '@shared/content-markdown'
 import { attachment_ref_scheme, content_name_key, format_attachment_ref, format_story_ref, story_ref_scheme } from '@shared/content-reference'
 import { content_rating_tiers, pinned_label, rating_label } from '@shared/types/content'
 import { content_attachment_markdown, content_folder_markdown } from '~/features/content/attachments/drag'
 import { attachment_item_presentation, draft_unused_attachment_label, folder_item_presentation, unused_attachment_class, unused_attachment_icon } from '~/features/content/attachments/presentation'
 import { attachment_can_read, attachment_is_restricted, file_icon_names } from '~/features/content/attachments/rules'
 import { alert_labels, alert_types } from '~/features/content/markdown/alerts'
+import { storyHtmlReferenceCompletionContext } from '../../../../../prototypes/story-html/src/editor'
+import { archiveSpecialLabels } from '../../../../../prototypes/story-html/src/labels'
+import { archiveProtocol, formatArchiveReference } from '../../../../../prototypes/story-html/src/references'
 
 interface ReferenceCompletion extends Completion {
   presentation: ContentItemPresentation
@@ -298,6 +300,9 @@ const completion_icon_by_type: Record<string, string> = {
   image: 'lucide:image',
   folder: 'lucide:folder',
   keyword: 'lucide:tag',
+  tag: 'lucide:code-xml',
+  property: 'lucide:sliders-horizontal',
+  warning: 'lucide:triangle-alert',
 }
 export const completion_icon_names = [... new Set([
   ... Object.values(completion_icon_by_type),
@@ -372,7 +377,7 @@ interface CompletionSourceStatus {
   tooltip: Tooltip | null
 }
 
-function completion_source_status(sources: EditorCompletionSources) {
+function completion_source_status(sources: EditorCompletionSources, messages = completion_source_messages, legacy_shortcuts = true) {
   const field = StateField.define<CompletionSourceStatus>({
     create: () => ({ focused: false, dismissed: false, message: '', tooltip: null }),
     update(value, transaction) {
@@ -389,7 +394,7 @@ function completion_source_status(sources: EditorCompletionSources) {
           dismissed = effect.value
         }
       }
-      const message = completion_source_messages(transaction.state, sources).join('\n')
+      const message = messages(transaction.state, sources).join('\n')
       if (message !== value.message)
         dismissed = false
       const pos = transaction.state.selection.main.head
@@ -423,9 +428,9 @@ function completion_source_status(sources: EditorCompletionSources) {
     field,
     EditorView.focusChangeEffect.of((_state, focused) => completion_status_focus.of(focused)),
     Prec.highest(keymap.of([
-      { key: 'Ctrl-Space', run: start },
-      // Windows input handling can consume the default Ctrl+Space.
-      { key: 'Ctrl-Shift-Space', run: start },
+      ... (legacy_shortcuts
+        ? [{ key: 'Ctrl-Space', run: start }, { key: 'Ctrl-Shift-Space', run: start }]
+        : [{ key: 'Alt-/', run: start, preventDefault: true }]),
       { key: 'Escape', run: (view) => {
         if (! view.state.field(field).tooltip)
           return false
@@ -447,12 +452,18 @@ export function refresh_completion_sources(view: EditorView) {
 
 export function create_completion_extensions(sources: EditorCompletionSources) {
   return [completion_source_status(sources), autocompletion({
-    compareCompletions: compare_reference_completions,
     override: [
       reference_completion_source(sources),
       label_completion_source(sources),
       alert_marker_completion_source,
     ],
+    ... completion_menu(sources),
+  })]
+}
+
+function completion_menu(sources: EditorCompletionSources): NonNullable<StoryHtmlEditorOptions['completion']>['menu'] {
+  return {
+    compareCompletions: compare_reference_completions,
     // The library's own icon renderer renders a `cm-completionIcon-<type>`
     // element for every option, and only known type names get a glyph through
     // its stylesheet — for the rest it is an empty box that still takes
@@ -471,5 +482,101 @@ export function create_completion_extensions(sources: EditorCompletionSources) {
       render: completion => sources.referenced_paths ? render_unused_marker(completion, sources.referenced_paths()) : null,
       position: 90,
     }],
-  })]
+  }
+}
+
+function html_completion_source_messages(state: EditorState, sources: EditorCompletionSources) {
+  const stories_failure = sources.stories_failure?.()
+  const attachments_failure = sources.attachments_failure?.()
+  if (! stories_failure && ! attachments_failure)
+    return []
+  const completion = storyHtmlReferenceCompletionContext(state)
+  if (! completion)
+    return []
+  const messages: string[] = []
+  const label = completion.mode === 'label'
+  const include = label ? { stories: ! completion.query.startsWith('/'), attachments: false } : html_completion_sources(completion)
+  if (include.stories && stories_failure)
+    messages.push(stories_failure === 'refresh' ? '档案列表更新失败' : '档案来源暂不可用')
+  if (include.attachments && attachments_failure)
+    messages.push(attachments_failure === 'refresh' ? '附件列表更新失败' : '附件来源暂不可用')
+  return messages
+}
+
+function html_completion_sources({ mode, tag, query }: ResourceCompletionContext) {
+  const scheme = archiveProtocol(query)
+  const images = mode === 'cover'
+  const media = tag === 'file-card' || tag === 'image-card'
+  const player = tag === 'iframe-card'
+  const story = tag === 'story-card'
+  return {
+    stories: ! player && ! images && ! media && (story || scheme !== 'att'),
+    attachments: ! player && ! story && scheme !== 'content',
+    images,
+  }
+}
+
+export function create_story_html_completion(sources: EditorCompletionSources) {
+  const resources = (context: ResourceCompletionContext) => {
+    const include = html_completion_sources(context)
+    const path = context.query.replace(/^(?:att|content):(?:\/\/)?/iu, '')
+    const query = content_name_key(path)
+    const matches = (name: string) => content_name_key(name).includes(query)
+    const options: (StoryHtmlResourceOption & Pick<ReferenceCompletion, 'presentation' | 'attachment_key'>)[] = []
+    if (include.stories) {
+      for (const story of sources.stories()) {
+        const src = story.id !== sources.story_id() && matches(story.title) && formatArchiveReference('content', story.title)
+        if (src) {
+          options.push({
+            src, label: story.title, kind: 'story', type: 'story', section: story_section,
+            presentation: { icon: 'lucide:book-open', tone: 'muted' },
+          })
+        }
+      }
+    }
+    if (include.attachments && ! path.startsWith('/') && ! path.includes('//')) {
+      const parent = content_name_key(attachment_folder_of(path) ?? '')
+      const basename = content_name_key(attachment_base_name(path))
+      const in_parent = (name: string) => content_name_key(attachment_folder_of(name) ?? '') === parent
+        && content_name_key(attachment_base_name(name)).includes(basename)
+      const attachments: typeof options = []
+      for (const folder of sources.folders()) {
+        const src = in_parent(folder) && formatArchiveReference('att', folder)
+        if (src) {
+          const label = attachment_base_name(folder)
+          attachments.push({
+            src, label, displayLabel: label, kind: 'file', type: 'folder', directory: true, section: attachment_section,
+            attachment_key: content_name_key(folder), presentation: folder_item_presentation(),
+          })
+        }
+      }
+      for (const attachment of sources.attachments()) {
+        const { file_name, is_image } = attachment
+        if ((include.images && ! is_image) || (context.mode === 'cover' && attachment.is_private))
+          continue
+        const src = in_parent(file_name) && formatArchiveReference('att', file_name)
+        if (src) {
+          const label = attachment_base_name(file_name)
+          attachments.push({
+            src, label, displayLabel: label, kind: is_image ? 'image' : 'file', type: is_image ? 'image' : 'file', section: attachment_section,
+            attachment_key: content_name_key(file_name), presentation: attachment_item_presentation(attachment),
+          })
+        }
+      }
+      options.push(... attachments.sort(compare_reference_completions))
+    }
+    return options
+  }
+  const completion: StoryHtmlEditorOptions['completion'] = {
+    resources,
+    labels: ({ query }) => {
+      if (query.startsWith('/'))
+        return archiveSpecialLabels.map(label => ({ label, type: 'keyword' }))
+      const labels = new Set(sources.stories().filter(story => story.id !== sources.story_id())
+        .flatMap(story => story.labels.filter(label => ! label.startsWith('#'))))
+      return [... labels].sort((a, b) => a.localeCompare(b, 'zh-CN')).map(label => ({ label, type: 'keyword' }))
+    },
+    menu: completion_menu(sources),
+  }
+  return { completion, status: completion_source_status(sources, html_completion_source_messages, false) }
 }

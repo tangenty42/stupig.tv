@@ -8,6 +8,18 @@ import { useContentStories, useContentStory } from './stories'
 
 const server_story = { id: 1, title: 'server' } as ContentStorySummary
 const client_story = { id: 2, title: 'client' } as ContentStorySummary
+
+function story_body(id: number, body: string): ContentStoryBody {
+  const title = `story-${id}`
+  return {
+    id, title, labels: [], event_precision: 'day', event_dates: [], created_at: '', updated_at: '', desc: null,
+    cover: null, cover_label: null, cover_version: null, cover_url: null,
+    html: { meta: { title }, nodes: [{ type: 'text', text: body }] },
+    referenced_attachments: [], title_revision: 1, revision: 1, namespace_revision: 0,
+    has_private: false, private_readable: false, viewer_key: 'anon', representation_version: 'v1',
+  }
+}
+
 let app: { isHydrating: boolean, hook: (name: string, callback: () => void) => () => void }
 let hooks: Map<string, () => void>
 let states: Map<string, ReturnType<typeof ref>>
@@ -33,7 +45,7 @@ beforeEach(() => {
     }
   })
   list_stories = vi.fn(async () => [client_story])
-  get_story_body = vi.fn(async id => ({ id, title: `story-${id}`, markdown: 'saved' } as ContentStoryBody))
+  get_story_body = vi.fn(async (id: number) => story_body(id, 'saved'))
   toast_error = vi.fn()
   app = {
     isHydrating: false,
@@ -141,7 +153,7 @@ describe('content stories query', () => {
   it('shares a confirmed missing story and does not toast its 404', async () => {
     const first = useContentStory(ref('7'))
     await first.ready
-    expect(first.story.value?.markdown).toBe('saved')
+    expect(first.story.value?.html?.nodes).toEqual([{ type: 'text', text: 'saved' }])
 
     get_story_body.mockRejectedValue({ status: 404 })
     await listeners.get('content_story:7')!()
@@ -153,6 +165,19 @@ describe('content stories query', () => {
     expect(second.story.value).toBeNull()
     expect(get_story_body).toHaveBeenCalledTimes(2)
     expect(toast_error).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the projected body when attachment or linked-story metadata changes', async () => {
+    const query = useContentStory(ref('7'))
+    await query.ready
+
+    get_story_body.mockResolvedValueOnce(story_body(7, 'attachment update'))
+    await listeners.get('content_attachments:7')!()
+    expect(query.story.value?.html?.nodes).toEqual([{ type: 'text', text: 'attachment update' }])
+
+    get_story_body.mockResolvedValueOnce(story_body(7, 'linked story update'))
+    await listeners.get('content_stories:all')!()
+    expect(query.story.value?.html?.nodes).toEqual([{ type: 'text', text: 'linked story update' }])
   })
 
   it('keeps the first-load failure visible during automatic retry and clears it on recovery', async () => {
@@ -184,9 +209,9 @@ describe('content stories query', () => {
       expect(query.loading.value).toBe(false)
       expect(query.error.value).toBe(true)
 
-      retry.resolve({ id: 7, markdown: 'recovered' } as ContentStoryBody)
+      retry.resolve(story_body(7, 'recovered'))
       await new Promise<void>(resolve => setTimeout(resolve, 0))
-      expect(query.story.value?.markdown).toBe('recovered')
+      expect(query.story.value?.html?.nodes).toEqual([{ type: 'text', text: 'recovered' }])
       expect(query.error.value).toBe(false)
       expect(toast_error).toHaveBeenCalledOnce()
     }
@@ -202,7 +227,7 @@ describe('content stories query', () => {
     get_story_body.mockRejectedValue(failure)
 
     await listeners.get('content_story:7')!()
-    expect(query.story.value?.markdown).toBe('saved')
+    expect(query.story.value?.html?.nodes).toEqual([{ type: 'text', text: 'saved' }])
     expect(query.error.value).toBe(true)
     expect(toast_error).toHaveBeenCalledWith(failure)
   })

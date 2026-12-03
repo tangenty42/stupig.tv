@@ -192,7 +192,7 @@ it('keeps the extension and .good marker locked while pasting a renamed image', 
   }
 })
 
-it('cleans illegal characters from the pasted default stem and suffix before submitting', async () => {
+it('cleans illegal pasted name characters while preserving interior spaces', async () => {
   const wrapper = await mountSuspended(EditPage, {
     route: '/content/7/edit',
     attachTo: document.body,
@@ -212,10 +212,10 @@ it('cleans illegal characters from the pasted default stem and suffix before sub
     editor.vm.$emit('files-pasted', [{ file, file_name: file.name }], null)
     await nextTick()
     const body = new DOMWrapper(document.body)
-    expect((body.get('input[aria-label="附件名称"]').element as HTMLInputElement).value).toBe('屏_幕_截图')
+    expect((body.get('input[aria-label="附件名称"]').element as HTMLInputElement).value).toBe('屏 幕_截图')
     expect(body.get('[aria-label="固定后缀"]').text()).toBe('.png__')
     await body.get('input[aria-label="附件名称"]').trigger('keydown.enter')
-    expect(start_uploads).toHaveBeenLastCalledWith([expect.objectContaining({ file, file_name: '屏_幕_截图.png__' })])
+    expect(start_uploads).toHaveBeenLastCalledWith([expect.objectContaining({ file, file_name: '屏 幕_截图.png__' })])
   }
   finally {
     wrapper.unmount()

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -24,8 +24,9 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
   const prefix = join(resolve(tmpdir()), 'stupig-regexp-')
   const directory = await mkdtemp(prefix)
   try {
-    const entry = join(directory, 'entry.js')
-    await writeFile(entry, String.raw`const emoji = /^\p{RGI_Emoji}$/v; globalThis.result = [emoji.test(input.emoji), emoji.test(input.word), /^[\p{Mark}\p{Control}]+$/v.test(input.combining)]`)
+    const entry = join(directory, 'entry.mjs')
+    const emoji_matcher = await readFile(new URL('../../app/features/content/markdown/editor/emoji-boundaries.mjs', import.meta.url), 'utf8')
+    await writeFile(entry, `${emoji_matcher}\n${String.raw`globalThis.result = [[...match_emoji(input.text)].map(match => [match.index, match[0]]), /^[\p{Mark}\p{Control}]+$/v.test(input.combining)]`}`)
     const bundles = await build({
       configFile: false,
       logLevel: 'silent',
@@ -43,7 +44,7 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
       // have been semantically compiled before it reaches this constructor.
       const compiled = await transform(chunk.code, { format: 'iife', target: 'chrome80' })
       const context = {
-        input: { emoji: '👨‍👩‍👧‍👦', word: '中文', combining: '\u0301' },
+        input: { text: '1👨‍👩‍👧‍👦中文1️⃣🇨🇳', combining: '\u0301' },
         result: undefined,
         RegExp: legacy_regexp,
         // The browser's module loader owns Vite's modern capability probe.
@@ -55,7 +56,7 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
         System: { register(_dependencies: string[], declare: () => { execute: () => void }) { declare().execute() } },
       }
       runInNewContext(compiled.code, context, { timeout: 1000 })
-      expect(context.result).toEqual([true, false, true])
+      expect(context.result).toEqual([[[1, '👨‍👩‍👧‍👦'], [14, '1️⃣'], [17, '🇨🇳']], true])
     }
   }
   finally {

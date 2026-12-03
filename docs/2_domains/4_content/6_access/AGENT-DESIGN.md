@@ -15,7 +15,7 @@
 | `config/esa/content-auth.mjs` | ESA 边缘函数：验签名，再回调本站鉴权 |
 | `server/api/hooks/esa/authorize.post.ts`、`server/services/content/edge-read.service.ts` | 鉴权回调 `authorize_edge_read` |
 | `server/services/content-attachments.service.ts` 的 `format_row`、`attachment_object_url`、`attachment_access_version` | 下发给前端的附件数据和固定链接 |
-| `server/shared/content-placeholder.ts` | 无权时的占位文字，样式见 [SID#2.4.2.AGENT-DESIGN](../2_markdown/AGENT-DESIGN.md#统一占位) |
+| `server/shared/content-html-view.ts`、`server/shared/content-placeholder.ts` | STML 权限投影和占位文字，样式见 [STML 统一占位](../2_STML/AGENT-DESIGN.md#统一占位) |
 
 ## 谁能读
 
@@ -71,8 +71,8 @@
 
 ## 无权时的显示
 
-- 正文里的 `<good>` 内容在服务端换成占位“你无权查看此处的机密内容”（`redact_private_content`），原文不出服务端；
-- 无权、且没有删减版的机密附件卡片和图片，渲染成占位“你无权查看此处的机密附件”；有删减版时渲染删减版，见 [SID#2.4.2.AGENT-DESIGN](../2_markdown/AGENT-DESIGN.md#正文里的机密附件)；
+- `buildPublicContentHtmlBody` 裁去正文 `<good>` 的属性及其内容，`projectContentHtml` 在相应位置给出占位『你无权查看此处的机密内容』。无权读机密的详情请求只收到裁剪后的投影。
+- 无权、且没有删减版的机密附件卡片和图片，渲染成占位『你无权查看此处的机密附件』。有权读删减版时渲染删减版，见 [STML 正文里的机密附件](../2_STML/AGENT-DESIGN.md#正文里的机密附件)。
 - 档案详情页也展示附件目录。机密条目的名称和项目正常显示，能打开、预览或下载的内容随读取权限决定。
 - 双击附件行或按 Enter 时先判断当前读取权限。无权打开机密附件且有删减版时，提示「你**无权打开此机密附件**，但可查看其删减版~」。无删减版时提示「无权打开此机密附件！」。
-- 前端收到机密权限变化后，正文按当前权限处理目录快照中的附件引用。有公开删减版时换成删减版，否则换成无权占位。点击正文中仍指向已知不可读机密地址的普通链接时拦截导航并提示「无权打开此机密附件！」。固定链接的服务端鉴权按请求时的权限执行。
+- 详情页收到读取权限变化时按当前权限重新请求正文。机密读取权限撤销后，旧的完整正文在新投影到位前退出显示。固定链接的服务端鉴权按请求时的权限执行。

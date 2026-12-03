@@ -60,12 +60,12 @@ it('sanitizes the initial model value on mount', async () => {
   expect(wrapper.emitted('update:modelValue')?.at(- 1)).toEqual(['x_y_z'])
 })
 
-it('filters illegal characters out of the locked suffix as well', async () => {
+it('replaces forbidden characters in the locked suffix and preserves an internal space', async () => {
   const wrapper = await mountSuspended(MyFileNameInput, {
-    props: { modelValue: '封面', suffix: '.png: ' },
+    props: { modelValue: '封面', suffix: '.p ng:\t' },
   })
   wrappers.push(wrapper)
-  expect(wrapper.get('[aria-label="固定后缀"]').text()).toBe('.png__')
+  expect(wrapper.get('[aria-label="固定后缀"]').text()).toBe('.p ng__')
 })
 
 it('renders a locked suffix separately and forwards input attributes and model events', async () => {

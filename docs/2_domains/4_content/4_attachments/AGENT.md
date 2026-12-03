@@ -53,7 +53,7 @@
 | 改动 | 验证 |
 | --- | --- |
 | `Workspace.vue` 文件夹改名涉及 `.good` 时显示提醒 | 组件测试通过 |
-| 2026-11-22：[复制和插入 Markdown](AGENT-DESIGN.md#复制和插入-markdown)共用引用生成；选区包含文件夹时统一选择展开方式，编辑器跟踪等待选择期间移动的落点 | 定向单测 186 项、组件测试 45 项通过；未跑浏览器验收 |
+| 2026-11-22：[复制和插入 Markdown](AGENT-DESIGN.md#复制和插入-stml)共用引用生成；选区包含文件夹时统一选择展开方式，编辑器跟踪等待选择期间移动的落点 | 定向单测 186 项、组件测试 45 项通过；未跑浏览器验收 |
 | `attachment_privacy` 判定删减版；`finish_namespace_change` 重算 `is_private`；上传受理按公开受理删减版名 | 新增单元测试；单元测试 1328 项通过 |
 | 服务端 `privacy-confirmation.ts` 在附件操作和上传受理中判定机密状态变化，未确认时返回 `PRIVACY_CONFIRMATION`；客户端 `PrivacyConfirm.vue` 列出变化，「继续」带 `privacy_digest` 重交；删除了客户端预测 `privacy-effects.ts` 和各对话框里的提示 | 新增 2 项服务端测试，原有服务端测试改为先确认再提交；`pnpm exec vitest run --project app --project server` 2098 项通过，4 项失败为无关的 `[trpc].test.ts`（环境）和 markdown `language.test.ts`；`MyContent` 组件测试 64 项通过；eslint 通过 |
 | `upload-admission.service.ts` 逐个报出文件夹内的问题，并返回 `group_targets`；全选跳过时跳过整个文件夹 | 新增 2 项服务端测试，56 项通过 |
@@ -61,7 +61,7 @@
 | 2026-11-22：冲突机制改为目录重名不算冲突。上传受理的文件根检查只对文件行提起冲突，同名的已有目录改为合并（文件进入已有目录）；`workspace-command.service.ts` 的改名/移动/设为机密把目录移到同名目录位置时合并，子项按普通 item 规划（重名文件仍报 `name_conflict`，重名子目录递归合并），被跳过的子项留在原目录，源目录清空后才删除；合并掉的目录通过 `finish_namespace_change` 的 `folder_moves` 让正文引用跟随，不变成删除提示；新建文件夹保持服务端冲突兜底，前端确定按钮在目标已有同名目录或同名文件时禁用。前端 `project_workspace_commands` 对目录合并跳过预计投影，等回执替换整棵树。`Resolve.vue` 的下拉框恢复 PrimeVue 默认尺寸 | `workspace-command.service.test.ts` 新增合并、合并内文件冲突、移动合并、引用跟随、目录撞文件、新建目录冲突回归；`upload-publication.service.test.ts` 把同名目录上传改为合并；`workspace-model.test.ts` 与 `Workspace.nuxt.test.ts` 覆盖合并投影与新建目录禁用；服务端 content/shared 712 项、前端 attachments/uploads 235 项、`MyContent` 组件测试通过；变更文件 eslint 通过 |
 | 2026-11-22：待处理项位置与预计状态。`workspace-model.ts` 的 `project_workspace_rows` 把准备中的上传行按目标路径挂到已存在的目录；目标目录尚不存在（目录上传受理前、新文件夹未同步到）时按路径逐级合成 `pending-folder:` 目录行（无 node、不可编辑、始终展开），不再在根目录显示带 `/` 的整条路径。replace/redact 准备阶段即隐藏原文件、取消后原样恢复；新增 `workspace_deepest_folder_id` 与 `project_workspace_commands`。`panel.ts` 为待处理行自动展开最深已存在祖先目录及其上级，改名/移动命令在发出后立即按预计目录与名称投影（含文件夹子孙），收到成功回执采用服务器结果，`BATCH_REJECTED`、`PRIVACY_CONFIRMATION` 及其他明确 4xx 拒绝立即回到原位置原名，结果未知时保留预计状态并在行上标记『结果待确认』、沿用原 `request_id` 重试。`admission.ts` 的准备项携带 purpose/source/replacement 以支持替换隐藏。合成目录行与待处理项同组，不能与普通项混选，右键无菜单 | `workspace-model.test.ts`、`panel.test.ts` 新增投影、展开、合成目录、替换、结果待确认回归；单元 142 项、`MyContent` 组件测试 53 项通过；nuxt typecheck 仅剩既有 `browser-upload.test.ts` 类型错误；变更文件 eslint 通过 |
 | `Resolve.vue` 选项「只重试」，按钮「提交」 | Resolve 组件测试 13 项通过；eslint、vue-tsc 通过 |
-| 服务端下发 `is_redaction`，`presentation.ts` 按机密、删减版、公开三种出图标和颜色；`PrivacyConfirm.vue` 显示变化前后的标记；上传行用 `attachment_upload_privacy` 判定删减版；正文卡片和图片标条改配色（见 [SID#2.4.2.AGENT](../2_markdown/AGENT.md)） | markdown 与 attachments 单元测试 401 项通过（含新增上传行判定）；`MyContent` 组件测试 64 项通过；eslint 通过；typecheck 只剩 3 个已有错误 |
+| 服务端下发 `is_redaction`，`presentation.ts` 按机密、删减版、公开三种出图标和颜色；`PrivacyConfirm.vue` 显示变化前后的标记；上传行用 `attachment_upload_privacy` 判定删减版；正文卡片和图片标条改配色（见 [SID#2.4.2.AGENT](../2_STML/AGENT.md)） | markdown 与 attachments 单元测试 401 项通过（含新增上传行判定）；`MyContent` 组件测试 64 项通过；eslint 通过；typecheck 只剩 3 个已有错误 |
 | 2026-11-23：列表“+”菜单和文件夹右键菜单共用 `attachment_add_menu_items()`；上传准备中禁用上传和上传文件夹，但仍可新建文件夹，根目录“+”按钮继续整体禁用 | `list-interaction.test.ts` 16 项、附件 List/Workspace 组件测试 39 项通过；定向 ESLint 与 `git diff --check` 通过 |
 | 2026-11-23：UI-B06 上传准备行在单文件错误为空时显示整批受理错误。正文和悬停提示共用失败文案 | Workspace 和 Card 的 49 项组件测试通过，覆盖原因回退、单文件错误优先、无原因时的简短文案，以及受理错误清除后恢复进度 |
 

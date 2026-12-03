@@ -36,19 +36,22 @@ const content_story_update = z.object({
 
 const draft_id = z.string().regex(/^[a-f0-9]{32}$/)
 const draft_lease = z.object({ page_id: draft_id, epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), token: z.string().regex(/^[a-f0-9]{64}$/) })
+const draft_source_format = z.literal('archive-html', { error: '档案编辑器已升级，请刷新页面后重试' })
 export const draft_schema = {
   create: z.object({ request_id: draft_id }),
   get: z.object({ id: draft_id.optional(), story_id: z.number().int().positive().optional(), lease: draft_lease.optional() }).refine(value => !! value.id !== !! value.story_id, '必须指定一份草稿'),
-  acquire: z.object({ id: draft_id, expected_epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), page_id: draft_id, token: z.string().regex(/^[a-f0-9]{64}$/) }),
+  acquire: z.object({ id: draft_id, expected_epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), page_id: draft_id, token: z.string().regex(/^[a-f0-9]{64}$/), source_format: draft_source_format })
+    .transform(({ source_format: _source_format, ... input }) => input),
   command: z.object({
-    id: draft_id, lease: draft_lease, seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    id: draft_id, lease: draft_lease, seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), source_format: draft_source_format,
     kind: z.enum(['sync', 'release', 'publish', 'reset', 'delete']),
     markdown: z.string().max(settings.app.content.story.markdownMaxBytes * 2).optional(),
     base_namespace_revision: z.number().int().nonnegative().nullable().default(null),
     base_title_revision: z.number().int().nonnegative().nullable().default(null),
     expected_revision: z.number().int().positive().optional(),
     confirm_reference_history: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  }).refine(value => (value.markdown === undefined || ['sync', 'release'].includes(value.kind)) && (! ['publish', 'reset'].includes(value.kind) || value.expected_revision !== undefined), '草稿命令与正文或确认版本不匹配'),
+  }).refine(value => (value.markdown === undefined || ['sync', 'release'].includes(value.kind)) && (! ['publish', 'reset'].includes(value.kind) || value.expected_revision !== undefined), '草稿命令与正文或确认版本不匹配')
+    .transform(({ source_format: _source_format, ... input }) => input),
 }
 
 export const api_schema = {

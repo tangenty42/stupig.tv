@@ -34,6 +34,99 @@ function parse(source: string) {
   return { state, tree, nodes }
 }
 
+it('highlights the recovered fullwidth-punctuation pair at its source position in an HTML image caption', () => {
+  const ordinary = '**队际交替、队内轮换**'
+  const recovered = '**『团队协作』模式**'
+  const caption = `<ul><li>前一项</li><li>回合制：回合轮转有 ${ordinary} 两个层次🔁，参考《币战·经典》的${recovered}</li><li>后一项</li></ul>`
+  const body = `![${caption}](att://足球01.png)`
+  const source = metadata + body
+  const { nodes, tree } = parse(source)
+  const spans = [ordinary, recovered].map((text) => {
+    const from = source.indexOf(text)
+    return { name: 'StrongEmphasis', from, to: from + text.length, text }
+  })
+  expect(nodes.filter(node => node.name === 'StrongEmphasis')).toEqual(spans)
+
+  const highlighted: string[] = []
+  highlightTree(tree, classHighlighter, (from, to, classes) => {
+    if (classes.includes('tok-strong'))
+      highlighted.push(source.slice(from, to))
+  })
+  expect(highlighted.join('')).toContain('『团队协作』模式')
+  expect(md.render(body)).toContain('的<strong>『团队协作』模式</strong>')
+})
+
+it('keeps both layers of recovered triple emphasis and ordinary nesting inside HTML wrappers', () => {
+  const body = '<div>\n前***『外 *里*』***后\n</div>'
+  const { nodes } = parse(metadata + body)
+  expect(nodes.filter(node => node.name === 'Emphasis' || node.name === 'StrongEmphasis').map(({ name, text }) => [name, text])).toEqual([
+    ['Emphasis', '***『外 *里*』***'],
+    ['StrongEmphasis', '**『外 *里*』**'],
+    ['Emphasis', '*里*'],
+  ])
+  expect(md.render(body)).toContain('前<em><strong>『外 <em>里</em>』</strong></em>后')
+})
+
+it('recovers asterisk emphasis and strong emphasis within a Markdown link label', () => {
+  const body = '[前*『斜体』* 后与前**『粗体』**后](att://old.txt)'
+  const { nodes } = parse(metadata + body)
+  expect(nodes.filter(node => node.name === 'Emphasis' || node.name === 'StrongEmphasis').map(({ name, text }) => [name, text])).toEqual([
+    ['Emphasis', '*『斜体』*'],
+    ['StrongEmphasis', '**『粗体』**'],
+  ])
+  expect(md.render(body)).toContain('前<em>『斜体』</em> 后与前<strong>『粗体』</strong>后')
+})
+
+it.each(['', '!'])('uses the same emphasis boundaries inside a direct label with prefix %j', (prefix) => {
+  const label = '**『里』**'
+  const body = `${prefix}[前${label}](/image.png)`
+  expect(parse(metadata + body).nodes.filter(node => node.name === 'StrongEmphasis').map(node => node.text)).toEqual([label])
+  expect(md.render(body, { images: [] })).toContain('<strong>『里』</strong>')
+})
+
+it.each([
+  '[字**『里面』](/image.png)外**后',
+  '![字**『里面』](/image.png)外**后',
+  '前**『外面』[字**后](/image.png)',
+  '前**『外面』![字**后](/image.png)',
+])('keeps emphasis from crossing a direct link or image label in %s', (body) => {
+  const { nodes } = parse(metadata + body)
+  expect(nodes.some(node => node.name === 'Link' || node.name === 'Image')).toBe(true)
+  expect(nodes.some(node => node.name === 'StrongEmphasis')).toBe(false)
+  expect(md.render(body, { images: [] })).not.toContain('<strong>')
+})
+
+it('preserves the recovered range inside private and carousel spans nested in a caption', () => {
+  const pair = '**『嵌套』**'
+  const body = `![<good>前<carousel>中${pair}尾</carousel>后</good>](att://足球01.png)`
+  const source = metadata + body
+  const { nodes } = parse(source)
+  const from = source.indexOf(pair)
+  expect(nodes.filter(node => node.name === 'StrongEmphasis')).toEqual([
+    { name: 'StrongEmphasis', from, to: from + pair.length, text: pair },
+  ])
+  expect(md.render(body)).toContain('中<strong>『嵌套』</strong>尾')
+})
+
+it('keeps ordinary delimiter partners and does not highlight syntax inside literal contexts', () => {
+  const source = metadata + [
+    '**保留**『原文』**',
+    '前*『斜体』*后与前**『粗体』**后',
+    '前**(半角)**后',
+    '前_『下划线』_后',
+    '前~~『删除线』~~后',
+    String.raw`前\*\*『转义』\*\*后`,
+    '`前**『代码』**后`',
+    '<span title="前**『属性』**后">内容</span>',
+    '[链接](https://example.com/**『地址』**)',
+  ].join('\n\n')
+  const { nodes } = parse(source)
+  expect(nodes.filter(node => ['StrongEmphasis', 'Emphasis', 'Strikethrough'].includes(node.name)).map(node => node.text))
+    .toEqual(['**保留**', '*后与前*'])
+  expect(nodes.find(node => node.name === 'InlineCode')?.text).toBe('`前**『代码』**后`')
+  expect(nodes.find(node => node.name === 'URL')?.text).toBe('https://example.com/**『地址』**')
+})
+
 it('keeps both links in the documented nested attachment label at their exact source positions', () => {
   const inner = '[<good>对的对的</good> 这期神了](att://刀剑神域_16.5章.txt)'
   const outer = `[${inner}](att://懒得编名字了.txt)`
@@ -58,16 +151,14 @@ it('groups a complex label and destination without mistaking other brackets for 
   expect(nodes.find(node => node.name === 'LinkTitle')?.text).toBe('\'标题\'')
 })
 
-it.each([
-  ['[字[括]标题][out]', '[out]: att://b', ['[out]']],
-  ['[[内][inner]][outer]', '[inner]: att://a\n[outer]: att://b', ['[inner]', '[outer]']],
-  ['[字\\[括\\]][]', '[字\\[括\\]]: att://b', ['[]']],
-])('keeps reference ids distinct from brackets in the label of %s', (link, definitions, labels) => {
-  const { nodes } = parse(`${metadata}前${link}后\n\n${definitions}`)
-  expect(nodes.find(node => node.name === 'Link')?.text).toBe(link)
-  const end = metadata.length + 1 + link.length
-  expect(nodes.filter(node => node.name === 'LinkLabel' && node.to <= end).map(node => node.text))
-    .toEqual(labels)
+it.each(['[图][id]', '[图][]', '[图]', '![图][id]', '![图][]', '![图]'])('leaves disabled reference syntax as prose: %s', (usage) => {
+  const body = `😀 ${usage}\n\n[id]: /image.png\n[图]: /image.png`
+  const { nodes } = parse(metadata + body)
+  expect(nodes.filter(node => ['Link', 'Image', 'LinkReference', 'LinkLabel', 'URL'].includes(node.name))).toEqual([])
+  const html = md.render(body, { images: [] })
+  expect(html).toContain(usage)
+  expect(html).toContain('[id]: /image.png')
+  expect(html).not.toMatch(/<(?:a|img)\b/)
 })
 
 it('recognizes both Setext levels without turning metadata or separated rules into headings', () => {
@@ -187,12 +278,12 @@ it.each([false, true])('keeps prose separate from multirow table headers without
 })
 
 it.each([
-  '<good>[说明][p]</good>',
-  '前文 <good>[说明][p]</good> 后文',
-  '<good>\n\n[说明][p]\n\n</good>',
-  '<good>\n\n<good>[说明][p]</good>\n\n</good>',
-])('keeps live definitions and rewrites inside private content: %s', (body) => {
-  const source = `${metadata + body}\n\n[p]: att://old.txt?q=1#x\n`
+  '<good>[说明](att://old.txt?q=1#x)</good>',
+  '前文 <good>[说明](att://old.txt?q=1#x)</good> 后文',
+  '<good>\n\n[说明](att://old.txt?q=1#x)\n\n</good>',
+  '<good>\n\n<good>[说明](att://old.txt?q=1#x)</good>\n\n</good>',
+])('keeps direct attachment links and rewrites inside private content: %s', (body) => {
+  const source = metadata + body
   expect(extract_attachment_names(source)).toContain('old.txt')
   const next = rewrite_content_refs(source, [{ attachments: [{ from: 'old.txt', to: 'new.txt' }] }])
   expect(next).toBe(source.replace('att://old.txt?', 'att://new.txt?'))

@@ -144,7 +144,7 @@ it.each([[false, 'columns'], [false, 'stack'], [true, 'columns'], [true, 'stack'
   expect(row_element(mounted, recovered.key).text()).toContain('recovered.txt')
   expect(mounted.wrapper.find('[role="alert"]').exists()).toBe(false)
   const menu = await context_menu(mounted, recovered.key)
-  expect(menu.text()).toContain('复制 Markdown')
+  expect(menu.text()).toContain('复制 STML')
   expect(menu.text().includes('重命名')).toBe(! readonly)
 
   mounted.model.catalog.loading = true
@@ -200,7 +200,7 @@ it('blocks creating a folder without a known root and restores its background me
   const input = mounted.wrapper.get('[role="dialog"][aria-label="新建文件夹"] input[aria-label="名称"]')
   await input.setValue('Recovered folder')
   await confirm(mounted, '新建文件夹', '确定')
-  expect(mounted.model.execute).toHaveBeenCalledWith({ operation: 'create_folder', parent_id: 1, name: 'Recovered_folder' })
+  expect(mounted.model.execute).toHaveBeenCalledWith({ operation: 'create_folder', parent_id: 1, name: 'Recovered folder' })
 })
 
 it.each([[false, '当前草稿未引用'], [true, '未引用']] as const)('updates the unused marker for the current snapshot (readonly=%s)', async (readonly, label) => {
@@ -318,17 +318,17 @@ it('asks once before copying a mixed selection and drags the same item paths fro
   try {
     for (const row of rows)
       await row_element(mounted, row.key).trigger('click', { ctrlKey: true })
-    const expected = '<carousel>\n  [](att://docs)\n  ![](att://image.png)\n  [](att://note.txt)\n  [](att://private.pdf.good)\n</carousel>'
+    const expected = '<carousel>\n  <file-card src="att://docs"></file-card>\n  <image-card src="att://image.png"></image-card>\n  <file-card src="att://note.txt"></file-card>\n  <file-card src="att://private.pdf.good"></file-card>\n</carousel>'
     for (const origin of rows) {
       write.mockClear()
       toast.ok.mockClear()
-      await action(await context_menu(mounted, origin.key), '复制 Markdown')
+      await action(await context_menu(mounted, origin.key), '复制 STML')
       expect(write).not.toHaveBeenCalled()
       expect(toast.ok).not.toHaveBeenCalled()
       expect(mounted.wrapper.findAll('[role="dialog"][aria-label="选择文件夹展开方式"]')).toHaveLength(1)
       await confirm(mounted, '选择文件夹展开方式', '仅文件夹')
       expect(write).toHaveBeenCalledExactlyOnceWith(expected)
-      expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 Markdown')
+      expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 STML')
       const transfer = fake_data_transfer()
       await row_element(mounted, origin.key).trigger('dragstart', { dataTransfer: transfer })
       expect(transfer.effectAllowed).toBe('copyMove')
@@ -347,14 +347,14 @@ it('asks once before copying a mixed selection and drags the same item paths fro
     expect(get_content_attachment_drag_data(single as unknown as DataTransfer)).toMatchObject({ file_name: 'image.png', file_names: ['image.png'] })
     write.mockClear()
     toast.ok.mockClear()
-    await action(await context_menu(mounted, rows[1]!.key), '复制 Markdown')
-    expect(write).toHaveBeenCalledExactlyOnceWith('![](att://image.png)')
-    expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 Markdown')
+    await action(await context_menu(mounted, rows[1]!.key), '复制 STML')
+    expect(write).toHaveBeenCalledExactlyOnceWith('<image-card src="att://image.png"></image-card>')
+    expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 STML')
     expect(mounted.wrapper.find('[role="dialog"][aria-label="选择文件夹展开方式"]').exists()).toBe(false)
     toast.ok.mockClear()
     write.mockRejectedValueOnce(new Error('Clipboard denied'))
-    await action(await context_menu(mounted, rows[1]!.key), '复制 Markdown')
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('无法复制 Markdown')
+    await action(await context_menu(mounted, rows[1]!.key), '复制 STML')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('无法复制 STML')
     expect(toast.ok).not.toHaveBeenCalled()
   }
   finally {
@@ -375,14 +375,14 @@ it.each([
   const mounted = await mount(rows)
   for (const row of rows)
     await row_element(mounted, row.key).trigger('click', { ctrlKey: true })
-  await action(await context_menu(mounted, empty_folder.key), '复制 Markdown')
+  await action(await context_menu(mounted, empty_folder.key), '复制 STML')
   await confirm(mounted, '选择文件夹展开方式', mode)
 
   expect(toast.info).not.toHaveBeenCalled()
   expect(toast.error).not.toHaveBeenCalled()
   if (include_file) {
-    expect(write).toHaveBeenCalledExactlyOnceWith('[](att://note.txt)')
-    expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 Markdown')
+    expect(write).toHaveBeenCalledExactlyOnceWith('<file-card src="att://note.txt"></file-card>')
+    expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 STML')
   }
   else {
     expect(write).not.toHaveBeenCalled()

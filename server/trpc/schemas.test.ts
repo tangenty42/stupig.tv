@@ -41,7 +41,7 @@ describe('workspace request boundaries', () => {
 
 describe('cloud draft command boundaries', () => {
   const lease = { page_id: 'a'.repeat(32), token: 'b'.repeat(64), epoch: 1 }
-  const command = { id: 'c'.repeat(32), lease, seq: 1, kind: 'sync' }
+  const command = { id: 'c'.repeat(32), lease, seq: 1, kind: 'sync', source_format: 'archive-html' }
   it('creates an undated draft using only its retry identity', () => {
     expect(draft_schema.create.parse({ request_id: command.id })).toEqual({ request_id: command.id })
     expect(draft_schema.create.safeParse({}).success).toBe(false)
@@ -51,6 +51,13 @@ describe('cloud draft command boundaries', () => {
       expect(draft_schema.command.safeParse({ ... command, markdown }).success).toBe(true)
       expect(draft_schema.command.safeParse({ ... command, kind: 'release', markdown }).success).toBe(true)
     }
+  })
+  it('rejects a stale editor without the archive source format on acquire or write', () => {
+    const acquire = { id: command.id, expected_epoch: 1, page_id: lease.page_id, token: lease.token }
+    for (const result of [draft_schema.acquire.safeParse(acquire), draft_schema.command.safeParse({ ... command, source_format: undefined })])
+      expect(result.error?.issues[0]?.message).toBe('档案编辑器已升级，请刷新页面后重试')
+    expect(draft_schema.acquire.parse({ ... acquire, source_format: command.source_format })).toEqual(acquire)
+    expect(draft_schema.command.parse(command)).not.toHaveProperty('source_format')
   })
   it('requires a confirmed revision for publish/reset and cannot combine publication with replacement text', () => {
     for (const kind of ['publish', 'reset']) {
@@ -63,7 +70,7 @@ describe('cloud draft command boundaries', () => {
     expect(draft_schema.command.safeParse({ ... command, lease: { ... lease, token: 'short' } }).success).toBe(false)
     expect(draft_schema.command.safeParse({ ... command, seq: 0 }).success).toBe(false)
     expect(draft_schema.command.safeParse({ ... command, seq: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false)
-    expect(draft_schema.acquire.safeParse({ id: command.id, expected_epoch: Number.MAX_SAFE_INTEGER, ... lease }).success).toBe(false)
+    expect(draft_schema.acquire.safeParse({ id: command.id, expected_epoch: Number.MAX_SAFE_INTEGER, ... lease, source_format: command.source_format }).success).toBe(false)
     expect(draft_schema.get.safeParse({ id: command.id, story_id: 1 }).success).toBe(false)
     expect(draft_schema.get.safeParse({}).success).toBe(false)
   })

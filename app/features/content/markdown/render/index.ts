@@ -1,5 +1,6 @@
 import type { StoryMarkdownContext, StoryMarkdownOptions } from './types'
-import { create_content_markdown_parser } from '@shared/content-markdown-syntax'
+import { content_fullwidth_emphasis_plugin } from '@shared/content-fullwidth-emphasis'
+import { create_direct_content_markdown_parser } from '@shared/content-markdown-syntax'
 import { alerts_plugin } from './alerts'
 import { carousel_plugin } from './carousel'
 import { code_blocks_plugin } from './code-blocks'
@@ -17,7 +18,7 @@ import { source_anchor_plugin } from './source-anchor'
  * to the caller's refs.
  */
 export function create_story_markdown(options: StoryMarkdownOptions) {
-  const md = create_content_markdown_parser()
+  const md = create_direct_content_markdown_parser().use(content_fullwidth_emphasis_plugin)
   md.renderer.rules.softbreak = () => ' '
 
   const ctx: StoryMarkdownContext = { options, anchor_render_depth: 0, carousel_render_depth: 0 }

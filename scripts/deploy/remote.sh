@@ -104,6 +104,68 @@ snapshot_main() {
   docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "SELECT id,OCTET_LENGTH(markdown),SHA2(markdown,256),revision,namespace_revision,namespace_floor,created_at,updated_at FROM \`$DB_NAME\`.content_stories ORDER BY id"
 }
 
+verify_trigger_creation_approval() {
+  case "${TEMPORARY_TRIGGER_CREATION_REQUIRED:-0}:${CONFIRM_TEMPORARY_TRIGGER_CREATION:-false}" in
+    0:false|1:true) return 0 ;;
+    1:false) echo '该计划包含正文版本触发器，须确认允许在维护窗口临时放开创建权限。' >&2 ;;
+    *) echo '临时触发器权限确认与已批准的迁移计划不一致。' >&2 ;;
+  esac
+  return 1
+}
+
+trigger_mysql() {
+  docker exec "$trigger_mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "$1"
+}
+
+trigger_creation_state() {
+  trigger_mysql "SELECT CONCAT(@@server_uuid, ':', @@GLOBAL.log_bin, ':', @@GLOBAL.log_bin_trust_function_creators)"
+}
+
+allow_trigger_creation() {
+  # Pin the container behind the backup alias and verify the approved MySQL UUID again.
+  trigger_mysql_container=$(docker inspect --format '{{.Id}}' "$mysql_container") || return 1
+  case "$trigger_mysql_container" in ''|*[!a-f0-9]*) return 1 ;; esac
+  [ "${#trigger_mysql_container}" = 64 ] || return 1
+  trigger_state=$(trigger_creation_state) || return 1
+  case "$trigger_state" in
+    "$DB_UUID:0:0"|"$DB_UUID:0:1"|"$DB_UUID:1:1") return 0 ;;
+    "$DB_UUID:1:0") : ;;
+    *) echo '无法确认已批准的 MySQL 实例和触发器权限原值。' >&2; return 1 ;;
+  esac
+  printf 'server_uuid=%s\nlog_bin_trust_function_creators_before=0\n' "$DB_UUID" > "$recovery/temporary-trigger-creation.txt" || return 1
+  # Arm restoration before SET: the server may commit it even if the client loses its reply.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trigger_restore_pending=1
+  trigger_mysql 'SET GLOBAL log_bin_trust_function_creators = 1' || return 1
+  [ "$(trigger_creation_state)" = "$DB_UUID:1:1" ]
+}
+
+restore_trigger_creation() {
+  [ "$trigger_restore_pending" = 1 ] || return 0
+  trigger_state=$(trigger_creation_state) || return 1
+  case "$trigger_state" in "$DB_UUID:"[01]:[01]) : ;; *) return 1 ;; esac
+  trigger_mysql 'SET GLOBAL log_bin_trust_function_creators = 0' || return 1
+  trigger_state=$(trigger_creation_state) || return 1
+  case "$trigger_state" in "$DB_UUID:"[01]:0) : ;; *) return 1 ;; esac
+  trigger_restore_pending=0
+  trap - HUP INT TERM
+  printf 'log_bin_trust_function_creators_restored=0\n' >> "$recovery/temporary-trigger-creation.txt"
+}
+
+run_maintenance_migrations() {
+  if [ "${TEMPORARY_TRIGGER_CREATION_REQUIRED:-0}" = 1 ]; then
+    candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance --through 20261201111308_content_body_revision.sql || return 1
+    allow_trigger_creation || return 1
+    trigger_migration_status=0
+    candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance --through 20261201111309_content_body_revision_trigger.sql || trigger_migration_status=$?
+    restore_trigger_creation || { echo 'MySQL 触发器权限恢复未验证，停止维护发布。' >&2; return 1; }
+    [ "$trigger_migration_status" = 0 ] || return "$trigger_migration_status"
+  fi
+  candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance
+}
+
 # Old rollback files may still contain publisher credentials. Only rewrite a
 # simple, fully understood single-line dotenv file; otherwise preserve it for
 # manual cleanup. This runs after the new release is healthy, not during rollback.
@@ -237,10 +299,18 @@ had_env=0
 had_compose=0
 writers_stopped=0
 data_started=0
+trigger_restore_pending=0
 
 rollback_on_exit() {
   exit_status=$?
   trap - EXIT
+  if [ "$trigger_restore_pending" = 1 ]; then
+    trap '' HUP INT TERM
+    if ! restore_trigger_creation; then
+      echo 'MySQL 触发器权限恢复未验证，立即按备份目录中的 temporary-trigger-creation.txt 核对原值。' >&2
+      exit_status=1
+    fi
+  fi
   if [ "$exit_status" -ne 0 ] && [ "$transaction_started" -eq 1 ] && [ "$deployment_succeeded" -ne 1 ]; then
     set +e
     # A pre-cloud application would resume unleased main writes and local drafts.
@@ -371,6 +441,9 @@ if [ "$MAINTENANCE_REQUIRED" = 1 ] && [ "$DEPLOY_MODE" != maintenance ]; then
   echo "需要维护发布；旧服务未切换。请在 Maintenance Deploy 授权计划：$PLAN_ID" >&2
   exit 1
 fi
+if [ "$DEPLOY_MODE" = maintenance ]; then
+  verify_trigger_creation_approval
+fi
 cp "$candidate_dir/.env.prod" .env.prod.incoming
 cp "$candidate_dir/docker-compose.yml" docker-compose.yml.incoming
 
@@ -391,6 +464,8 @@ if [ "$DEPLOY_MODE" = maintenance ]; then
   fi
   # Check the approved ledger again after every old writer has disconnected.
   release_check plan "$APPROVED_PLAN_ID" "$previous_protocol" "$previous_release_sha256"
+  . "$candidate_dir/decision.env"
+  verify_trigger_creation_approval
   if ! backup_and_verify > "$candidate_dir/backup-verification.log" 2>&1; then
     echo '备份或隔离恢复验证失败，未执行生产迁移；详细日志保留在计划目录。' >&2
     exit 1
@@ -411,7 +486,7 @@ fi
 
 if [ "$DEPLOY_MODE" = maintenance ]; then
   data_started=1
-  if ! candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance > "$candidate_dir/maintenance.log" 2>&1; then
+  if ! run_maintenance_migrations > "$candidate_dir/maintenance.log" 2>&1; then
     echo '生产维护迁移失败，详细结果保留在计划目录。' >&2
     exit 1
   fi

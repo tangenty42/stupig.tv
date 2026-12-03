@@ -5,9 +5,12 @@ import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { attachment_cover_url } from '@server/services/content-attachments.service'
 import { attachment_path_is_private, attachment_privacy, rewrite_attachment_path } from '@shared/content-markdown'
-import { content_name_key, format_attachment_ref, parse_content_ref } from '@shared/content-reference'
-import { replay_content_references, replay_reference_destination } from '@shared/content-reference-replay'
+import { content_name_key, format_attachment_ref } from '@shared/content-reference'
+import { replay_reference_destination, replay_story_html_references } from '@shared/content-reference-replay'
+import { has_private_story_html } from '@shared/content-story-html'
+import { parseArchiveReference } from '../../../prototypes/story-html/src/references'
 import { rewrite_cloud_drafts } from './draft.repository'
+import { serializePublicContentHtmlBody } from './public-html-body'
 import { append_reference_journal, reference_journals_since } from './reference-journal.repository'
 
 interface NamespaceRow extends RowDataPacket {
@@ -102,23 +105,30 @@ export async function finish_namespace_change(connection: Connection, before: Aw
     return {}
   const journal = { revision: before.revision + 1, changes }
   await append_reference_journal(connection, before.story_id, journal.revision, changes)
-  const [stories] = await connection.execute<RowDataPacket[]>('SELECT markdown, cover, cover_version FROM content_stories WHERE id = ? FOR UPDATE', [before.story_id])
+  const [stories] = await connection.execute<RowDataPacket[]>('SELECT markdown, cover, cover_version, CAST(body_revision AS CHAR) AS body_revision FROM content_stories WHERE id = ? FOR UPDATE', [before.story_id])
   const story = stories[0]!
-  const markdown = replay_content_references(String(story.markdown), {
+  const markdown = replay_story_html_references(String(story.markdown), {
     attachments: [journal], titles: [], attachment_targets: nodes.map(node => ({ id: Number(node.id), name: node.file_name })), title_targets: [],
-  }).markdown
-  const cover_ref = parse_content_ref(replay_reference_destination(format_attachment_ref(String(story.cover ?? '')), [journal]))
-  const cover = cover_ref && 'path' in cover_ref ? cover_ref.path : String(story.cover ?? '')
+  }, false).markdown
+  const cover_ref = parseArchiveReference(replay_reference_destination(format_attachment_ref(String(story.cover ?? '')), [journal]))
+  const cover = cover_ref?.scheme === 'att' ? cover_ref.target : String(story.cover ?? '')
   const cover_node = nodes.find(node => ! node.is_folder && content_name_key(node.file_name) === content_name_key(cover))
   const cover_version = cover_node?.version ?? null
   const cover_key = cover_node?.object_key ?? null
   const old_cover_key = before.nodes.find(node => ! node.is_folder && content_name_key(node.file_name) === content_name_key(String(story.cover)))?.object_key ?? null
-  const body_changed = markdown !== story.markdown || cover !== story.cover || cover_version !== story.cover_version || cover_key !== old_cover_key
+  const markdown_changed = markdown !== story.markdown
+  const body_changed = markdown_changed || cover !== story.cover || cover_version !== story.cover_version || cover_key !== old_cover_key
   // URL identity and visibility also affect list/detail covers, without necessarily
   // rewriting stored Markdown or changing the existing updated_at policy.
   const cover_changed = attachment_cover_url(String(story.cover ?? ''), before.nodes) !== attachment_cover_url(cover, nodes)
-  if (body_changed)
+  if (markdown_changed) {
+    const body_revision = (BigInt(story.body_revision) + 1n).toString()
+    await connection.execute('UPDATE content_stories SET markdown = ?, cover = ?, cover_version = ?, public_html_body = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      [markdown, cover, cover_version, serializePublicContentHtmlBody(markdown, body_revision), before.story_id])
+  }
+  else if (body_changed) {
     await connection.execute('UPDATE content_stories SET markdown = ?, cover = ?, cover_version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [markdown, cover, cover_version, before.story_id])
+  }
   await connection.execute('UPDATE content_stories SET namespace_revision = namespace_revision + 1, updated_at = updated_at WHERE id = ?', [before.story_id])
   await rewrite_cloud_drafts(connection, before.story_id, journal)
   // Saved reference rewrites touch updated_at, which is displayed and sorts the list.
@@ -155,13 +165,15 @@ export async function record_title_change(connection: Connection, revision: numb
   }
   // Main was current at the locked previous revision. Scan all sources: a
   // reference may have been saved before its target existed.
-  const [stories] = await connection.execute<RowDataPacket[]>('SELECT id, markdown FROM content_stories ORDER BY id FOR UPDATE')
+  const [stories] = await connection.execute<RowDataPacket[]>('SELECT id, markdown, CAST(body_revision AS CHAR) AS body_revision FROM content_stories ORDER BY id FOR UPDATE')
   for (const story of stories) {
-    const markdown = replay_content_references(String(story.markdown), {
+    const markdown = replay_story_html_references(String(story.markdown), {
       attachments: [], titles: [{ revision: revision + 1, changes }], attachment_targets: [], title_targets: [],
-    }).markdown
+    }, false).markdown
     if (markdown !== story.markdown) {
-      await connection.execute('UPDATE content_stories SET markdown = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [markdown, story.id])
+      const body_revision = (BigInt(story.body_revision) + 1n).toString()
+      await connection.execute('UPDATE content_stories SET markdown = ?, public_html_body = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [markdown, serializePublicContentHtmlBody(markdown, body_revision), story.id])
       rewritten.push({ id: Number(story.id), markdown })
     }
   }
@@ -183,7 +195,7 @@ export async function replay_locked_references(connection: Connection, story_id:
   const titles = await reference_journals_since(connection, 0, baseline.base_title_revision, title.revision, title.floor)
   const [nodes] = story_id === 0 ? [[]] : await connection.execute<RowDataPacket[]>('SELECT id, file_name FROM content_story_attachments WHERE story_id = ?', [story_id])
   const [catalog] = await connection.execute<RowDataPacket[]>('SELECT id, title FROM content_stories')
-  const replayed = replay_content_references(markdown, {
+  const replayed = replay_story_html_references(markdown, {
     attachments: attachments.journals, titles: titles.journals,
     attachment_targets: nodes.map(row => ({ id: Number(row.id), name: String(row.file_name) })),
     title_targets: catalog.map(row => ({ id: Number(row.id), name: String(row.title) })),
@@ -211,8 +223,7 @@ export async function rewrite_draft_references(story_id: number, markdown: strin
     if (! stories[0])
       throw new ApiError(404, '档案不存在或已被删除')
     if (! can_private) {
-      const { has_private_content } = await import('@shared/content-private')
-      if (has_private_content(markdown) || has_private_content(String(stories[0].markdown)))
+      if (has_private_story_html(markdown) || (story_id !== 0 && has_private_story_html(String(stories[0].markdown))))
         throw new ApiError(403, '你没有机密内容的编辑权限')
     }
     const result = await replay_locked_references(connection, story_id, markdown, baseline, title)

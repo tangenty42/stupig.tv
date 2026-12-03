@@ -6,7 +6,10 @@
          and must not pick up the app header height for preview pinning. -->
     <div
       ref="editor_surface"
-      :class="fullscreen ? 'editor-fullscreen fixed inset-0 z-[60] flex flex-col gap-2 bg-white p-3 dark:bg-slate-900' : 'flex flex-col gap-2'"
+      :class="[
+        fullscreen ? 'editor-fullscreen fixed inset-0 z-[60] flex flex-col gap-2 bg-white p-3 dark:bg-slate-900' : 'flex flex-col gap-2',
+        { 'editor-fullscreen-restore': fullscreen && ! fullscreen_entered_manually },
+      ]"
       :style="fullscreen ? { '--app-header-height': '0px' } : undefined"
       @dragover.capture="on_overlay_dragover"
       @drop.capture="on_overlay_drop"
@@ -110,7 +113,8 @@
 
           <div
             v-if="(fullscreen || editor_mode === 'edit') && issues.length"
-            class="editor-issues shrink-0 border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50 overflow-hidden"
+            aria-label="档案诊断"
+            class="editor-issues shrink-0 overflow-hidden border"
             :class="fullscreen ? 'rounded-none border-x-0 border-t-0' : 'rounded-sm'"
           >
             <div class="overflow-y-auto max-h-64 p-2">
@@ -118,12 +122,13 @@
                 v-for="(issue, index) in issues"
                 :key="index"
                 type="button"
-                class="flex w-full items-start gap-2 rounded px-2 py-1 text-left text-xs transition-[background-color] hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                class="editor-diagnostic-row w-full transition-[background-color] hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                :data-severity="issue.severity"
                 @click="jump_to_line(issue.from)"
               >
-                <span class="shrink-0 font-mono text-slate-400">第 {{ issue.line }} 行</span>
-                <span class="text-slate-600 dark:text-slate-300">{{ issue.message }}</span>
-                <span v-if="issue.source" class="ml-auto shrink-0 font-mono text-slate-400">{{ issue.source }}</span>
+                <span v-if="issue.code" class="editor-diagnostic-code">{{ issue.code }}</span>
+                <span class="editor-diagnostic-message">{{ issue.message }}</span>
+                <span v-if="issue.source" class="editor-diagnostic-source">{{ issue.source }}</span>
               </button>
             </div>
           </div>
@@ -146,8 +151,8 @@
           ]"
           :style="fullscreen ? { flex: `${1 - split_ratio} 1 0%` } : undefined"
         >
-          <div ref="preview_pane" :class="fullscreen ? 'h-full overflow-y-auto px-3 pb-3' : undefined">
-            <MyContentMarkdownPreview :markdown="model" :story-id="storyId" :attachments="attachments" :folders="folders" :stories="stories" :public-view="preview_audience === 'public'" can-read-private empty-text="暂无可预览内容" />
+          <div ref="preview_pane" class="story-preview-pane" :class="fullscreen ? 'h-full overflow-y-auto px-3 pb-3' : undefined">
+            <MyContentHtmlDraftPreview :source="model" :attachments="attachments" :folders="folders" :stories="stories ?? []" :public-view="preview_audience === 'public'" />
           </div>
         </div>
       </div>
@@ -158,7 +163,7 @@
 <script setup lang="ts">
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 import type { CompletionSourceFailure } from '~/features/content/markdown/editor/completions'
-import type { LintListItem } from '~/features/content/markdown/editor/lint'
+import type { LintListItem } from '~/features/content/markdown/editor/diagnostics'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
 import { content_attachment_drag_file_names, resolve_markdown_selection } from '~/features/content/attachments/drag'
 import { content_attachment_drag_type, content_folder_drag_type, get_content_attachment_drag_data, get_content_folder_drag_data } from '~/features/content/attachments/drag-transfer'
@@ -170,7 +175,7 @@ import { attachment_picks_from_data_transfer } from '~/features/content/uploads/
 
 const props = withDefaults(defineProps<{
   storyId?: number | null
-  attachments?: ContentStoryAttachment[]
+  attachments?: ContentStoryAttachment[] | null
   attachmentsFailure?: CompletionSourceFailure
   placeholder?: string
   readonly?: boolean
@@ -178,8 +183,8 @@ const props = withDefaults(defineProps<{
   historyKey?: number
   /** Account + immutable cloud draft id; only presentation state is stored. */
   viewStateKey?: string | null
-  /** Known stories for `@story` completion, dead-reference linting and preview cards. */
-  stories?: ContentStorySummary[]
+  /** A null catalog has not loaded yet. */
+  stories?: ContentStorySummary[] | null
   storiesFailure?: CompletionSourceFailure
   /** Folder paths in scope, offered alongside the attachments in the destination completion. */
   folders?: string[]
@@ -202,6 +207,7 @@ const emit = defineEmits<{
 }>()
 
 const model = defineModel<string>({ default: '' })
+const attachments = computed(() => props.attachments ?? [])
 
 const editor_host = ref<HTMLElement>()
 const drag_over = ref(false)
@@ -217,6 +223,8 @@ const editor_modes = [
 
 // Fullscreen split view: attachments pane | editor | draggable divider | preview.
 const fullscreen = ref(false)
+// The restored overlay sits outside the page's enter transition.
+const fullscreen_entered_manually = ref(false)
 const visible_modes = computed(() => fullscreen.value ? editor_modes.filter(mode => mode.value !== 'edit') : editor_modes)
 const display_mode = computed({
   get: () => ! fullscreen.value && editor_mode.value === 'edit' ? 'edit' : preview_audience.value,
@@ -245,6 +253,8 @@ async function toggle_fullscreen() {
   if (switching_fullscreen)
     return
   const next = ! fullscreen.value
+  if (next)
+    fullscreen_entered_manually.value = true
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     fullscreen.value = next
     return
@@ -290,7 +300,8 @@ async function fade_fullscreen(next: boolean) {
   const underlay = next ? undefined : page.animate([{ opacity: 0 }, { opacity: 0 }], { fill: 'both' })
   if (underlay)
     fullscreen_animations.push(underlay)
-  const leaving = (next ? page : surface).animate({ opacity: [1, 0] }, { duration: 180, easing: 'ease-in', fill: 'both' })
+  const leaving_surface = next ? page : surface
+  const leaving = leaving_surface.animate({ opacity: [getComputedStyle(leaving_surface).opacity, '0'] }, { duration: 180, easing: 'ease-in', fill: 'both' })
   fullscreen_animations.push(leaving)
   await leaving.finished
   if (disposed)
@@ -376,7 +387,7 @@ editor = useStoryEditor({
   on_lint: items => emit('lint', items),
   on_files_pasted: (files, position) => emit('files-pasted', files, position),
 })
-const { editor_ready, issues, search, jump_to_line, insert_at_position, apply_reference_changes, validate } = editor
+const { editor_ready, issues, search, jump_to_line, insert_at_position, apply_reference_changes, format_for_save, validate } = editor
 
 watch(editor_mode, () => {
   mode_has_switched.value = true
@@ -391,9 +402,9 @@ onBeforeUnmount(() => {
   document.documentElement.style.overflow = ''
 })
 
-defineExpose({ editor_mode, insert_at_position, track_upload_insertion: editor.track_upload_insertion, apply_reference_changes, validate })
+defineExpose({ editor_mode, insert_at_position, track_upload_insertion: editor.track_upload_insertion, apply_reference_changes, format_for_save, validate })
 
-const { markdown_pending, request_markdown, confirm_markdown, cancel_markdown } = useAttachmentMarkdown(() => props.attachments)
+const { markdown_pending, request_markdown, confirm_markdown, cancel_markdown } = useAttachmentMarkdown(() => attachments.value)
 watch([() => props.viewStateKey, () => props.readonly], cancel_markdown)
 
 async function on_drop(event: DragEvent) {
@@ -411,7 +422,7 @@ async function on_drop(event: DragEvent) {
     if (position === null)
       return
     const paths = attachment ? content_attachment_drag_file_names(attachment) : folder?.file_names ?? [origin.path]
-    const selection = resolve_markdown_selection(paths, props.attachments, props.folders, origin)
+    const selection = resolve_markdown_selection(paths, attachments.value, props.folders, origin)
     const insert = editor.track_attachment_insertion(position)
     request_markdown(selection, (_markdown, items) => insert(items))
     return
@@ -520,12 +531,12 @@ function on_overlay_drop(event: DragEvent) {
    fullscreen pane that would overflow horizontally, so they bleed only into
    the pane's px-3 padding (edge-to-edge, scrollbar excluded) with the
    padding keeping the title text on the content column. */
-.editor-fullscreen :deep(.story-body h1),
-.editor-fullscreen :deep(.story-body h2),
-.editor-fullscreen :deep(.story-body h3),
-.editor-fullscreen :deep(.story-body h4),
-.editor-fullscreen :deep(.story-body h5),
-.editor-fullscreen :deep(.story-body h6) {
+.editor-fullscreen :deep(.story-body .story-section > h1),
+.editor-fullscreen :deep(.story-body .story-section > h2),
+.editor-fullscreen :deep(.story-body .story-section > h3),
+.editor-fullscreen :deep(.story-body .story-section > h4),
+.editor-fullscreen :deep(.story-body .story-section > h5),
+.editor-fullscreen :deep(.story-body .story-section > h6) {
   margin-inline: -0.75rem;
   padding-inline: 0.75rem;
 }
@@ -550,6 +561,56 @@ function on_overlay_drop(event: DragEvent) {
 
 :deep(.cm-tooltip) {
   @apply rounded-sm overflow-hidden border border-slate-200 bg-white text-xs text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200;
+}
+
+/* Anchor the deep rules to a Vue-rendered element. Tailwind expands .dark
+   before Vue adds the scope attribute, and .dark lives on the document root. */
+.editor-issues,
+.editor-column :deep(.cm-editor .cm-tooltip.cm-tooltip-hover),
+.editor-column :deep(.cm-editor .cm-tooltip.cm-tooltip-lint) {
+  @apply border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900;
+  /* Match the list's dark tint over its base, including when it floats over text. */
+  @apply dark:bg-gradient-to-b dark:from-slate-800/50 dark:to-slate-800/50;
+}
+
+/* CodeMirror uses different shells for text hover and gutter hover. */
+:deep(.cm-editor .cm-tooltip.cm-tooltip-hover),
+:deep(.cm-editor .cm-tooltip.cm-tooltip-lint) {
+  @apply p-2;
+  max-width: min(36rem, calc(100vw - 1.5rem));
+}
+
+:deep(.cm-editor .cm-tooltip-lint .cm-diagnostic) {
+  @apply m-0 border-0 p-0;
+}
+
+:deep(.cm-tooltip-lint .cm-diagnosticText) {
+  @apply block;
+}
+
+.editor-column :deep(.editor-diagnostic-row) {
+  @apply flex min-w-0 items-baseline gap-2 rounded px-2 py-1 text-left font-sans text-xs font-normal text-slate-600 dark:text-slate-300;
+}
+
+:deep(.editor-diagnostic-message) {
+  @apply min-w-0 break-words;
+}
+
+:deep(.editor-diagnostic-code),
+:deep(.editor-diagnostic-source) {
+  @apply shrink-0 font-mono text-slate-400;
+}
+
+:deep(.editor-diagnostic-source) {
+  @apply ml-auto;
+}
+
+.editor-column :deep(.editor-diagnostic-row[data-severity='error'] > .editor-diagnostic-code) {
+  @apply text-red-700 dark:text-red-400;
+}
+
+.editor-column :deep(.editor-diagnostic-row[data-severity='warning'] > .editor-diagnostic-code) {
+  @apply text-amber-700 dark:text-amber-400;
 }
 
 :deep(.cm-tooltip.cm-tooltip-autocomplete) {
@@ -665,12 +726,18 @@ function on_overlay_drop(event: DragEvent) {
 }
 
 .editor-mode-enter {
-  animation: editor-mode-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: editor-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes editor-mode-enter {
+@keyframes editor-fade-in {
   from {
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .editor-fullscreen-restore {
+    animation: editor-fade-in 300ms ease-out;
   }
 }
 

@@ -5,6 +5,7 @@ import { content_placeholder, CONTENT_PLACEHOLDER_TEXT } from '@shared/content-p
 import { content_name_key } from '@shared/content-reference'
 import { attachment_can_read, attachment_display_url, attachment_is_restricted, redacted_version_of } from '~/features/content/attachments/rules'
 import { image_frame_size, image_loading_mask, render_image_frame } from '~/features/content/image-frame'
+import { archiveIframeUrl } from '../../../../../prototypes/story-html/src/urls'
 import { attachment_brand } from './attachment-brand'
 import { local_file_name, resolve_content_url } from './links'
 
@@ -17,6 +18,9 @@ import { local_file_name, resolve_content_url } from './links'
 // viewers get the public 删减版 with its blue strip when available, or a gray
 // placeholder in the same frame with its caption and no lightbox entry.
 export const images_plugin: StoryMarkdownPlugin = (md, ctx) => {
+  // Retire the custom player protocol in both Markdown images and links.
+  const validate_link = md.validateLink
+  md.validateLink = url => ! /^iframe:/i.test(url) && validate_link(url)
   const default_image_rule = md.renderer.rules.image
     ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
@@ -29,10 +33,10 @@ export const images_plugin: StoryMarkdownPlugin = (md, ctx) => {
       const content = brand ? `<span class="private-image-block">${brand}${body}${caption}</span>` : `${body}${caption}`
       return `<span class="carousel-item${caption ? ' carousel-item-captioned' : ''}">${content}</span>`
     }
-    if (src?.startsWith('iframe://')) {
-      const url = `https://${src.slice('iframe://'.length)}`
+    const player_url = src && archiveIframeUrl(src)
+    if (player_url) {
       const title = token?.content || '嵌入内容'
-      const frame = `<span class="img-frame iframe-frame" aria-busy="true"><iframe src="${md.utils.escapeHtml(url)}" title="${md.utils.escapeHtml(title)}" loading="lazy" allowfullscreen></iframe>${image_loading_mask('内容加载中')}${content_placeholder('failed', 'media', CONTENT_PLACEHOLDER_TEXT.embed_failed, 'image-unavailable')}</span>`
+      const frame = `<span class="img-frame iframe-frame" aria-busy="true"><iframe src="${md.utils.escapeHtml(player_url)}" title="${md.utils.escapeHtml(title)}" loading="lazy" allowfullscreen></iframe>${image_loading_mask('内容加载中')}${content_placeholder('failed', 'media', CONTENT_PLACEHOLDER_TEXT.embed_failed, 'image-unavailable')}</span>`
       return carousel_item(frame)
     }
     let denied = false

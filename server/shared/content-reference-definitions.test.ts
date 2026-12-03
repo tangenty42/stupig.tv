@@ -3,19 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { content_ref_changes, extract_attachment_names, extract_story_reference_titles, lint_content_refs, map_content_refs, rename_attachment_references, rename_story_references } from './content-markdown'
 
 const config: ContentMarkdownConfig = { title_max_length: 120, label_max_bytes: 500, desc_max_bytes: 500, cover_max_bytes: 500, markdown_max_bytes: 100000, attachment_paths: ['a.txt'], existing_titles: [{ id: 2, title: 'Old' }] }
-describe('reference definitions through render, dependency, lint and rewrite entry points', () => {
-  it.each(['[label][f]', '[f][]', '[f]', '![label][f]', '![f][]', '![f]'])('tracks %s and edits only the shared destination', (usage) => {
+describe('disabled reference definitions in dependencies, lint and rewrites', () => {
+  it.each(['[label][f]', '[f][]', '[f]', '![label][f]', '![f][]', '![f]'])('ignores %s and its old definition', (usage) => {
     const source = `${usage}\n\n[f]: <att://a.txt> 'kept title'`
-    expect(extract_attachment_names(source)).toEqual(['a.txt'])
+    expect(extract_attachment_names(source)).toEqual([])
     const next = rename_attachment_references(source, 'a.txt', 'b.txt')
-    expect(next).toBe(source.replace('att://a.txt', 'att://b.txt'))
-    const from = source.indexOf('att://')
-    expect(content_ref_changes(source, next)).toEqual([{ from, to: from + 'att://a.txt'.length, insert: 'att://b.txt' }])
+    expect(next).toBe(source)
+    expect(content_ref_changes(source, next)).toEqual([])
   })
 
-  it('uses normalized labels and the first definition, ignoring unused and shadowed targets', () => {
+  it('ignores normalized labels and repeated definitions', () => {
     const source = '[label][ A  B ]\n\n[a b]: att://a.txt\n[A B]: att://shadow.txt\n[unused]: att://unused.txt'
-    expect(extract_attachment_names(source)).toEqual(['a.txt'])
+    expect(extract_attachment_names(source)).toEqual([])
     expect(lint_content_refs(source, config)).toEqual([])
     expect(rename_attachment_references(source, 'shadow.txt', 'changed.txt')).toBe(source)
   })
@@ -29,32 +28,29 @@ describe('reference definitions through render, dependency, lint and rewrite ent
     '- <div>\n\t[f]: att://a.txt\n\t[label][f]\n\t</div>',
     '> <div>\n> [f]: att://a.txt\n> [label][f]\n> </div>',
     '😀 [label][f]\r\n\r\n[f]: <att://a.txt> "title"\r\n',
-  ])('preserves destination offsets in containers, escaped labels and CRLF: %s', (source) => {
-    expect(extract_attachment_names(source)).toEqual(['a.txt'])
+  ])('ignores old syntax in containers, escaped labels and CRLF: %s', (source) => {
+    expect(extract_attachment_names(source)).toEqual([])
     const next = rename_attachment_references(source, 'a.txt', 'b.txt')
-    expect(next).toBe(source.replace('att://a.txt', 'att://b.txt'))
-    const changes = content_ref_changes(source, next)
-    expect(changes).toHaveLength(1)
-    expect(source.slice(changes[0]!.from, changes[0]!.to)).toBe('att://a.txt')
+    expect(next).toBe(source)
   })
 
-  it('collects a shared target once and updates only default labels while keeping definition IDs', () => {
+  it('leaves old uses and definitions out of destination rewrites', () => {
     const source = '[a.txt][f] [f][] [f]\n\n[f]: att://a.txt'
-    expect(extract_attachment_names(source)).toEqual(['a.txt'])
-    expect(rename_attachment_references(source, 'a.txt', 'b.txt')).toBe('[b.txt][f] [f][] [f]\n\n[f]: att://b.txt')
+    expect(extract_attachment_names(source)).toEqual([])
+    expect(rename_attachment_references(source, 'a.txt', 'b.txt')).toBe(source)
     const locations: string[] = []
     map_content_refs(source, (destination, from, to) => {
       locations.push(source.slice(from, to))
       return destination
     })
-    expect(locations).toEqual(['att://a.txt'])
+    expect(locations).toEqual([])
   })
 
-  it('applies story rename and self-reference validation only to explicit business definitions', () => {
+  it('skips old story definitions in rename and self-reference validation', () => {
     const source = '[label][s]\n\n[s]: content://Old'
-    expect(extract_story_reference_titles(source)).toEqual(['Old'])
-    expect(rename_story_references(source, 'old', 'New')).toBe(source.replace('content://Old', 'content://New'))
-    expect(lint_content_refs(source, config, 'Old')).toEqual([expect.objectContaining({ severity: 'warning', source: 'at-story' })])
+    expect(extract_story_reference_titles(source)).toEqual([])
+    expect(rename_story_references(source, 'old', 'New')).toBe(source)
+    expect(lint_content_refs(source, config, 'Old')).toEqual([])
     const legacy = '[label][f]\n\n[f]: a.txt'
     expect(lint_content_refs(legacy, config)).toEqual([])
     expect(extract_attachment_names(legacy)).toEqual([])
@@ -85,9 +81,9 @@ describe('reference definitions through render, dependency, lint and rewrite ent
     expect(extract_attachment_names(source)).toEqual([])
   })
 
-  it('does not let duplicate definitions inside raw HTML override a real definition', () => {
+  it('ignores definitions in both raw HTML and prose', () => {
     const source = '<table><tr><td>\n[f]: att://hidden.txt\n</td></tr></table>\n\n[f]\n\n[f]: att://a.txt'
-    expect(extract_attachment_names(source)).toEqual(['a.txt'])
+    expect(extract_attachment_names(source)).toEqual([])
   })
 
   it('retains links that Markdown actually parses next to inline HTML table tags', () => {
@@ -96,8 +92,8 @@ describe('reference definitions through render, dependency, lint and rewrite ent
     expect(rename_attachment_references(source, 'a.txt', 'b.txt')).toBe(source.replace('att://a.txt', 'att://b.txt'))
   })
 
-  it('keeps unrelated metadata intact and maps a multiline definition in a quote', () => {
-    const source = '---\ntitle: [f]: att://metadata.txt\ntime: 2026/10/22\n---\n> [label][f]\n>\n> [f]:\n>   <att://a.txt>\n>   "title"'
+  it('keeps unrelated metadata intact and maps a direct link in a quote', () => {
+    const source = '---\ntitle: [f]: att://metadata.txt\ntime: 2026/10/22\n---\n> [label](<att://a.txt> "title")'
     expect(extract_attachment_names(source)).toEqual(['a.txt'])
     const next = rename_attachment_references(source, 'a.txt', 'b.txt')
     expect(next).toBe(source.replace('att://a.txt', 'att://b.txt'))
@@ -107,11 +103,11 @@ describe('reference definitions through render, dependency, lint and rewrite ent
     ['att://&#97;.txt', 'a.txt'],
     ['att://a\\-b.txt', 'a-b.txt'],
     ['att://%E5%9B%BE.txt', '图.txt'],
-  ])('resolves %s semantically without normalizing unrelated source', (destination, name) => {
+  ])('leaves encoded definition destination %s untouched', (destination, name) => {
     const source = `[f]\n\n[f]: <${destination}> 'keep'`
-    expect(extract_attachment_names(source)).toEqual([name])
+    expect(extract_attachment_names(source)).toEqual([])
     expect(map_content_refs(source, value => value)).toBe(source)
     expect(rename_attachment_references(source, 'unrelated', 'next.txt')).toBe(source)
-    expect(rename_attachment_references(source, name, 'next.txt')).toBe(source.replace(destination, 'att://next.txt'))
+    expect(rename_attachment_references(source, name, 'next.txt')).toBe(source)
   })
 })

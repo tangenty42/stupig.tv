@@ -49,7 +49,7 @@
               :view-state-key="user && cloud ? `${user.id}:${cloud.id}` : null"
               :attachments="stored_attachments"
               :attachments-failure="attachments_completion_failure"
-              :stories="existing_stories ?? []"
+              :stories="existing_stories"
               :stories-failure="stories_completion_failure"
               :folders="folder_names"
               :referenced-paths="referenced_paths"
@@ -176,8 +176,9 @@
 import type { ContentStoryMeta } from '@shared/content-markdown'
 import type MyContentMarkdownEditor from '~/components/MyContent/Markdown/Editor.vue'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
-import { link_file_name_illegal_chars, parse_story_markdown, split_attachment_editable_name } from '@shared/content-markdown'
+import { attachment_name_illegal_chars, split_attachment_editable_name } from '@shared/content-markdown'
 import { content_name_key } from '@shared/content-reference'
+import { parse_story_html } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
 import { content_attachment_drag_file_names } from '~/features/content/attachments/drag'
 import { get_content_attachment_drag_data, get_content_folder_drag_data } from '~/features/content/attachments/drag-transfer'
@@ -209,6 +210,7 @@ const editing = useStoryEditing({
   draft_id: cloud_draft_id,
   editor: {
     apply_reference_changes: (before, changes) => ! markdown_editor.value || markdown_editor.value.apply_reference_changes(before, changes),
+    format_for_save: () => markdown_editor.value?.format_for_save?.(),
     validate: text => markdown_editor.value?.validate(text) ?? null,
   },
   attachment_interaction: content_browser_navigation,
@@ -226,20 +228,18 @@ await editing.ready
 const { user, markdown, existing_stories, stories_completion_failure, attachments_completion_failure, attachment_panel, attachment_workspace } = editing
 const { referenced_paths } = attachment_panel
 
-// Existing titles must reach the save/header validation too, or every `content://` reference
-// is flagged as dead (undefined existing_titles → `! undefined?.some()` is true).
-const content_markdown_config = computed(() => ({
+const content_source_config = computed(() => ({
   title_max_length: settings.app.content.story.titleMaxLength,
   label_max_bytes: settings.app.content.story.labelMaxBytes,
   desc_max_bytes: settings.app.content.story.descMaxBytes,
   cover_max_bytes: settings.app.content.story.coverMaxBytes,
   markdown_max_bytes: settings.app.content.story.markdownMaxBytes,
-  existing_titles: (existing_stories.value ?? [])
-    .filter(story => story.id !== story_id.value)
+  existing_titles: existing_stories.value
+    ?.filter(story => story.id !== story_id.value)
     .map(story => ({ id: story.id, title: story.title })),
 }))
 
-const page_meta = computed(() => parse_story_markdown(markdown.value, content_markdown_config.value).meta)
+const page_meta = computed(() => parse_story_html(markdown.value, content_source_config.value).meta)
 
 // The header keeps the last valid front-matter status: a transient lint error
 // nulls the current parse, and without this fallback the header would collapse
@@ -267,16 +267,16 @@ const header_date = computed(() => {
   return meta ? format_event_range(meta.event_precision, meta.event_entries, time_context.value.timezone) : null
 })
 
-const stored_attachments = computed(() => attachment_workspace.data.value?.attachments ?? [])
+const stored_attachments = computed(() => attachment_workspace.data.value?.attachments ?? (attachment_workspace.active ? null : []))
 const folder_names = computed(() => attachment_workspace.data.value?.folders ?? [])
 const header_cover_url = computed(() => {
   const cover = header_cover.value
   return cover && ! cover.startsWith('#') && ! /^[a-z][\w+.-]*:/i.test(cover) && cover.split('/').every(Boolean)
-    ? (stored_attachments.value.find(item => content_name_key(item.file_name) === content_name_key(cover))?.url ?? null)
+    ? (stored_attachments.value?.find(item => content_name_key(item.file_name) === content_name_key(cover))?.url ?? null)
     : null
 })
 
-const header_cover_image = computed(() => stored_attachments.value.find(item => content_name_key(item.file_name) === content_name_key(header_cover.value ?? '') && item.url === header_cover_url.value)?.image)
+const header_cover_image = computed(() => stored_attachments.value?.find(item => content_name_key(item.file_name) === content_name_key(header_cover.value ?? '') && item.url === header_cover_url.value)?.image)
 
 const { cloud, draft_phase, private_blocked, editor_session_key, draft_storage_error, draft_dirty,
   draft_status_label, save_pending, reference_rewrite_pending, tab_writable, delete_pending,
@@ -342,9 +342,10 @@ function on_editor_files_pasted(picks: AttachmentUploadPick[], position: number 
   // extension stays a fixed suffix so a paste cannot change the file type.
   // The locked suffix is filtered too: a raw clipboard name can carry illegal
   // characters past the last dot (`.png:`) and the submit must stay clean.
-  const parts = split_attachment_editable_name(picks[0]!.file_name)
+  const filename = picks[0]!.file_name.replace(/^[ .]+|[ .]+$/gu, edge => '_'.repeat(edge.length))
+  const parts = split_attachment_editable_name(filename)
   paste_name.value = parts.editable
-  paste_name_suffix.value = parts.locked.replace(link_file_name_illegal_chars, '_')
+  paste_name_suffix.value = parts.locked.replace(attachment_name_illegal_chars, '_')
   paste_visible.value = true
 }
 function submit_paste() {

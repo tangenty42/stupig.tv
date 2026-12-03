@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import sharp from 'sharp'
-import { create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('finishes the LQIP breath before crossfading to the ready image', async ({ page }) => {
   await login(page)
@@ -23,7 +23,7 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
 
   await page.goto(`/content/${id}/edit`)
   await ready(page)
-  await page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).fill(markdown(title, '![slow](https://image.test/slow.png)\n\n![missing](https://image.test/missing.png)'))
+  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, '<image-card src="https://image.test/slow.png">slow</image-card>\n\n<image-card src="https://image.test/missing.png">missing</image-card>'))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
   await page.goto(`/content/${id}`, { waitUntil: 'domcontentloaded' })

@@ -2,6 +2,7 @@ import { observe_image_placeholders } from '~/features/content/image-placeholder
 import { setup_carousels } from './preview/carousel'
 import { observe_cropped_images } from './preview/cropped-images'
 import { compensate_section_push, layout_heading_offsets, observe_heading_layout, reset_heading_compensation, wrap_heading_sections } from './preview/sticky-headings'
+import { observe_table_widths } from './preview/table-widths'
 
 /** Owns the live preview's DOM update and enhancement lifecycle. */
 export function useStoryPreviewBody(body: Readonly<Ref<HTMLElement | null>>, html: () => string, patch?: (body: HTMLElement, html: string) => void) {
@@ -27,6 +28,7 @@ export function useStoryPreviewBody(body: Readonly<Ref<HTMLElement | null>>, htm
     reset_heading_compensation(current_body)
     patch?.(current_body, current_html)
     wrap_heading_sections(current_body)
+    const release_tables = observe_table_widths(current_body)
     compensate_section_push(current_body)
     layout_heading_offsets(current_body)
     cleanups = [
@@ -34,6 +36,7 @@ export function useStoryPreviewBody(body: Readonly<Ref<HTMLElement | null>>, htm
       observe_image_placeholders(current_body),
       observe_cropped_images(current_body),
       observe_heading_layout(current_body),
+      release_tables ?? null,
     ]
   }
 

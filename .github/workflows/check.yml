@@ -350,6 +350,11 @@ jobs:
           MYSQL_DEV_ROOT_PASSWORD: ci-root-password
         run: pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/verify/deployment.ts
 
+      - name: Allow the schema owner to create triggers in disposable MySQL
+        env:
+          MYSQL_PWD: ci-root-password
+        run: mysql --host=127.0.0.1 --port=3306 --user=root --execute='SET GLOBAL log_bin_trust_function_creators = ON'
+
       - name: Apply migrations on a fresh database
         env:
           NODE_ENV: production

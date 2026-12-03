@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { setup_carousels } from './carousel'
+import { create_carousel_snapshot_store, setup_carousel, setup_carousels } from './carousel'
 
 let resize: () => void
 let reduced = false
@@ -108,6 +108,41 @@ it.each(['iframe', 'file', 'folder', 'denied'])('restores %s-only strips indepen
   const restored = mount(1000, '', content(key))
   expect(restored.scrollLeft).toBe(420)
   expect(document.querySelector('.carousel-next')?.getAttribute('data-hint')).toBeNull()
+})
+
+it('rewires identical mounted strips using their own position and hint snapshots', () => {
+  const shell = '<div class="carousel-shell"><button class="carousel-prev"></button><div class="image-carousel"><span>相同</span><span>另一项</span></div><button class="carousel-next"></button></div>'
+  document.body.innerHTML = shell.repeat(2)
+  const [first, second] = [... document.querySelectorAll<HTMLElement>('.image-carousel')]
+  measure(first!)
+  measure(second!)
+  const first_snapshots = create_carousel_snapshot_store()
+  const second_snapshots = create_carousel_snapshot_store()
+  let release_first = setup_carousel(first!, first_snapshots)
+  let release_second = setup_carousel(second!, second_snapshots)
+  cleanup = () => {
+    release_first?.()
+    release_second?.()
+  }
+  const first_next = first!.parentElement!.querySelector<HTMLElement>('.carousel-next')!
+  const second_next = second!.parentElement!.querySelector<HTMLElement>('.carousel-next')!
+
+  first!.scrollLeft = 420
+  first!.dispatchEvent(new Event('scroll'))
+  release_second?.()
+  release_second = setup_carousel(second!, second_snapshots)
+  expect(second!.scrollLeft).toBe(0)
+  expect(second_next.dataset.hint).toBe('true')
+
+  second!.scrollLeft = 125
+  second!.dispatchEvent(new Event('scroll'))
+  release_first?.()
+  first_next.dataset.hint = 'true'
+  release_first = setup_carousel(first!, first_snapshots)
+  expect(first!.scrollLeft).toBe(420)
+  expect(first_next.dataset.hint).toBeUndefined()
+  expect(second!.scrollLeft).toBe(125)
+  expect(second_next.dataset.hint).toBeUndefined()
 })
 
 it('distinguishes ordinary Markdown beside shared media and ignores runtime overlays when restoring', () => {

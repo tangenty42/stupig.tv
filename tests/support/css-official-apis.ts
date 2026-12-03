@@ -60,7 +60,7 @@ export async function build_css_official_fixture() {
   for (const mode of [... modes, 'application'] as const) {
     const config = {
       ... tailwind_config,
-      content: [fixture, { raw: `<body id="css-app"><div id="__nuxt"></div></body><body id="${style_root_id}"><div class="bg-white dark:bg-slate-900"></div></body>`, extension: 'html' }],
+      content: [fixture, { raw: `<body id="css-app"><div id="__nuxt"></div></body><body id="${style_root_id}"><div class="bg-white dark:bg-slate-900 !bg-white dark:!bg-slate-900"></div></body>`, extension: 'html' }],
       important: mode === 'application' ? tailwind_config.important : mode === 'all-important' ? true : mode === 'body-root' ? '#css-app' : mode === 'nuxt-root' ? '#__nuxt' : false,
     }
     const compile = async (css: string, name: string) => (await postcss([tailwindcss(config), autoprefixer({ env: 'production' })]).process(css, { from: name })).css

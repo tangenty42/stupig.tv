@@ -66,7 +66,7 @@ describe('workspace name resolution', () => {
   it.each(['...', 'folder/...', '/'])('rejects a name that sanitizes to an empty segment: %s', (name) => {
     expect(resolve_workspace_name(name, false, { ... defaults, invalid_name: 'sanitize' }, () => null).issue?.category).toBe('invalid_name')
   })
-  it.each([['a?.txt', 'a_.txt'], ['???', '___'], ['folder/???', 'folder/___'], ['a b#.txt', 'a_b_.txt']])('replaces illegal characters with underscores: %s', (name, expected) => {
+  it.each([['a?.txt', 'a_.txt'], ['???', '___'], ['folder/???', 'folder/___'], ['a b#.txt', 'a b_.txt']])('replaces illegal characters with underscores: %s', (name, expected) => {
     const result = resolve_workspace_name(name, false, { ... defaults, invalid_name: 'sanitize' }, () => null)
     expect(result.issue).toBeNull()
     expect(result.path).toBe(expected)

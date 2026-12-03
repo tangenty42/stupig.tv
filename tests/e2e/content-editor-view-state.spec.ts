@@ -1,6 +1,6 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, create_story, draft_timeout, login, markdown, ready, set_page_visibility, test } from '../support/e2e-browser'
+import { content_mutation, create_story, draft_timeout, html_document, login, ready, set_page_visibility, test } from '../support/e2e-browser'
 
 test('restores editor focus and selection when returning to a draft', async ({ page }) => {
   await login(page)
@@ -8,13 +8,15 @@ test('restores editor focus and selection when returning to a draft', async ({ p
   await ready(page)
   await expect(page).toHaveURL(/\/content\/draft-[a-f0-9]{32}\/edit$/, { timeout: draft_timeout })
   const edit_url = page.url()
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable({ timeout: draft_timeout })
-  await editor.fill(markdown('Focus', 'A beta Z'))
+  await editor.fill(html_document('Focus', '<p>A beta Z</p>'))
   await expect(page.getByText('草稿已保存，尚未发布', { exact: true })).toBeVisible({ timeout: draft_timeout })
 
-  await editor.getByText('A beta Z', { exact: true }).click()
+  await editor.locator('.cm-line').filter({ hasText: 'A beta Z' }).click()
   await editor.press('End')
+  // Skip the closing tag, the last character and the space before it.
+  await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
   for (let i = 0; i < 'beta'.length; i += 1)
@@ -29,7 +31,7 @@ test('restores editor focus and selection when returning to a draft', async ({ p
   await expect(editor).toBeFocused()
   await expect.poll(selected_text).toBe('beta')
   await page.keyboard.insertText('new')
-  await expect(editor.getByText('A new Z', { exact: true })).toBeVisible()
+  await expect(editor.locator('.cm-line').filter({ hasText: 'A new Z' })).toHaveText('<p>A new Z</p>')
   await expect(page.getByText('草稿已保存，尚未发布', { exact: true })).toBeVisible({ timeout: draft_timeout })
 
   await page.goto('/content')
@@ -39,7 +41,7 @@ test('restores editor focus and selection when returning to a draft', async ({ p
   await expect(editor).toBeEditable({ timeout: draft_timeout })
   await expect(editor).toBeFocused()
   await page.keyboard.insertText('er')
-  await expect(editor.getByText('A newer Z', { exact: true })).toBeVisible()
+  await expect(editor.locator('.cm-line').filter({ hasText: 'A newer Z' })).toHaveText('<p>A newer Z</p>')
 
   await editor.press('Control+f')
   const search = page.getByRole('textbox', { name: '查找', exact: true })
@@ -57,9 +59,9 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
   test.setTimeout(180_000)
   await login(page)
   const story = await create_story(page)
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
-  const body = Array.from({ length: 140 }, (_, i) => `Paragraph ${i}: presentation state does not contain this private draft text.`).join('\n\n')
-  await editor.fill(markdown(story.title, body))
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
+  const body = Array.from({ length: 140 }, (_, i) => `<p>Paragraph ${i}: presentation state does not contain this private draft text.</p>`).join('\n\n')
+  await editor.fill(html_document(story.title, body))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('Paragraph 139')
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
   await page.getByRole('button', { name: '微服私访', exact: true }).click()
@@ -78,6 +80,13 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
     flex: (document.querySelector('.editor-column') as HTMLElement).style.flex,
   }))
 
+  // Capture the fade before ready() waits for the startup mask to disappear.
+  await page.addInitScript(() => {
+    document.addEventListener('animationstart', ({ target }) => {
+      if (target instanceof HTMLElement && target.matches('.editor-fullscreen'))
+        target.dataset.fadeStarted = 'true'
+    })
+  })
   for (const navigation of ['reenter', 'reload']) {
     if (navigation === 'reenter') {
       await page.goto('/content')
@@ -89,6 +98,7 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
     }
     await ready(page)
     await expect(page.locator('.editor-fullscreen')).toHaveCount(1)
+    await expect(page.locator('.editor-fullscreen')).toHaveAttribute('data-fade-started', 'true')
     await expect(editor).toBeEditable({ timeout: draft_timeout })
     await expect(page.getByRole('button', { name: '微服私访', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect.poll(() => scroller.evaluate((el, top) => Math.abs(el.scrollTop - top), saved.top)).toBeLessThan(35)

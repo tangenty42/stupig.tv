@@ -1,15 +1,15 @@
 import { expect } from '@playwright/test'
-import { create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('a higher-level heading covers an exiting lower-level heading', async ({ page }) => {
   await login(page)
   const { id, title } = await create_story(page)
   await page.goto(`/content/${id}/edit`)
   await ready(page)
-  const paragraphs = Array.from({ length: 30 }, (_, index) => `Paragraph ${index}`).join('\n\n')
-  const levels = ['### Third level', '#### Fourth level', '##### Fifth level', '###### Sixth level'].join('\n\n')
-  const body = `# First chapter\n\n## Exiting subsection\n\n${levels}\n\n${paragraphs}\n\n## Next subsection\n\n${paragraphs}`
-  await page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).fill(markdown(title, body))
+  const paragraphs = Array.from({ length: 30 }, (_, index) => `<p>Paragraph ${index}</p>`).join('\n\n')
+  const levels = ['Third', 'Fourth', 'Fifth', 'Sixth'].map((label, index) => `<h${index + 3}>${label} level</h${index + 3}>`).join('\n\n')
+  const body = `<h1>First chapter</h1>\n\n<h2>Exiting subsection</h2>\n\n${levels}\n\n${paragraphs}\n\n<h2>Next subsection</h2>\n\n${paragraphs}`
+  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, body))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
   await page.goto(`/content/${id}`)

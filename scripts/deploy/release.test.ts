@@ -36,6 +36,20 @@ describe('release approval and rollback', () => {
     expect(() => release_plan(migrations, { ... identity, app: 'registry/app:latest' })).toThrow(/immutable/)
   })
 
+  it('requests temporary trigger creation only for the exact pending migration', () => {
+    const trigger = { ... migrations.pending[0]!, filename: '20261201111309_content_body_revision_trigger.sql', execution: 'maintenance' as const }
+    const pending = { ... migrations, pending: [... migrations.pending, trigger] }
+    expect(decision_environment(release_plan(pending, identity))).toContain('TEMPORARY_TRIGGER_CREATION_REQUIRED=1\n')
+
+    const already_applied: DeploymentPreflight = {
+      ... migrations,
+      catalog: [... migrations.catalog, { filename: trigger.filename, checksum: hash }],
+      ledger: [{ filename: trigger.filename, checksum: hash, status: 'completed', phase: 'apply', attempts: 1, finished: true }],
+      pending: [... migrations.pending, { ... trigger, filename: '20261201111309_content_body_revision_trigger_backup.sql' }],
+    }
+    expect(decision_environment(release_plan(already_applied, identity))).toContain('TEMPORARY_TRIGGER_CREATION_REQUIRED=0\n')
+  })
+
   it('permits rollback only across completed reviewed online steps', () => {
     const row = { filename: migrations.pending[0]!.filename, checksum: hash, status: 'completed', phase: 'apply', attempts: 1, finished: true }
     const after = { ... migrations, ledger: [row], pending: [] }

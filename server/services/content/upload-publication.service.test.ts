@@ -25,7 +25,7 @@ vi.mock('@config/loader', () => ({ runtime_config: () => ({ aliyun: { oss: { buc
 const { begin_upload_batch, adopt_upload_session, list_upload_sessions, sweep_content_images } = await import('./upload-api.service')
 const { node_version } = await import('./workspace.repository')
 let rows: WorkspaceRow[]
-let story: { cover: string, cover_version: string | null, markdown: string, namespace_revision: number }
+let story: { cover: string, cover_version: string | null, markdown: string, namespace_revision: number, body_revision: string }
 let session: UploadRow
 let admin: boolean
 let receipts: Map<string, { fingerprint: string, result: string }>
@@ -77,7 +77,7 @@ beforeEach(() => {
     object_key: null, version: '', is_private: 0, storage_bucket: 'private', file_size: 0, mime_type: null, oss_version_id: null }
   rows = [root, { ... root, id: 2, parent_id: 1, name: 'existing.txt', name_key: 'existing.txt', file_name: 'existing.txt', is_folder: 0,
     object_key: 'old-key', version: 'v1', file_size: 10 }] as WorkspaceRow[]
-  story = { cover: '', cover_version: null, markdown: 'unchanged', namespace_revision: 1 }
+  story = { cover: '', cover_version: null, markdown: 'unchanged', namespace_revision: 1, body_revision: '1' }
   session = { id: session_id, actor_id: 7, scope_id: 1, status: 'verifying', remaining_seconds: 3600, expected_size: 10,
     active_attempt_id: 'b'.repeat(32), revision: 1, execution_epoch: 1, busy: 0,
     result: { key: 'new-key', etag: 'v2', oss_version_id: 'oss-v2', size: 10, sha256: 'c'.repeat(64) },
@@ -707,7 +707,7 @@ it.each([
 
 it.each([['Existing.TXT', 'Existing.txt'], ['SelectedName.PDF', 'SelectedName.pdf']])('normalizes replacement %s at admission and publishes it with reference following', async (path, expected) => {
   Object.assign(rows[1]!, { name: 'Existing.TXT', file_name: 'Existing.TXT', name_key: 'existing.txt' })
-  story.markdown = '[file](att://Existing.TXT)'
+  story.markdown = '<link-card src="att://Existing.TXT">file</link-card>'
   const batch = upload_batch_schema.parse({ request_id: crypto.randomUUID(), scope_id: 1,
     entries: [{ path, size: 10, purpose: 'replace', source: { id: 2, version: node_version(rows, rows[1]!) } }] })
   const result = await begin_upload_batch(7, batch)
@@ -717,7 +717,7 @@ it.each([['Existing.TXT', 'Existing.txt'], ['SelectedName.PDF', 'SelectedName.pd
   const receipt = await adopt_upload_session(session.id, 7)
   expect(receipt.attachment_id).toBe(2)
   expect(rows[1]?.file_name).toBe(expected)
-  expect(story.markdown).toBe(`[file](att://${expected})`)
+  expect(story.markdown).toBe(`<link-card src="att://${expected}">file</link-card>`)
 })
 
 it.each([false, true])('adopts a recovered ready image and publishes its exact receipt (cover=%s)', async (cover) => {

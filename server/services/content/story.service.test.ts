@@ -1,6 +1,8 @@
 import type { AuthUser } from '@server/types/auth'
 import { private_cover_error_message } from '@shared/content-markdown'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as archive from '../../../prototypes/story-html/src/core'
+import { serializePublicContentHtmlBody } from './public-html-body'
 
 const mocks = vi.hoisted(() => ({
   story: {} as Record<string, unknown>, title_revision: 4, cover_key: 'cover-a',
@@ -21,23 +23,35 @@ vi.mock('./workspace.repository', () => ({ ensure_workspace_root: vi.fn() }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: vi.fn() }))
 
 const { create_story, get_story_body, list_stories, update_story } = await import('./story.service')
+const header = '---\ntitle: story\n---\n'
+const snapshot_update_prefix = 'UPDATE content_stories SET public_html_body = ?'
+const snapshot_writes = () => mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith(snapshot_update_prefix))
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.title_revision = 4
   mocks.cover_key = 'cover-a'
   mocks.story = {
-    id: 1, title: 'story', label: 'one two', description: '', cover: 'cover.png', cover_label: '', cover_version: 'etag',
+    id: 1, title: 'story', label: 'one\ttwo', description: '', cover: 'cover.png', cover_label: '', cover_version: 'etag',
     event_precision: 'day', event_dates: '["2026-10-14"]',
-    markdown: 'public\n\n<good>\nsecret\n</good>\n', revision: 9, namespace_revision: 3,
+    markdown: `${header}<p>public</p>\n<good><p>secret</p></good>\n`, revision: 9, body_revision: '7', namespace_revision: 3,
     created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z',
   }
-  mocks.execute.mockImplementation(async (sql: string) => {
+  mocks.execute.mockImplementation(async (sql: string, args: readonly unknown[] = []) => {
     if (sql.includes('content_title_namespace'))
       return [[{ revision: mocks.title_revision, revision_floor: 0 }]]
     if (sql.includes('FROM content_stories'))
-      return [[mocks.story].filter(row => row.id)]
+      return [[{ ... mocks.story }].filter(row => row.id)]
+    if (sql.startsWith(snapshot_update_prefix)) {
+      const [snapshot, id, body_revision, previous] = args
+      if (id !== mocks.story.id || body_revision !== mocks.story.body_revision || previous !== (mocks.story.public_html_body ?? null))
+        return [{ affectedRows: 0 }]
+      mocks.story.public_html_body = snapshot
+      return [{ affectedRows: 1 }]
+    }
     if (sql.includes('FROM content_story_attachments')) {
+      if (sql.includes('is_folder = 1'))
+        return [[]]
       return [[{ id: 4, story_id: 1, file_name: 'cover.png', object_key: mocks.cover_key, display_key: mocks.cover_key, fallback_key: 'jpeg',
         image_revision: 1, image_metadata: { width: 60, height: 40 }, lqip: Buffer.from([255, 216, 255, 217]) }]]
     }
@@ -62,15 +76,17 @@ describe('independent viewer-specific story body', () => {
     expect(body?.cover_url).toBe(summary?.cover_url)
   })
   it('returns only the body projection and a scoped cover lookup, without attachment keys or task resources', async () => {
+    mocks.story.public_html_body = serializePublicContentHtmlBody(String(mocks.story.markdown), '7')
     const body = await get_story_body(1, null)
     expect(body).toMatchObject({ id: 1, revision: 9, namespace_revision: 3, title_revision: 4, viewer_key: 'anon:false', private_readable: false, has_private: true })
-    expect(body?.markdown).not.toContain('secret')
-    for (const field of ['attachments', 'folders', 'tasks', 'operation_lock', 'encryption_key'])
+    expect(body?.html?.nodes).toContainEqual({ type: 'redacted', placement: 'block' })
+    expect(JSON.stringify(body)).not.toContain('secret')
+    for (const field of ['markdown', 'attachments', 'folders', 'tasks', 'operation_lock', 'encryption_key'])
       expect(body).not.toHaveProperty(field)
     expect(mocks.execute.mock.calls.every(([sql]) => String(sql).startsWith('SELECT'))).toBe(true)
     expect(mocks.execute.mock.calls.some(([sql]) => /content_tasks|SELECT[^F]*encryption_key/.test(String(sql)))).toBe(false)
     const cover_queries = mocks.execute.mock.calls.filter(([sql]) => String(sql).includes('content_story_attachments'))
-    expect(cover_queries).toHaveLength(2)
+    expect(cover_queries).toHaveLength(4)
     expect(cover_queries[0]?.[1]).toEqual([1])
     expect(cover_queries[1]?.[1]).toEqual([4])
     expect(mocks.commit).toHaveBeenCalledOnce()
@@ -79,29 +95,173 @@ describe('independent viewer-specific story body', () => {
 
   it('checks server viewer identity even when the caller supplies an authorized body hash', async () => {
     const admin = await get_story_body(1, { id: 7, is_admin: true } as AuthUser)
-    expect(admin?.markdown).toContain('secret')
+    expect(JSON.stringify(admin?.html)).toContain('secret')
+    expect(admin).not.toHaveProperty('markdown')
     expect(await get_story_body(1, { id: 7, is_admin: true } as AuthUser, admin!.representation_version)).toBeNull()
+    expect(snapshot_writes()).toHaveLength(0)
     const guest = await get_story_body(1, null, admin!.representation_version)
     expect(guest).not.toBeNull()
-    expect(guest?.markdown).not.toContain('secret')
+    expect(JSON.stringify(guest)).not.toContain('secret')
     expect(guest?.representation_version).not.toBe(admin?.representation_version)
   })
 
-  it('redacts the remaining private region in a legacy body with an unmatched opening tag', async () => {
-    mocks.story.markdown = '公开前文\n\n<good>\nPRIVATE_FIRST_LINE\n\nPRIVATE_LAST_LINE'
+  it('fills a missing public body, then uses it without reparsing and resolves current attachments', async () => {
+    const source = `${header}开始 <carousel><good id="机密属性"><p>机密正文</p></good><image-card src="att://cover.png" /></carousel> 结束`
+    mocks.story.markdown = source
+    const uncached = await get_story_body(1, null)
+    const snapshot = mocks.story.public_html_body
+    expect(snapshot).not.toMatch(/机密属性|机密正文/u)
+    expect(JSON.parse(String(snapshot))).toMatchObject({ version: 6, body_revision: '7' })
+    expect(snapshot_writes()).toEqual([[expect.stringContaining('updated_at = updated_at'), [snapshot, 1, '7', null]]])
+    const write_index = mocks.execute.mock.calls.findIndex(([sql]) => String(sql).startsWith(snapshot_update_prefix))
+    expect(mocks.commit.mock.invocationCallOrder[0]).toBeLessThan(mocks.execute.mock.invocationCallOrder[write_index]!)
+
+    const parse = vi.spyOn(archive, 'parseArchive')
+    try {
+      const cached = await get_story_body(1, null)
+      expect(cached).toEqual(uncached)
+      expect(cached?.html?.nodes[1]).toMatchObject({ tag: 'carousel', block: true, children: [
+        { type: 'redacted', placement: 'block' },
+        { tag: 'image-card', resource: { status: 'ready' } },
+      ] })
+      mocks.cover_key = 'next-cover-object'
+      expect((await get_story_body(1, null))?.representation_version).not.toBe(cached?.representation_version)
+      expect(parse).not.toHaveBeenCalled()
+
+      const authorized = await get_story_body(1, { id: 7, is_admin: true } as AuthUser)
+      expect(JSON.stringify(authorized?.html)).toContain('机密正文')
+      expect(parse).toHaveBeenCalledOnce()
+      expect(snapshot_writes()).toHaveLength(1)
+    }
+    finally {
+      parse.mockRestore()
+    }
+  })
+
+  it.each([
+    [1, '<table><tbody>&nbsp;<tr><td>正文</td></tr></tbody></table>'],
+    [2, '<audio controls><good><source src="https://example.test/audio.wav"></good></audio>'],
+  ])('rechecks source accepted by schema %i even with a matching body revision', async (version, body) => {
+    mocks.story.markdown = header + body
+    mocks.story.public_html_body = JSON.stringify({ version, body_revision: '7', nodes: [], privateFlow: [] })
+
+    expect((await get_story_body(1, null))?.html).toBeNull()
+    expect(snapshot_writes()).toHaveLength(0)
+  })
+
+  it('restores a quote variant omitted from a version 3 snapshot', async () => {
+    mocks.story.markdown = `${header}<blockquote var="tip" title="自定义"><p>说明</p></blockquote>`
+    const previous = JSON.stringify({ version: 3, body_revision: '7', nodes: [], privateFlow: [] })
+    mocks.story.public_html_body = previous
+
+    const body = await get_story_body(1, null)
+
+    expect(body?.html?.nodes[0]).toMatchObject({ tag: 'blockquote', attrs: { var: 'tip', title: '自定义' } })
+    expect(snapshot_writes()).toEqual([[expect.any(String), [mocks.story.public_html_body, 1, '7', previous]]])
+    expect(JSON.parse(String(mocks.story.public_html_body))).toMatchObject({ version: 6, body_revision: '7' })
+  })
+
+  it('rebuilds version 4 snapshots with card-only attachment references', async () => {
+    mocks.story.markdown = `${header}<a href="att://cover.png">附件</a><file-card src="att://cover.png" />`
+    const previous = JSON.stringify({ version: 4, body_revision: '7', nodes: [], privateFlow: [] })
+    mocks.story.public_html_body = previous
+
+    const body = await get_story_body(1, null)
+    expect(body?.html?.nodes).toMatchObject([
+      { tag: 'a', resource: { status: 'invalid' }, children: [{ text: '附件' }] },
+      { tag: 'file-card', resource: { status: 'ready' } },
+    ])
+    const cached = await get_story_body(1, null)
+    expect(cached).toEqual(body)
+    expect(snapshot_writes()).toEqual([[expect.any(String), [mocks.story.public_html_body, 1, '7', previous]]])
+  })
+
+  it('repairs a stored public body from a prior body revision', async () => {
+    const previous = serializePublicContentHtmlBody(`${header}<p>旧公开正文</p>`, '7')
+    mocks.story.public_html_body = previous
+    mocks.story.markdown = `${header}<good><p>旧公开正文</p></good>`
+    mocks.story.body_revision = '8'
+    const body = await get_story_body(1, null)
+    expect(body).toMatchObject({ revision: 9, has_private: true, html: { nodes: [{ type: 'redacted', placement: 'block' }] } })
+    expect(JSON.stringify(body)).not.toContain('旧公开正文')
+    expect(snapshot_writes()).toEqual([[expect.any(String), [mocks.story.public_html_body, 1, '8', previous]]])
+    expect(JSON.parse(String(mocks.story.public_html_body))).toMatchObject({ body_revision: '8' })
+    expect(mocks.story.public_html_body).not.toContain('旧公开正文')
+  })
+
+  it('leaves the public body missing when the source changes after the read commits', async () => {
+    mocks.commit.mockImplementationOnce(async () => {
+      mocks.story.markdown = `${header}<p>较新的正文</p>`
+      mocks.story.body_revision = '8'
+    })
+
+    const body = await get_story_body(1, null)
+
+    expect(JSON.stringify(body)).toContain('public')
+    expect(snapshot_writes()).toEqual([[
+      expect.stringContaining('WHERE id = ? AND body_revision = CAST(? AS UNSIGNED)'),
+      [expect.any(String), 1, '7', null],
+    ]])
+    expect(mocks.story.public_html_body).toBeUndefined()
+  })
+
+  it('preserves a public body filled by a competing read after commit', async () => {
+    const snapshot = ` ${serializePublicContentHtmlBody(String(mocks.story.markdown), '7')}`
+    mocks.commit.mockImplementationOnce(async () => {
+      mocks.story.public_html_body = snapshot
+    })
+
+    await get_story_body(1, null)
+
+    expect(snapshot_writes()).toEqual([[
+      expect.stringContaining('CAST(public_html_body AS BINARY) <=> CAST(? AS BINARY)'),
+      [expect.any(String), 1, '7', null],
+    ]])
+    expect(mocks.story.public_html_body).toBe(snapshot)
+  })
+
+  it('returns the redacted body when the snapshot write fails', async () => {
+    const execute = mocks.execute.getMockImplementation()!
+    mocks.execute.mockImplementation(async (sql: string, args?: unknown[]) => {
+      if (sql.startsWith(snapshot_update_prefix))
+        throw new Error('snapshot write unavailable')
+      return execute(sql, args)
+    })
+
+    const body = await get_story_body(1, null)
+
+    expect(body?.html?.nodes).toContainEqual({ type: 'redacted', placement: 'block' })
+    expect(JSON.stringify(body)).not.toContain('secret')
+    expect(mocks.commit).toHaveBeenCalledOnce()
+    expect(mocks.rollback).not.toHaveBeenCalled()
+    expect(mocks.release).toHaveBeenCalledOnce()
+    expect(mocks.story.public_html_body).toBeUndefined()
+  })
+
+  it('suppresses the whole public projection when a private opening tag is unmatched even with a lint directive', async () => {
+    mocks.story.markdown = `${header}<!-- suppress: E24 E28 -->\n<p>公开前文</p>\n<good>\nPRIVATE_FIRST_LINE\n\nPRIVATE_LAST_LINE`
 
     const viewer = await get_story_body(1, null)
 
-    expect(viewer).toMatchObject({ has_private: true, private_readable: false })
-    expect(viewer?.markdown).toContain('公开前文')
-    expect(viewer?.markdown).toContain('你无权查看此处的机密内容')
-    expect(viewer?.markdown).not.toContain('PRIVATE_FIRST_LINE')
-    expect(viewer?.markdown).not.toContain('PRIVATE_LAST_LINE')
+    expect(viewer).toMatchObject({ has_private: true, private_readable: false, html: null, referenced_attachments: null })
+    expect(JSON.stringify(viewer)).not.toContain('PRIVATE_')
+    expect(snapshot_writes()).toHaveLength(0)
+  })
+
+  it('keeps a published body readable while disabling old relative and HTTP URLs', async () => {
+    mocks.story.markdown = `${header}<p><a href="/previous-page">站内链接</a> <img src="http://example.test/old.png"></p>`
+    const viewer = await get_story_body(1, null)
+    expect(viewer?.html?.nodes[0]).toMatchObject({ tag: 'p', children: [
+      { tag: 'a', resource: { status: 'invalid' }, children: [{ text: '站内链接' }] },
+      { type: 'text', text: ' ' },
+      { tag: 'img', resource: { status: 'invalid' } },
+    ] })
   })
 
   it('detects two mechanical body changes within the same second and cover replacement with the same etag', async () => {
     const body = await get_story_body(1, null)
-    mocks.story.markdown = 'public changed\n\n<good>\nsecret\n</good>\n'
+    mocks.story.markdown = `${header}<p>public changed</p>\n<good><p>secret</p></good>\n`
+    mocks.story.body_revision = '8'
     const changed = await get_story_body(1, null, body!.representation_version)
     expect(changed?.updated_at).toBe(body?.updated_at)
     expect(changed?.revision).toBe(body?.revision)
@@ -130,8 +290,8 @@ describe('independent viewer-specific story body', () => {
   })
 })
 
-it('rejects publishing a malformed private region on creation and update', async () => {
-  const markdown = '---\ntitle: new-story\n---\n\n<good>\nPRIVATE_TEXT\n'
+it('rejects publishing a malformed private region even with a lint directive', async () => {
+  const markdown = '---\ntitle: new-story # suppress: E24 E28\n---\n\n<good>\nPRIVATE_TEXT\n'
   const error = { statusCode: 400, message: expect.stringContaining('good') }
 
   await expect(create_story(7, markdown, true)).rejects.toMatchObject(error)
@@ -142,12 +302,25 @@ it('rejects publishing a malformed private region on creation and update', async
   expect(mocks.rollback).toHaveBeenCalledTimes(2)
 })
 
+it.each([
+  ['<p><link-card src="content://NEW-STORY#top">本档案</link-card></p>', '不允许自我引用'],
+  ['<p><link-card src="example.test" /></p>', '<link-card> 的 src 仅支持 https://、att://、content://、页内锚点（#…）'],
+])('rejects publishing %s on creation and update', async (body, message) => {
+  const source = `---\ntitle: new-story\n---\n${body}`
+  const error = { statusCode: 400, message }
+
+  await expect(create_story(7, source, true)).rejects.toMatchObject(error)
+  await expect(update_story(1, source, 9, true)).rejects.toMatchObject(error)
+  expect(mocks.execute.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_stories\b/.test(sql))).toBe(false)
+  expect(mocks.commit).not.toHaveBeenCalled()
+})
+
 describe('story publication event dates', () => {
   it.each([
     [undefined, 'day', []],
     ['2026/10/14', 'day', ['2026-10-14']],
     ['2026/10', 'month', ['2026-10-01']],
-  ] as const)('persists the event date array on creation and update (time=%s)', async (time, precision, dates) => {
+  ] as const)('persists event dates and the public body revision on creation and update (time=%s)', async (time, precision, dates) => {
     const execute = mocks.execute.getMockImplementation()!
     mocks.execute.mockImplementation(async (sql: string) => {
       if (sql.startsWith('SELECT id, title FROM content_stories') || sql.startsWith('SELECT id FROM content_stories WHERE title'))
@@ -158,13 +331,18 @@ describe('story publication event dates', () => {
         return [{ affectedRows: 1 }]
       return execute(sql)
     })
-    const markdown = ['---', 'title: story', ... (time ? [`time: ${time}`] : []), '---', '正文'].join('\n')
+    const markdown = ['---', 'title: story', ... (time ? [`time: ${time}`] : []), '---', '<p>正文 <good>仅作者正文</good></p>'].join('\n')
+    if (! time)
+      mocks.story.markdown = markdown
+    mocks.story.body_revision = '9007199254740993'
     expect(await create_story(7, markdown, true)).toBe(2)
     await update_story(1, markdown, 9, true)
     const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
     expect(inserted[1].slice(5, 7)).toEqual([precision, JSON.stringify(dates)])
     expect(updated[1].slice(6, 8)).toEqual([precision, JSON.stringify(dates)])
+    expect(inserted[1].slice(8, 10)).toEqual(['1', serializePublicContentHtmlBody(markdown, '1')])
+    expect(updated[1][9]).toBe(serializePublicContentHtmlBody(markdown, time ? '9007199254740994' : '9007199254740993'))
   })
 })
 
@@ -188,7 +366,7 @@ describe('story publication cover access', () => {
   })
 
   it.each(['DOCS.GOOD/COVER.PNG.GOOD', 'docs.good/photo.png'])('rejects the confidential attachment named by the cover (%s)', async (path) => {
-    const markdown = `---\ntitle: story\ncover: ![封面](att://${path})\n---\n正文`
+    const markdown = `---\ntitle: story\ncover: att://${path}\n---\n<p>正文</p>`
 
     await expect(update_story(1, markdown, 9, true)).rejects.toMatchObject({ statusCode: 400, message: private_cover_error_message })
     expect(mocks.execute.mock.calls.some(([sql]) => sql.startsWith('UPDATE content_stories'))).toBe(false)
@@ -200,7 +378,7 @@ describe('story publication cover access', () => {
     { link: 'att://docs.good/cover.png', version: 'redacted' },
     { link: 'https://example.com/cover.png', version: null },
   ])('publishes a readable cover ($link)', async ({ link, version }) => {
-    const markdown = `---\ntitle: story\ncover: ![封面](${link})\n---\n正文`
+    const markdown = `---\ntitle: story\ncover: ${link}\n---\n<p>正文</p>`
 
     await expect(update_story(1, markdown, 9, true)).resolves.toMatchObject({ revision: 10 })
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!

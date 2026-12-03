@@ -7,7 +7,7 @@ test('switches between published stories and cards for both kinds of draft', asy
   test.setTimeout(120_000)
   await login(page)
   const story = await create_story(page)
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await editor.fill(markdown(story.title, 'unpublished change'))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('unpublished change')
 

@@ -112,7 +112,11 @@ describe('cloud edit page adapter', () => {
     expect(f.validate).toHaveBeenCalledExactlyOnceWith('draft with diagnostics')
     expect(f.content.command_draft.mock.calls.map(([command]) => command.kind)).toEqual(['sync'])
     expect(f.store.cloud?.markdown).toBe('draft with diagnostics')
-    expect(f.toast.error).toHaveBeenCalledWith('请先修正 Markdown 中的错误，再发布档案')
+    expect(f.toast.error).toHaveBeenCalledWith('请先修正源码中的错误，再发布档案')
+
+    f.validate.mockReturnValue([{ ... lint_error, code: 'E52', line: 8, message: '不允许自我引用' }])
+    await f.editing.on_save_click()
+    expect(f.toast.error).toHaveBeenCalledWith('[E52] 不允许自我引用')
 
     f.validate.mockReturnValue(null)
     await f.editing.on_save_click()
@@ -464,7 +468,7 @@ describe('cloud edit page adapter', () => {
     await vi.waitFor(() => expect(f.store.writable).toBe(true))
     await f.editing.upload_picks([upload_pick], f.insert_markdown)
     f.start_uploads.mock.calls[0]![0][0]!.on_landed?.(landed_attachment)
-    expect(f.insert_markdown).toHaveBeenCalledWith('[](att://notes.txt)')
+    expect(f.insert_markdown).toHaveBeenCalledWith('<file-card src="att://notes.txt"></file-card>')
     expect(f.toast.info).not.toHaveBeenCalled()
   })
   it('offers manual insertion once per batch when the editor rejects landed references', async () => {
@@ -546,7 +550,7 @@ describe('cloud edit page adapter', () => {
     finish()
     await action
     if (kind === 'publish') {
-      expect(f.insert_markdown).toHaveBeenCalledWith('[](att://notes.txt)')
+      expect(f.insert_markdown).toHaveBeenCalledWith('<file-card src="att://notes.txt"></file-card>')
       expect(f.toast.info).not.toHaveBeenCalled()
     }
     else {

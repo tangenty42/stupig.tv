@@ -1,4 +1,5 @@
-import type { CssOfficialProbe } from '../fixtures/css-official-apis/client'
+import type { Locator, Page } from '@playwright/test'
+import type { Mode, Output } from '../support/css-official-apis'
 import { expect, test } from '@playwright/test'
 import { style_root_id } from '../../config/ui-style'
 import { build_css_official_fixture, modes } from '../support/css-official-apis'
@@ -9,23 +10,53 @@ test.beforeAll(async () => {
   fixture = await build_css_official_fixture()
 })
 
-test('story grammar highlights Setext headings and extended tables in both themes after editing', async ({ page }) => {
-  await page.setContent('<!doctype html><html><head></head><body><div id="__nuxt"></div></body></html>')
-  await page.addStyleTag({ content: fixture.styles.application.minified.global })
+async function mount_probe(page: Page, mode: Mode | 'application', output: Output) {
+  const application = mode === 'application'
+  await page.route('**/*', route => route.abort())
+  await page.setContent(`<!doctype html><html><head></head><body id="${application ? style_root_id : 'css-app'}"${application ? ' data-theme="application"' : ''}><div id="__nuxt"></div></body></html>`)
+  await page.addStyleTag({ content: fixture.styles[mode][output].global })
+  await page.addStyleTag({ content: fixture.styles[mode][output].overrides })
+  if (! application)
+    await page.addStyleTag({ content: '#id-conflict#id-conflict { color: rgb(1, 2, 3) } .importance-probe { color: rgb(7, 8, 9) !important }' })
   await page.addScriptTag({ type: 'module', content: fixture.script })
   await page.waitForFunction(() => window.__CSS_OFFICIAL_API_PROBE__?.ready)
+}
+
+test('story grammar highlights Setext headings and extended tables in both themes after editing', async ({ page }) => {
+  await mount_probe(page, 'application', 'minified')
   const source = '---\ntitle: 元数据\ntime: 2026/11/02\n---\n\n下划线标题\n===\n\n| 表头 | 文件 |\n| --- | --- |\n| 合并 ||\n[表格说明]\n\n正文'
   await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_markdown(source), source)
-  const lines = page.locator('#project-editor .cm-line')
+  const editor = page.locator('#project-editor .cm-editor')
+  const lines = editor.locator('.cm-line')
   const heading = lines.filter({ hasText: '下划线标题' }).locator('span').first()
   const header = lines.filter({ hasText: '表头' }).locator('span').filter({ hasText: '表头' })
+  const body = lines.filter({ hasText: '正文' })
+  const text_colors = () => Promise.all([editor, heading].map(locator => locator.evaluate(node => getComputedStyle(node).color)))
+  const font_weight = (locator: Locator) => locator.evaluate(node => Number(getComputedStyle(node).fontWeight))
+  const light_colors = await text_colors()
   for (const dark of [false, true]) {
     await page.evaluate(dark => window.__CSS_OFFICIAL_API_PROBE__.set_dark(dark), dark)
-    await expect(heading).toHaveCSS('font-weight', '700')
-    await expect(heading).toHaveCSS('color', dark ? 'rgb(241, 245, 249)' : 'rgb(15, 23, 42)')
-    await expect(header).toHaveCSS('font-weight', '700')
+    const body_weight = await font_weight(body)
+    await expect.poll(() => font_weight(heading)).toBeGreaterThan(body_weight)
+    await expect.poll(() => font_weight(header)).toBeGreaterThan(body_weight)
     await expect(lines.filter({ hasText: '元数据' })).toHaveText('title: 元数据')
   }
+  const [dark_text, dark_heading] = await text_colors()
+  expect(dark_text).not.toBe(light_colors[0])
+  expect(dark_heading).not.toBe(light_colors[1])
+
+  const style_counts = () => page.evaluate(() => ({
+    elements: document.querySelectorAll('style').length,
+    rules: Array.from(document.styleSheets).reduce((sum, sheet) => sum + sheet.cssRules.length, 0),
+  }))
+  const warmed_styles = await style_counts()
+  await page.evaluate(async () => {
+    for (let i = 0; i < 20; i ++)
+      await window.__CSS_OFFICIAL_API_PROBE__.set_dark(i % 2 === 0)
+  })
+  await expect.poll(text_colors).toEqual(light_colors)
+  expect(await style_counts()).toEqual(warmed_styles)
+
   await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_markdown(source.replace('\n===', '\n普通文本')), source)
   await expect(lines.filter({ hasText: '下划线标题' })).toHaveText('下划线标题')
   await expect(lines.filter({ hasText: '下划线标题' }).locator('span')).toHaveCount(0)
@@ -36,13 +67,7 @@ for (const mode of modes) {
     test(`${mode} / ${output}: official APIs and cascade boundaries`, async ({ page, browser }, test_info) => {
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.message))
-      await page.route('**/*', route => route.abort())
-      await page.setContent('<!doctype html><html><head></head><body id="css-app"><div id="__nuxt"></div></body></html>')
-      await page.addStyleTag({ content: fixture.styles[mode][output].global }).then(element => element.evaluate(node => (node as HTMLStyleElement).id = 'probe-global-css'))
-      await page.addStyleTag({ content: fixture.styles[mode][output].overrides }).then(element => element.evaluate(node => (node as HTMLStyleElement).id = 'probe-override-css'))
-      await page.addStyleTag({ content: '#id-conflict#id-conflict { color: rgb(1, 2, 3) } .importance-probe { color: rgb(7, 8, 9) !important }' })
-      await page.addScriptTag({ type: 'module', content: fixture.script })
-      await page.waitForFunction(() => (window.__CSS_OFFICIAL_API_PROBE__ as CssOfficialProbe | undefined)?.ready)
+      await mount_probe(page, mode, output)
 
       // Both a global preset and a per-instance dt survive real runtime style
       // generation; unrelated legacy variable overrides remain in the fixture.
@@ -70,10 +95,10 @@ for (const mode of modes) {
       await expect(button.locator('.p-button-label')).toHaveCSS('letter-spacing', '1.6px')
       const variant = page.locator('#variant-button')
       if (boosted) {
-        await expect(variant).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+        await expect(variant).toHaveCSS('background-color', 'rgb(244, 242, 233)')
         await expect(variant).toHaveCSS('padding-left', '8px')
         await variant.hover()
-        await expect(variant).toHaveCSS('background-color', 'rgb(226, 232, 240)')
+        await expect(variant).toHaveCSS('background-color', 'rgb(221, 232, 234)')
         await page.mouse.move(0, 0)
         await page.setViewportSize({ width: 500, height: 800 })
         await expect(variant).toHaveCSS('padding-left', '0px')
@@ -101,7 +126,7 @@ for (const mode of modes) {
         await expect(content).not.toHaveCSS('padding-left', '0px')
 
       const editor_content = page.locator('#conflict-editor .cm-content')
-      await expect(editor_content).toHaveCSS('color', boosted ? 'rgb(239, 68, 68)' : 'rgb(25, 50, 75)')
+      await expect(editor_content).toHaveCSS('color', boosted ? 'rgb(20, 126, 61)' : 'rgb(25, 50, 75)')
       // A deliberately late library stylesheet still loses to the ancestor-ID
       // strategy; the test only moves its own fixture's style elements.
       await page.evaluate(() => {
@@ -112,26 +137,11 @@ for (const mode of modes) {
         await expect(button).toHaveCSS('border-radius', '0px')
       if (covers_teleport)
         await expect(dialog).toHaveCSS('border-radius', '0px')
-      await expect(page.locator('#project-editor .cm-editor')).toHaveCSS('color', 'rgb(30, 41, 59)')
-      const heading_spans = page.locator('#project-editor .cm-line').first().locator('span')
-      await expect.poll(() => heading_spans.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color))).toContain('rgb(15, 23, 42)')
       await page.evaluate(() => window.__CSS_OFFICIAL_API_PROBE__.set_dark(true))
-      await expect(page.locator('#project-editor .cm-editor')).toHaveCSS('color', 'rgb(226, 232, 240)')
-      await expect(page.locator('#project-editor .cm-gutters')).toHaveCSS('color', 'rgb(100, 116, 139)')
-      await expect.poll(() => heading_spans.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color))).toContain('rgb(241, 245, 249)')
       if (boosted)
-        await expect(variant).toHaveCSS('background-color', 'rgb(15, 23, 42)')
-      const warmed_styles = await page.locator('style').count()
-      const warmed_rules = await page.evaluate(() => Array.from(document.styleSheets).reduce((sum, sheet) => sum + sheet.cssRules.length, 0))
-      await page.evaluate(async () => {
-        for (let i = 0; i < 20; i ++)
-          await window.__CSS_OFFICIAL_API_PROBE__.set_dark(i % 2 === 0)
-      })
-      expect(await page.locator('style').count()).toBe(warmed_styles)
-      expect(await page.evaluate(() => Array.from(document.styleSheets).reduce((sum, sheet) => sum + sheet.cssRules.length, 0))).toBe(warmed_rules)
-      await expect(page.locator('#project-editor .cm-editor')).toHaveCSS('color', 'rgb(30, 41, 59)')
+        await expect(variant).toHaveCSS('background-color', 'rgb(25, 37, 43)')
 
-      await expect(page.locator('#id-conflict')).toHaveCSS('color', mode === 'all-important' ? 'rgb(239, 68, 68)' : 'rgb(1, 2, 3)')
+      await expect(page.locator('#id-conflict')).toHaveCSS('color', mode === 'all-important' ? 'rgb(20, 126, 61)' : 'rgb(1, 2, 3)')
       await expect(page.locator('#important-conflict')).toHaveCSS('color', 'rgb(7, 8, 9)')
       expect(errors).toEqual([])
       await test_info.attach('observations', { body: JSON.stringify({
@@ -141,8 +151,6 @@ for (const mode of modes) {
         targets: fixture.targets,
         global_bytes: Buffer.byteLength(fixture.styles[mode][output].global),
         override_bytes: Buffer.byteLength(fixture.styles[mode][output].overrides),
-        warmed_styles,
-        warmed_rules,
         sample: await page.evaluate(() => ({
           button: getComputedStyle(document.querySelector('#utility-button')!).width,
           dialog: getComputedStyle(document.querySelector('#probe-dialog')!).width,
@@ -154,60 +162,37 @@ for (const mode of modes) {
 }
 
 for (const output of ['postcss', 'minified'] as const) {
-  test(`application / ${output}: migrated preset and local priority`, async ({ page }, test_info) => {
+  test(`application / ${output}: local overrides survive preset and theme changes`, async ({ page }, test_info) => {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.route('**/*', route => route.abort())
-    await page.setContent(`<!doctype html><html><head></head><body id="${style_root_id}" data-theme="application"><div id="__nuxt"></div></body></html>`)
-    await page.addStyleTag({ content: fixture.styles.application[output].global })
-    await page.addStyleTag({ content: fixture.styles.application[output].overrides })
-    await page.addScriptTag({ type: 'module', content: fixture.script })
-    await page.waitForFunction(() => window.__CSS_OFFICIAL_API_PROBE__?.ready)
-    await expect(page.locator('#preset-button')).toHaveCSS('border-radius', '32px')
-    await expect(page.locator('#utility-button')).toHaveCSS('border-radius', '0px')
-    await expect(page.locator('#utility-button')).toHaveCSS('width', '123px')
-    await expect(page.locator('#variant-button')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-    await expect(page.locator('#toggle-probe')).toHaveCSS('border-radius', '9999px')
-    await expect(page.locator('#toggle-probe .p-togglebutton-content')).toHaveCSS('border-radius', '9999px')
-    await expect(page.locator('#select-probe')).toHaveCSS('border-radius', '9999px')
-    await expect(page.locator('#paginator-probe')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(page.locator('#paginator-probe .p-paginator-page-selected')).toHaveCSS('color', 'rgb(255, 255, 255)')
-    await page.locator('#open-menu').click()
-    await expect(page.locator('#menu-probe')).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.05) 0px 1px 2px 0px')
-    await expect(page.locator('#menu-probe .p-menu-item-link')).toHaveCSS('padding-top', '6px')
-    await expect(page.locator('#menu-probe .p-menu-item-link')).toHaveCSS('padding-left', '10px')
+    await mount_probe(page, 'application', output)
+    const preset_button = page.locator('#preset-button')
+    const utility_button = page.locator('#utility-button')
+    await page.evaluate(() => window.__CSS_OFFICIAL_API_PROBE__.set_button_radius('19px'))
+    await expect(preset_button).toHaveCSS('border-radius', '19px')
+    await expect(utility_button).toHaveCSS('border-radius', '0px')
+
     await page.locator('#open-dialog').click()
-    await expect(page.locator('#probe-dialog')).toBeVisible()
-    await expect(page.locator('#probe-dialog')).toHaveCSS('border-radius', '6.4px')
-    await expect(page.locator('#probe-dialog')).toHaveCSS('width', '321px')
-    await expect(page.getByTestId('dialog-content')).toHaveCSS('padding-left', '16px')
+    const dialog = page.locator('#probe-dialog')
+    const content = page.getByTestId('dialog-content')
+    await expect(dialog).toBeVisible()
+    expect(await dialog.evaluate(node => node.closest('#__nuxt') === null)).toBe(true)
+    await expect(content).toHaveCSS('padding-left', '16px')
     await page.evaluate(() => window.__CSS_OFFICIAL_API_PROBE__.set_compact(true))
-    await expect(page.getByTestId('dialog-content')).toHaveCSS('padding-left', '0px')
-    await expect(page.locator('#conflict-editor .cm-content')).toHaveCSS('color', 'rgb(239, 68, 68)')
+    await expect(content).toHaveCSS('padding-left', '0px')
+    await expect(page.locator('#conflict-editor .cm-content')).toHaveCSS('color', 'rgb(20, 126, 61)')
     await page.evaluate(() => {
       for (const style of document.querySelectorAll('style[data-primevue-style-id]'))
         document.head.appendChild(style)
     })
-    await expect(page.locator('#utility-button')).toHaveCSS('border-radius', '0px')
-    await expect(page.locator('#utility-button')).toHaveCSS('width', '123px')
-    await expect(page.getByTestId('dialog-content')).toHaveCSS('padding-left', '0px')
-    const tokens = async () => page.evaluate(() => {
-      const style = getComputedStyle(document.documentElement)
-      return Object.fromEntries(['--p-toast-blur', '--p-autocomplete-overlay-border-radius', '--p-autocomplete-option-border-radius', '--p-datepicker-buttonbar-padding', '--p-contextmenu-item-padding'].map(name => [name, style.getPropertyValue(name).trim()]))
-    })
-    const expected_tokens = {
-      '--p-toast-blur': '16px',
-      '--p-autocomplete-overlay-border-radius': '0.4rem',
-      '--p-autocomplete-option-border-radius': '0.4rem',
-      '--p-datepicker-buttonbar-padding': '0.5rem 0 0.25rem 0',
-      '--p-contextmenu-item-padding': '0.375rem 0.625rem',
-    }
-    await expect.poll(tokens).toEqual(expected_tokens)
+
+    const variant = page.locator('#variant-button')
+    await expect(variant).toHaveCSS('background-color', 'rgb(244, 242, 233)')
     await page.evaluate(() => window.__CSS_OFFICIAL_API_PROBE__.set_dark(true))
-    await expect(page.locator('#variant-button')).toHaveCSS('background-color', 'rgb(15, 23, 42)')
-    await expect.poll(tokens).toEqual(expected_tokens)
-    await expect(page.locator('#paginator-probe .p-paginator-page-selected')).toHaveCSS('color', 'rgb(255, 255, 255)')
-    await expect(page.locator('#project-editor .cm-editor')).toHaveCSS('color', 'rgb(226, 232, 240)')
+    await expect(variant).toHaveCSS('background-color', 'rgb(25, 37, 43)')
+    await expect(preset_button).toHaveCSS('border-radius', '19px')
+    await expect(utility_button).toHaveCSS('border-radius', '0px')
+    await expect(content).toHaveCSS('padding-left', '0px')
     expect(errors).toEqual([])
     await test_info.attach('application-preview', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
   })

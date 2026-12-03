@@ -1,5 +1,5 @@
 <template>
-  <div class="relative flex flex-col gap-y-2 border-t border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50 overflow-hidden">
+  <div class="relative flex flex-col gap-y-2 border-t border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50 overflow-hidden" @keydown="on_panel_keydown">
     <Button
       link
       aria-label="关闭查找替换"
@@ -87,11 +87,6 @@ onMounted(() => void nextTick(select_input))
 watch(() => props.search.activation, () => void nextTick(select_input))
 
 function on_find_input_keydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-    event.preventDefault()
-    select_input()
-    return
-  }
   if (event.key !== 'Enter')
     return
   event.preventDefault()
@@ -99,5 +94,22 @@ function on_find_input_keydown(event: KeyboardEvent) {
     props.search.find_previous()
   else
     props.search.find_next()
+}
+
+function on_panel_keydown(event: KeyboardEvent) {
+  if (! (event.ctrlKey || event.metaKey))
+    return
+  const key = event.key.toLowerCase()
+  if (key === 'f') {
+    event.preventDefault()
+    select_input()
+  }
+  else if (key === 'g') {
+    event.preventDefault()
+    if (event.shiftKey)
+      props.search.find_previous()
+    else
+      props.search.find_next()
+  }
 }
 </script>

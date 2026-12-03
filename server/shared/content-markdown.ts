@@ -1,12 +1,13 @@
-import type { ReferenceDefinition } from './content-reference-definitions-live'
+import { archiveAttachmentForbiddenNameChars, archiveReservedAttachmentBase } from '../../prototypes/story-html/src/references'
 import { html_no_markdown_tags, html_void_tags } from './content-html'
 import { front_matter_line_count } from './content-markdown-source'
+import { content_markdown_literal_html_ranges } from './content-markdown-syntax'
 import { CONTENT_PLACEHOLDER_TEXT } from './content-placeholder'
 import { content_name_key, content_ref_suffix, content_title_key, decode_content_destination, format_attachment_ref, format_story_ref, link_file_name_illegal_chars, parse_content_ref } from './content-reference'
-import { scan_reference_definitions } from './content-reference-definitions-live'
 
 export { front_matter_line_count } from './content-markdown-source'
 export { link_file_name_illegal_chars } from './content-reference'
+export const attachment_name_illegal_chars = archiveAttachmentForbiddenNameChars
 
 // 蠢猪档案 story markdown notation.
 // The markdown document is the single source of truth: title, labels and event
@@ -136,14 +137,14 @@ function padded_number(value: number) {
 }
 
 function day_string(year: number, month: number, day: number) {
-  return `${year}-${padded_number(month)}-${padded_number(day)}`
+  return `${month_string(year, month)}-${padded_number(day)}`
 }
 
 function month_string(year: number, month: number) {
-  return `${year}-${padded_number(month)}`
+  return `${String(year).padStart(4, '0')}-${padded_number(month)}`
 }
 
-function expand_day_range(start: string, end: string) {
+export function expand_day_range(start: string, end: string) {
   const [year, month, day] = start.split('-').map(Number) as [number, number, number]
   const cursor = new Date(0)
   cursor.setUTCHours(0, 0, 0, 0)
@@ -156,12 +157,14 @@ function expand_day_range(start: string, end: string) {
       break
     }
     entries.push(entry)
+    if (entry === end)
+      break
     cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
   return entries
 }
 
-function expand_month_range(start: string, end: string) {
+export function expand_month_range(start: string, end: string) {
   const [start_year, start_month] = start.split('-').map(Number) as [number, number]
   const [end_year, end_month] = end.split('-').map(Number) as [number, number]
   const end_index = end_year * 12 + end_month - 1
@@ -816,7 +819,7 @@ export function attachment_path_conflicts(a: string, b: string) {
 }
 
 /** Windows-reserved device basenames; matched against the stem before the first dot. */
-export const link_file_name_reserved_base = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+export const link_file_name_reserved_base = archiveReservedAttachmentBase
 
 /**
  * Why one name segment (a file's base name, or a single folder level) may not
@@ -835,7 +838,8 @@ export function attachment_name_segment_violation(name: string) {
     return '文件名不能为空'
   if (name.startsWith('.') || name.endsWith('.'))
     return '文件名不能以点号开头或结尾'
-  if (has_attachment_illegal_char(name))
+  attachment_name_illegal_chars.lastIndex = 0
+  if (name.startsWith(' ') || name.endsWith(' ') || attachment_name_illegal_chars.test(name))
     return '文件名包含不支持的字符'
   if (link_file_name_reserved_base.test(name.split('.')[0] ?? ''))
     return '文件名不能使用系统保留名'
@@ -856,11 +860,11 @@ export function link_file_name_byte_length(name: string) {
   return new TextEncoder().encode(name).length
 }
 
-/** Replace characters storage and Markdown cannot carry, and cap the byte length. */
+/** Replace characters disallowed in archive attachment names and cap their bytes. */
 function clean_attachment_segment(base: string, max_bytes: number): string {
   if (attachment_has_private_suffix(base))
     return clean_attachment_segment(attachment_name_without_private_suffix(base), max_bytes - private_attachment_suffix.length) + private_attachment_suffix
-  let cleaned = base.replace(link_file_name_illegal_chars, '_').trim().replace(/^\.+/, '').replace(/\.+$/, '')
+  let cleaned = base.replace(attachment_name_illegal_chars, '_').replace(/^[ .]+|[ .]+$/gu, '')
   if (link_file_name_reserved_base.test(cleaned.split('.')[0] ?? '')) {
     cleaned = `_${cleaned}`
   }
@@ -874,7 +878,7 @@ function clean_attachment_segment(base: string, max_bytes: number): string {
     bytes += size
     truncated += char
   }
-  return truncated || 'file'
+  return truncated.replace(/[ .]+$/u, '') || 'file'
 }
 
 /** The last segment of a (possibly nested) upload path. */
@@ -941,7 +945,6 @@ interface MarkdownLinkSpan {
   dest_start: number
   /** End of the raw destination within the source. */
   dest_end: number
-  reference?: { definition: ReferenceDefinition, implicit: boolean }
 }
 
 // Link parsing is a real scanner, not a regex: labels can nest `[...]` pairs
@@ -1010,7 +1013,7 @@ function fenced_code_ranges(text: string): [number, number][] {
 }
 
 /** Try to parse an inline link/image starting at `text[start]` (`!` or `[`), within [.., limit). */
-function parse_link_at(text: string, start: number, limit: number, resolve_reference?: (label: string) => ReferenceDefinition | undefined): MarkdownLinkSpan | null {
+function parse_link_at(text: string, start: number, limit: number): MarkdownLinkSpan | null {
   const image = text[start] === '!'
   const open = image ? start + 1 : start
 
@@ -1041,32 +1044,8 @@ function parse_link_at(text: string, start: number, limit: number, resolve_refer
   }
   const label_start = open + 1
   const label_end = i - 1
-  if (text[i] !== '(') {
-    if (! resolve_reference)
-      return null
-    const label = text.slice(label_start, label_end)
-    let identifier = label
-    let implicit = true
-    if (text[i] === '[') {
-      let close = i + 1
-      while (close < limit && text[close] !== ']') {
-        if (text[close] === '[' && ! is_escaped(text, close))
-          return null
-        close += is_escaped(text, close) ? 2 : 1
-      }
-      if (close >= limit)
-        return null
-      const explicit = text.slice(i + 1, close)
-      identifier = explicit || label
-      implicit = ! explicit
-      i = close + 1
-    }
-    const definition = resolve_reference(identifier)
-    if (! definition)
-      return null
-    return { start, end: i, image, label, label_start, label_end, destination: definition.destination,
-      dest_start: i, dest_end: i, reference: { definition, implicit } }
-  }
+  if (text[i] !== '(')
+    return null
   i ++
 
   while (i < limit && /\s/.test(text[i]!)) {
@@ -1123,19 +1102,16 @@ function parse_link_at(text: string, start: number, limit: number, resolve_refer
   }
 }
 
-/** Inline link/image spans plus live definition targets; nested labels are walked separately. */
+/** Direct link/image spans; nested labels are walked separately. */
 function scan_markdown_links(text: string): MarkdownLinkSpan[] {
+  if (! text.includes(']('))
+    return []
   const count = front_matter_line_count(text)
   const front_end = count ? text.split('\n').slice(0, count).join('\n').length + 1 : 0
-  const references = scan_reference_definitions(text, front_end)
-  const spans = scan_inline_links(text, references.ranges)
-  for (const definition of references.definitions) {
-    spans.push({ start: definition.from, end: definition.to, image: false, label: '', label_start: definition.from, label_end: definition.from, destination: definition.destination, dest_start: definition.from, dest_end: definition.to })
-  }
-  return spans.sort((a, b) => a.start - b.start)
+  return scan_inline_links(text, content_markdown_literal_html_ranges(text, front_end))
 }
 
-function scan_inline_links(text: string, excluded: { from: number, to: number }[], resolve_reference?: (label: string) => ReferenceDefinition | undefined): MarkdownLinkSpan[] {
+function scan_inline_links(text: string, excluded: { from: number, to: number }[]): MarkdownLinkSpan[] {
   const spans: MarkdownLinkSpan[] = []
   const wrappers: string[] = []
   const fenced = fenced_code_ranges(text)
@@ -1196,7 +1172,7 @@ function scan_inline_links(text: string, excluded: { from: number, to: number }[
         continue
       }
       if (text[i] === '[' || (text[i] === '!' && text[i + 1] === '[')) {
-        const span = parse_link_at(text, i, limit, resolve_reference)
+        const span = parse_link_at(text, i, limit)
         if (span) {
           spans.push(span)
           i = span.end
@@ -1211,25 +1187,6 @@ function scan_inline_links(text: string, excluded: { from: number, to: number }[
     cursor = Math.max(i, fenced[fence_index]![1])
   }
   return spans
-}
-
-/** Labels on definition uses are separate from their one shared destination. */
-function scan_reference_labels(text: string) {
-  const count = front_matter_line_count(text)
-  const front_end = count ? text.split('\n').slice(0, count).join('\n').length + 1 : 0
-  const references = scan_reference_definitions(text, front_end)
-  const uses: MarkdownLinkSpan[] = []
-  if (! references.definitions.length)
-    return uses
-  const visit = (source: string, offset = 0) => {
-    for (const span of scan_inline_links(source, offset ? [] : [{ from: 0, to: front_end }, ... references.ranges], references.resolve)) {
-      if (span.reference)
-        uses.push({ ... span, start: offset + span.start, end: offset + span.end, label_start: offset + span.label_start, label_end: offset + span.label_end })
-      visit(span.label, offset + span.label_start)
-    }
-  }
-  visit(text)
-  return uses.sort((a, b) => a.start - b.start)
 }
 
 /** Walk every link span, including links nested inside labels (e.g. in image alt text). */
@@ -1298,7 +1255,6 @@ export function extract_attachment_names(markdown: string) {
 /** Index the attachment paths used by one Markdown snapshot, including its cover and redacted fallbacks. */
 export function referenced_attachment_keys(markdown: string, attachments: readonly (ImageAttachment & { has_redacted?: boolean })[], folders: readonly string[], published_cover?: string | null) {
   const body = strip_front_matter(markdown)
-  const definitions = scan_reference_definitions(body)
   const files = new Set(attachments.map(item => content_name_key(item.file_name)))
   const directories = new Set(folders.map(content_name_key))
   const used = new Set<string>()
@@ -1312,8 +1268,8 @@ export function referenced_attachment_keys(markdown: string, attachments: readon
     for (const parent of attachment_ancestor_folders(path))
       used.add(parent)
   }
-  const visit = (source: string, excluded: typeof definitions.ranges) => {
-    for (const span of scan_inline_links(source, excluded, definitions.resolve)) {
+  const visit = (source: string) => {
+    for (const span of scan_markdown_links(source)) {
       const ref = parse_content_ref(span.destination)
       if (ref?.kind === 'attachment') {
         const key = content_name_key(ref.path)
@@ -1327,10 +1283,10 @@ export function referenced_attachment_keys(markdown: string, attachments: readon
         }
       }
       if (span.label)
-        visit(span.label, [])
+        visit(span.label)
     }
   }
-  visit(body, definitions.ranges)
+  visit(body)
 
   const cover_value = published_cover === undefined
     ? markdown.split('\n').slice(1, front_matter_line_count(markdown)).map(line => fm_key_line.exec(line)).find(match => match?.[1] === 'cover')?.[2]?.trim()
@@ -1445,40 +1401,15 @@ export function rewrite_default_reference_label(label: string, from: string, to:
   return label
 }
 
-/** Map live destinations. A definition is image-only if every use is an image. */
+/** Map direct destinations and cover paths. */
 export function map_content_refs(markdown: string, transform: (destination: string, from: number, to: number, image_only: boolean) => string) {
-  const old_uses = scan_reference_labels(markdown)
-  const image_definitions = new Map<number, boolean>()
-  for (const use of old_uses) {
-    const from = use.reference!.definition.from
-    image_definitions.set(from, use.image && image_definitions.get(from) !== false)
-  }
-  const destinations = new Map<number, string>()
   const visit = (text: string, offset = 0): string => rewrite_markdown_links(text, (span) => {
     const from = offset + span.dest_start
-    const destination = transform(span.destination, from, offset + span.dest_end, span.image || image_definitions.get(from) === true)
-    destinations.set(from, destination)
+    const destination = transform(span.destination, from, offset + span.dest_end, span.image)
     const label = rewrite_default_reference_label(visit(span.label, offset + span.label_start), span.destination, destination)
     return { destination, label }
   })
-  let body = visit(markdown)
-  const new_uses = old_uses.length ? scan_reference_labels(body) : []
-  if (old_uses.length !== new_uses.length)
-    throw new Error('Reference rewrite changed definition uses')
-  const labels: { from: number, to: number, insert: string }[] = []
-  for (const [index, use] of old_uses.entries()) {
-    const next = new_uses[index]!
-    const destination = destinations.get(use.reference!.definition.from) ?? use.destination
-    const label = rewrite_default_reference_label(use.label, use.destination, destination)
-    if (label === use.label)
-      continue
-    // Shortcut/collapsed labels double as IDs. Make the ID explicit rather
-    // than renaming a shared definition or breaking other custom uses.
-    labels.push({ from: next.label_start, to: use.reference!.implicit ? next.end : next.label_end,
-      insert: use.reference!.implicit ? `${label}][${use.label}]` : label })
-  }
-  for (const change of labels.sort((a, b) => b.from - a.from))
-    body = body.slice(0, change.from) + change.insert + body.slice(change.to)
+  const body = visit(markdown)
   // Cover offsets must refer to the original snapshot, before link edits.
   let offset = 0
   const covers = new Map<string, string>()
@@ -1504,16 +1435,6 @@ export function content_ref_changes(before: string, after: string) {
     const next = new_spans[index]!
     const insert = after.slice(next.start, next.end)
     if (insert !== before.slice(span.start, span.end))
-      changes.push({ from: span.start, to: span.end, insert })
-  }
-  const old_uses = scan_reference_labels(before)
-  const new_uses = old_uses.length ? scan_reference_labels(after) : []
-  if (old_uses.length !== new_uses.length)
-    throw new Error('Reference rewrite changed definition uses')
-  for (const [index, span] of old_uses.entries()) {
-    const next = new_uses[index]!
-    const insert = after.slice(next.start, next.end)
-    if (insert !== before.slice(span.start, span.end) && ! changes.some(change => change.from <= span.start && change.to >= span.end))
       changes.push({ from: span.start, to: span.end, insert })
   }
   const old_lines = before.split('\n')

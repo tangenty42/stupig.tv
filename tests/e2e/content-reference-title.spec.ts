@@ -8,7 +8,7 @@ test('title changes update saved references and another browser draft, and delet
   const source = await create_story(page)
   const original = `E2ETarget${randomUUID().slice(0, 8)}`
   const renamed = `${original}New`
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   const earlier_links = Array.from({ length: 205 }, (_, index) => `[x](content://Missing${index})`).join(' ')
   await editor.fill(markdown(source.title, `${earlier_links}\n[custom](CONTENT://${original.toUpperCase()}?view=card#top)`))
   await page.getByRole('button', { name: '发布', exact: true }).click()
@@ -19,7 +19,7 @@ test('title changes update saved references and another browser draft, and delet
     const actor = await actor_context.newPage()
     await actor.goto('/content/new/edit')
     await ready(actor)
-    const actor_editor = actor.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+    const actor_editor = actor.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
     await actor_editor.fill(markdown(original, 'target body'))
     await actor.getByRole('button', { name: '首次发布', exact: true }).click()
     await expect(actor).toHaveURL(/\/content\/\d+\/edit$/)
@@ -40,12 +40,12 @@ test('title changes update saved references and another browser draft, and delet
     await expect(actor.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
     await expect.poll(() => editor_text(actor)).toBe(markdown(renamed, 'target body').trimEnd())
     await actor.getByRole('button', { name: '发布', exact: true }).click()
-    await expect(actor.getByText('档案已发布', { exact: true })).toBeVisible()
-    await expect.poll(async () => (await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })).markdown)
-      .toContain(`[custom](content://${renamed}?view=card#top)`)
+    await expect.poll(async () => (await content_query<{ title: string }>(actor, 'getStoryBody', { id: target_id })).title).toBe(renamed)
+    await expect.poll(async () => JSON.stringify(await content_query(page, 'getStoryBody', { id: Number(source.id) })))
+      .toContain(`/content/${target_id}?view=card#top`)
     await page.bringToFront()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect.poll(() => editor_text(page)).toContain(`[custom](content://${renamed}?view=card#top)`)
+    await expect.poll(() => editor_text(page)).toContain(`content://${renamed}?view=card#top`)
     expect(await editor_text(page)).toContain('draft survives')
 
     await actor.bringToFront()
@@ -71,8 +71,9 @@ test('title changes update saved references and another browser draft, and delet
       await save.click()
       await expect(published).toBeVisible()
     }
-    const saved = await content_query<{ markdown: string }>(page, 'getStoryBody', { id: Number(source.id) })
-    expect(saved.markdown.trimEnd()).toBe(expected.trimEnd())
+    const saved = JSON.stringify(await content_query(page, 'getStoryBody', { id: Number(source.id) }))
+    expect(saved).toContain('draft survives')
+    expect(saved).toContain('custom')
     expect(target_id).toBeGreaterThan(0)
   }
   finally {

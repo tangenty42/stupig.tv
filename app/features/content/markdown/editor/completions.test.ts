@@ -5,7 +5,7 @@ import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { attachment_item_presentation, folder_item_presentation } from '~/features/content/attachments/presentation'
 import { project_workspace_rows } from '~/features/content/attachments/workspace-model'
-import { compare_reference_completions, completion_source_messages, label_completion_source, reference_completion_source } from './completions'
+import { compare_reference_completions, completion_source_messages, create_story_html_completion, label_completion_source, reference_completion_source } from './completions'
 import { editor_close_brackets, editor_markdown_lang } from './language'
 
 function attachment(file_name: string, is_image: boolean): ContentStoryAttachment {
@@ -38,6 +38,41 @@ const source = reference_completion_source({
   story_id: () => 1,
   attachments: () => attachments,
   folders: () => folders,
+})
+
+it('supplies business menu metadata and canonical literal references to HTML completion', async () => {
+  const public_image = attachment('cards/训练 照片.png', true)
+  const private_image = { ... attachment('cards/训练 机密.png.good', true), is_private: true }
+  const { completion } = create_story_html_completion({
+    stories: () => [... stories, { ... stories[1]!, id: 3, title: '计分 笔记', labels: ['现场记录', '#置顶'] }],
+    story_id: () => 1,
+    attachments: () => [... attachments, public_image, private_image, attachment('cards/sub/training.png', true), attachment('unsafe&name.txt', false)],
+    folders: () => folders,
+  })
+  const context = new CompletionContext(EditorState.create(), 0, true)
+  const position = { context, from: 0, to: 0 }
+  const all = await completion!.resources!({ ... position, mode: 'insert', query: '' })
+  expect(all).toContainEqual(expect.objectContaining({ src: 'content://计分 笔记', kind: 'story', presentation: { icon: 'lucide:book-open', tone: 'muted' } }))
+  expect(all.filter(option => option.src.startsWith('att://')).map(option => option.src)).toEqual(['att://cards', 'att://note.txt', 'att://solo.png'])
+  expect(all).toContainEqual(expect.objectContaining({ src: 'att://cards', kind: 'file', directory: true, presentation: folder_item_presentation() }))
+  const children = await completion!.resources!({ ... position, mode: 'src', query: 'att://CARDS/' })
+  expect(children[0]).toMatchObject({ src: 'att://cards/sub', label: 'sub', displayLabel: 'sub', directory: true })
+  expect(children.map(option => option.displayLabel).filter(name => /^\d/u.test(name ?? ''))).toEqual(['1.png', '2.png', '10.png'])
+  expect(children.find(option => option.src === 'att://cards/训练 机密.png.good')).toMatchObject({
+    label: '训练 机密.png.good', displayLabel: '训练 机密.png.good', kind: 'image', attachment_key: 'cards/训练 机密.png.good',
+    presentation: attachment_item_presentation(private_image),
+  })
+  expect(children.map(option => option.displayLabel)).not.toContain('training.png')
+  const typed = await completion!.resources!({ ... position, mode: 'insert', query: 'cards/sub/train' })
+  expect(typed.map(option => option.label)).toEqual(['training.png'])
+  const cover_root = await completion!.resources!({ ... position, mode: 'cover', query: 'att://' })
+  expect(cover_root.map(option => option.src)).toEqual(['att://cards', 'att://solo.png'])
+  const cover = await completion!.resources!({ ... position, mode: 'cover', query: 'att://cards/训练' })
+  expect(cover.map(option => option.src)).toEqual(['att://cards/训练 照片.png'])
+  const special = await completion!.labels!({ ... position, query: '/' })
+  expect(special).toContainEqual({ label: '/置顶', type: 'keyword' })
+  const categories = await completion!.labels!({ ... position, query: '' })
+  expect(categories).toEqual([{ label: '现场记录', type: 'keyword' }])
 })
 
 /** Run the source as CodeMirror would, with the cursor at the end of `doc`. */

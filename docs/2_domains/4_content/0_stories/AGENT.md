@@ -29,6 +29,8 @@
 
 ## 落实与验证
 
+2026-12-03 复核 STML 切换后的摘要与详情。摘要从 YAML Front Matter 提取，作者用 `labels` 列表与 `cover` 图片地址填写。详情从正文接口接收按阅读权限生成的 HTML 投影。旧 Markdown 字段写法及其渲染记录保留为切换前的历史。卡片正文和资源失效的规则见 [SID#2.4.2.AGENT](../2_STML/AGENT.md)。[摘要校验](../../../../server/shared/content-story-html.test.ts) · [正文投影](../../../../server/shared/content-html-view.test.ts)
+
 2026-11-24 批次 2 接入无确切日期。定向用例覆盖新草稿省略 `time`、发布及更新保存空日期数组、既有日期精度、置顶与非置顶组内排序、日期行和详情日历显示。列表页的共用日历仍覆盖有日期档案的月份和翻页边界。见[批次 2 验证](../../../TMP-UI-AUDIT.md#批次-2-验证)。
 
 2026-11-23 新增 `app/features/content/story-presentation.ts`，统一评分 SVG URL 映射与普通标签过滤，列表卡、详情头、已发布列表和 Markdown 档案卡复用；卡片壳与水印呈现保持原样。`pnpm exec vitest run app/features/content/story-presentation.test.ts app/features/content/markdown/render/render.test.ts` 113 项通过；`pnpm test:component app/pages/content/index.nuxt.test.ts` 3 项通过；定向 ESLint 与 `git diff --check` 通过。

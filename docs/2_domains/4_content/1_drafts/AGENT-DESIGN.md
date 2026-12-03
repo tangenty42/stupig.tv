@@ -27,7 +27,7 @@
 | `id` | 32 位十六进制随机串 |
 | `story_id` | 对应的档案；未发布时为空。唯一键，所以一篇档案最多一份草稿；外键 `ON DELETE CASCADE`，删档案时草稿一起删 |
 | `create_request_id` | 新建请求的幂等键，与 `created_by` 组成唯一键 |
-| `markdown` | 草稿的档案 Markdown |
+| `markdown` | 草稿的 STML 源码（YAML 摘要和 HTML 正文）。沿用既有列名 |
 | `draft_revision` | 草稿每次变化加一 |
 | `namespace_revision`、`title_revision` | 引用改写的基线，见 `3_references` |
 | `published_main_revision` | 草稿基于的正式版版本号；未发布时为空 |
@@ -47,6 +47,7 @@
 - 让出：页面隐藏、`pagehide` 或离开时，先发出最后一份正文，再发 `release`；`release` 成功后 `lease_until` 置空。
 - 关页时的 `release`：请求体小于 64 KiB 时 fetch 带 `keepalive`，页面关掉后浏览器仍会送出（`app/composables/useTrpcClient.ts`）。更大的、被强关或断网没送到的，靠租约到期兜底。
 - 草稿的六个接口（`createDraft`、`listDrafts`、`getDraft`、`acquireDraft`、`commandDraft`、`draftSyncCredentials`）不走批量请求，直接单发。
+- `acquireDraft` 和 `commandDraft` 要求输入 `source_format: 'archive-html'`。旧编辑器请求缺少标记时提示『档案编辑器已升级，请刷新页面后重试』。校验后丢弃该标记，存储和草稿回执仍沿用原有字段。
 
 ## 草稿命令
 
@@ -80,7 +81,7 @@
 
 ## 新建
 
-`createDraft` 带页面生成的 `request_id`。同一用户重复提交时，`ON DUPLICATE KEY` 返回已有的那份。新草稿正文由 `story_markdown_template()` 生成，默认省略 `time`，作者按需补写。成功后页面用 `replace` 跳到 `/content/draft-<id>/edit`；首次发布后再跳到 `/content/<story_id>/edit`。
+`createDraft` 带页面生成的 `request_id`。同一用户重复提交时，`ON DUPLICATE KEY` 返回已有的那份。新草稿由 `story_html_template()` 生成，只填写空标题，作者按需补写 `time`。成功后页面用 `replace` 跳到 `/content/draft-<id>/edit`，首次发布后再跳到 `/content/<story_id>/edit`。
 
 ## 未发布草稿列表
 
@@ -148,7 +149,7 @@
 
 ### 操作
 
-- 将云端草稿转为正式版称为『发布』。从未发布的草稿显示『首次发布』按钮，已有正式版时显示『发布』按钮。图片编辑器关闭时，Ctrl+S / ⌘S 也调用发布入口。同步云端草稿后，立即检查即将发布的 Markdown。`error` 阻止发布，`warning` 照常显示。相关弹窗和校验提示统一使用『发布』，成功后提示『档案已发布』。图片编辑器打开时的快捷键见 [图片编辑器](../5_images/AGENT-DESIGN.md#图片编辑器)。
+- 将云端草稿转为正式版称为『发布』。从未发布的草稿显示『首次发布』按钮，已有正式版时显示『发布』按钮。图片编辑器关闭时，Ctrl+S / ⌘S 也调用发布入口。主动发布先执行 STML 格式化，再同步最新草稿并校验待发布的源码。遇到 `error` 时以 Toast 提示首个错误并停止发布，`warning` 留在编辑器中，允许发布。成功后提示『档案已发布』。见 [STML 发布校验](../2_STML/AGENT-DESIGN.md#发布校验)、[图片编辑器快捷键](../5_images/AGENT-DESIGN.md#图片编辑器)。
 - 站内导航离开当前编辑路径时，若仍有未确认修改，最多等待一个 `requestTimeoutMs`（现为 5 秒）保存最新正文。保存失败或超时后仍有未确认修改时，弹出『草稿尚未保存』。左侧是纯文字按钮『离开』，右侧是默认聚焦的实底按钮『留下』。关闭弹窗等同留下。点击留下保留正文，连接恢复后可按原序号补发。继续离开由卸载流程保存并让权。只有续租失败且正文已确认时可以直接离开。
 - 仍有未确认修改时注册 `beforeunload`。浏览器接管刷新和关页的离开提醒。恢复区里还保留未保存文字时也启用离开保护，文字供作者复制保留。
 - 舍弃：用确认气泡“确定要舍弃草稿吗？”。确认时如果版本或输入已变，就不执行。按钮只在有未发布修改或档案未发布、且没有显式草稿动作 pending 时显示；不可写时禁用，不再设置不可见的独立忙碌状态。

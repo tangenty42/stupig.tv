@@ -3,7 +3,8 @@ import type { ErrorPolicy, PrivacyConfirmation, WorkspaceCommand, WorkspaceIssue
 import type { ContentStoryAttachment } from '@shared/types/content'
 import type { UploadEntry } from '../uploads/admission'
 import type { WorkspaceAction, WorkspaceCommandFootprint, WorkspaceListRow } from './workspace-model'
-import { attachment_folder_of, attachment_has_private_suffix, attachment_path_join, attachment_redaction_path, normalized_attachment_extension, private_attachment_suffix, referenced_attachment_keys, split_attachment_editable_name } from '@shared/content-markdown'
+import { attachment_folder_of, attachment_has_private_suffix, attachment_path_join, attachment_redaction_path, normalized_attachment_extension, private_attachment_suffix, split_attachment_editable_name } from '@shared/content-markdown'
+import { referenced_story_html_attachment_keys } from '@shared/content-story-html'
 import { apply_resolution_choices, error_policy_schema } from '@shared/content-workspace'
 import { has_permission } from '@shared/permissions'
 import { h } from 'vue'
@@ -25,6 +26,7 @@ interface AttachmentPanelOptions {
   scope: number
   markdown: () => string
   reference_source?: () => { markdown: string, cover?: string | null } | null
+  projected_reference_paths?: () => readonly string[] | null
   interaction: AttachmentPanelInteraction
   readonly?: boolean
   on_landed?: (file: ContentStoryAttachment) => void
@@ -124,9 +126,13 @@ export function useAttachmentPanel(options: AttachmentPanelOptions) {
   const can_private = computed(() => has_permission(user.value, 'content_access', 'private_read'))
   const draft_markdown = computed(markdown)
   const referenced_paths = computed(() => {
+    if (options.projected_reference_paths) {
+      const paths = options.projected_reference_paths()
+      return paths === null ? null : new Set(paths)
+    }
     const source = options.reference_source?.()
     const workspace = catalog.data.value
-    return source && workspace ? referenced_attachment_keys(source.markdown, workspace.attachments, workspace.folders, source.cover) : null
+    return source && workspace ? referenced_story_html_attachment_keys(source.markdown, workspace.attachments, workspace.folders, source.cover) : null
   })
   const get_delete_impact = (targets: number[]) => content.get_delete_impact({ kind: 'attachment', id: scope, targets })
   const affected_operation = (row: WorkspaceListRow) => operations.value.find(operation => workspace_footprints_overlap(operation.footprint, workspace_row_footprint(row)))

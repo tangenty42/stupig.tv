@@ -43,7 +43,7 @@ export async function verify_draft_concurrency(actor: AuthUser) {
     seq = input.seq
     return result.snapshot!
   }
-  const text = `---\ntitle: Concurrency-${draft.id}\ntime: 2026/10/30\n---\n[](att://old)`
+  const text = `---\ntitle: Concurrency-${draft.id}\ntime: 2026/10/30\n---\n<file-card src="att://old" />`
   const saved = await send(await command({ markdown: text }))
 
   // Publication queues first, then the reader locates the still-unbound draft.

@@ -74,13 +74,13 @@ it('shows inherited privacy only once the server confirms removal of a declarati
   expect(mocks.info).toHaveBeenCalledTimes(1)
 })
 
-it('recomputes direct and indirect references from local Markdown, independently of the pending-delete check', () => {
-  const source = ref<{ markdown: string } | null>({ markdown: '---\ncover: docs/cover.png\n---\n\n[](att://docs/qa.txt.good)' })
+it('recomputes direct and indirect references from local HTML, independently of the pending-delete check', () => {
+  const source = ref<{ markdown: string } | null>({ markdown: '---\ntitle: 档案\ncover: att://docs/cover.png\n---\n\n<file-card src="att://docs/qa.txt.good" />' })
   const panel = scope.run(() => useAttachmentPanel({ scope: 25, markdown: () => '', reference_source: () => source.value, interaction }))!
   const files = ['docs/cover.png', 'docs/qa.txt', 'docs/qa.txt.good'].map(file_name => ({ file_name, mime_type: 'text/plain', is_image: file_name.endsWith('.png'), file_size: 1, version: 'v1', url: '/file', has_redacted: file_name.endsWith('.good') }))
   panel.catalog.accept({ ... workspace, attachments: files })
   expect(panel.referenced_paths.value).toEqual(new Set(['docs', 'docs/cover.png', 'docs/qa.txt', 'docs/qa.txt.good']))
-  source.value = { markdown: '---\ncover: docs/cover.png\n---' }
+  source.value = { markdown: '---\ntitle: 档案\ncover: att://docs/cover.png\n---' }
   expect(panel.referenced_paths.value).toEqual(new Set(['docs', 'docs/cover.png']))
   source.value = null
   expect(panel.referenced_paths.value).toBeNull()

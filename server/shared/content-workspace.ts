@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_name_without_private_suffix, attachment_path_is_private, attachment_path_violation, attachment_redaction_path, link_file_name_byte_length, link_file_name_illegal_chars, sanitize_attachment_path, split_attachment_editable_name } from './content-markdown'
+import { attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_name_illegal_chars, attachment_name_without_private_suffix, attachment_path_is_private, attachment_path_violation, attachment_redaction_path, link_file_name_byte_length, sanitize_attachment_path, split_attachment_editable_name } from './content-markdown'
 import { settings } from './settings'
 
 export const error_categories = ['name_conflict', 'reserved', 'source_busy', 'invalid_name', 'other', 'redacted'] as const
@@ -120,7 +120,7 @@ export function resolve_workspace_name(raw: string, folder: boolean, policy: Err
   if (invalid) {
     if (policy.invalid_name !== 'sanitize')
       return fail('invalid_name', 'INVALID_NAME', invalid)
-    if (path.replaceAll('\\', '/').split('/').some(segment => ! segment.replace(link_file_name_illegal_chars, '_').trim().replace(/^\.+|\.+$/g, '')))
+    if (path.replaceAll('\\', '/').split('/').some(segment => ! segment.replace(attachment_name_illegal_chars, '_').replace(/^[ .]+|[ .]+$/gu, '')))
       return fail('invalid_name', 'INVALID_NAME', '清洗后名称为空，请重新命名')
     path = sanitize_attachment_path(path, settings.app.content.link.fileNameMaxBytes).normalize('NFC')
     if (! path || attachment_path_violation(path))

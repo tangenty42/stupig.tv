@@ -3,19 +3,10 @@ import { EditorView } from '@codemirror/view'
 import { definePreset, updatePreset } from '@primeuix/themes'
 import Aura from '@primeuix/themes/aura'
 import { basicSetup } from 'codemirror'
-import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
 import PrimeVue from 'primevue/config'
-import ContextMenu from 'primevue/contextmenu'
-import DatePicker from 'primevue/datepicker'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import Menu from 'primevue/menu'
-import Paginator from 'primevue/paginator'
-import SelectButton from 'primevue/selectbutton'
-import Toast from 'primevue/toast'
-import ToastService from 'primevue/toastservice'
-import ToggleButton from 'primevue/togglebutton'
 import { createApp, h, nextTick, ref } from 'vue'
 import { editor_markdown_lang } from '../../../app/features/content/markdown/editor/language'
 import { theme_extensions } from '../../../app/features/content/markdown/editor/themes'
@@ -25,6 +16,7 @@ export interface CssOfficialProbe {
   ready: boolean
   set_dark: (dark: boolean) => Promise<void>
   set_input_radius: (radius: string) => Promise<void>
+  set_button_radius: (radius: string) => Promise<void>
   set_compact: (compact: boolean) => Promise<void>
   set_markdown: (source: string) => void
 }
@@ -37,7 +29,6 @@ declare global {
 
 const visible = ref(false)
 const compact = ref(false)
-const popup_menu = ref<InstanceType<typeof Menu>>()
 const editor_theme = new Compartment()
 const application_theme = document.body.dataset.theme === 'application'
 const preset = application_theme
@@ -53,16 +44,21 @@ const app = createApp({
   render: () => h('main', [
     h(InputText, { id: 'preset-input', modelValue: 'preset' }),
     h(InputText, { id: 'scoped-input', modelValue: 'scoped', dt: { root: { borderRadius: '24px' } } }),
-    h(InputText, { id: 'invalid-input', invalid: true, placeholder: 'Invalid' }),
     h(Button, { id: 'preset-button', label: 'preset' }),
     h(Button, {
       id: 'utility-button',
       label: 'utility',
-      class: application_theme ? '!p-0 !rounded-none w-8' : 'p-0 rounded-none w-8',
+      class: application_theme ? '!p-0 !rounded-none w-[32px]' : 'p-0 rounded-none w-[32px]',
       style: { width: '123px' },
-      pt: { label: { class: 'tracking-widest', style: { fontWeight: '800' } } },
+      pt: { label: { class: 'tracking-[1.6px]', style: { fontWeight: '800' } } },
     }),
-    h(Button, { id: 'variant-button', label: 'Variants', class: application_theme ? '!bg-white dark:!bg-slate-900 hover:!bg-slate-200 !p-0 sm:!p-2' : 'bg-white dark:bg-slate-900 hover:bg-slate-200 p-0 sm:p-2' }),
+    h(Button, {
+      id: 'variant-button',
+      label: 'Variants',
+      class: application_theme
+        ? '!bg-[#f4f2e9] dark:!bg-[#19252b] hover:!bg-[#dde8ea] !p-0 min-[640px]:!p-[8px]'
+        : 'bg-[#f4f2e9] dark:bg-[#19252b] hover:bg-[#dde8ea] p-0 min-[640px]:p-[8px]',
+    }),
     h(Button, { id: 'open-dialog', label: 'Open', onClick: () => visible.value = true }),
     h(Dialog, {
       'id': 'probe-dialog',
@@ -70,32 +66,18 @@ const app = createApp({
       'visible': visible.value,
       'onUpdate:visible': (value: boolean) => visible.value = value,
       'appendTo': 'body',
-      'class': application_theme ? 'w-64' : 'rounded-none w-64',
+      'class': application_theme ? 'w-[256px]' : 'rounded-none w-[256px]',
       'style': { width: '321px' },
-      'pt': { content: { 'class': application_theme ? compact.value ? '!p-0' : '!p-4' : compact.value ? 'p-0' : 'p-4', 'data-testid': 'dialog-content' } },
+      'pt': { content: { 'class': application_theme ? compact.value ? '!p-0' : '!p-[16px]' : compact.value ? 'p-0' : 'p-[16px]', 'data-testid': 'dialog-content' } },
     }, { default: () => 'Teleported content' }),
-    application_theme
-      ? h('section', { id: 'theme-controls' }, [
-          h(AutoComplete, { id: 'autocomplete-probe', suggestions: [], dropdown: true }),
-          h(ToggleButton, { id: 'toggle-probe', modelValue: false, onLabel: 'On', offLabel: 'Off' }),
-          h(SelectButton, { id: 'select-probe', modelValue: 'One', options: ['One', 'Two'] }),
-          h(Paginator, { id: 'paginator-probe', rows: 10, totalRecords: 50 }),
-          h(DatePicker, { id: 'datepicker-probe', showButtonBar: true }),
-          h(Button, { id: 'open-menu', label: 'Menu', onClick: (event: Event) => popup_menu.value?.toggle(event) }),
-          h(Menu, { id: 'menu-probe', ref: popup_menu, popup: true, model: [{ label: 'Entry' }] }),
-          h(ContextMenu, { id: 'contextmenu-probe', model: [{ label: 'Entry' }] }),
-          h(Toast),
-        ])
-      : null,
     h('div', { id: 'project-editor' }),
     h('div', { id: 'conflict-editor' }),
-    h('div', { id: 'id-conflict', class: 'text-red-500' }, 'ID boundary'),
-    h('div', { id: 'important-conflict', class: 'text-red-500 importance-probe' }, 'important boundary'),
+    h('div', { id: 'id-conflict', class: 'text-[#147e3d]' }, 'ID boundary'),
+    h('div', { id: 'important-conflict', class: 'text-[#147e3d] importance-probe' }, 'important boundary'),
   ]),
 })
 
 app.use(PrimeVue, { theme: { preset, options: { cssLayer: false, darkModeSelector: '.dark' } } })
-app.use(ToastService)
 app.mount('#__nuxt')
 
 const project_editor = new EditorView({
@@ -113,7 +95,7 @@ const conflict_editor = new EditorView({
     extensions: [
       basicSetup,
       EditorView.theme({ '.cm-content': { color: 'rgb(25, 50, 75)' } }),
-      EditorView.contentAttributes.of({ class: application_theme ? '!text-red-500' : 'text-red-500' }),
+      EditorView.contentAttributes.of({ class: application_theme ? '!text-[#147e3d]' : 'text-[#147e3d]' }),
     ],
   }),
 })
@@ -136,6 +118,10 @@ window.__CSS_OFFICIAL_API_PROBE__ = {
   },
   async set_input_radius(radius) {
     updatePreset({ components: { inputtext: { root: { borderRadius: radius } } } })
+    await nextTick()
+  },
+  async set_button_radius(radius) {
+    updatePreset({ components: { button: { root: { borderRadius: radius } } } })
     await nextTick()
   },
   async set_compact(value) {

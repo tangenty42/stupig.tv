@@ -1,6 +1,7 @@
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import { transform } from 'esbuild'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { baseline_migration, baseline_sql_checksums } from './baseline'
 
@@ -101,7 +102,7 @@ vi.mock('@config/loader', () => ({ load_database_config: () => ({ host: 'db', po
 vi.mock('@server/lib/log', () => ({ log_info: () => {}, log_warn: () => {}, log_error: (... args: unknown[]) => state.errors.push(args) }))
 
 const { run_migrations } = await import('./local')
-const { runtime_migration, sha256 } = await import('./catalog')
+const { frozen_archive_cutover, revised_stml_cutover, runtime_migration, sha256 } = await import('./catalog')
 const baseline_sql = 'CREATE TABLE IF NOT EXISTS baseline_fixture (id INT);'
 const script = `export default {
   execution: 'maintenance',
@@ -152,6 +153,37 @@ describe('mixed migration runtime', () => {
     expect(state.queries.some(sql => /CREATE|INSERT|UPDATE|ALTER|DELETE|DROP/.test(sql))).toBe(false)
     const again = await run_migrations({ dir, preflight: true })
     expect(again.preflight?.fingerprint).toBe(result.preflight?.fingerprint)
+  })
+
+  it.each([false, true])('uses one consistent archive cutover in preflight and maintenance (explicit frozen target=%s)', async (pin_frozen) => {
+    const frozen = frozen_archive_cutover
+    const revised = revised_stml_cutover
+    const after = '20261201104609_content_public_html_body.sql'
+    await rm(resolve(dir, filename))
+    // Use the same packaged entry point as production with deliberately synthetic handlers.
+    const scripts = await Promise.all(([[frozen, 'frozen'], [revised, 'revised']] as const).map(async ([filename, kind]) => {
+      const source = script.replace('SELECT apply_called', `SELECT apply_${kind}`)
+      const artifact = `${kind}.mjs`
+      const { code } = await transform(source, { format: 'esm', target: 'node24' })
+      await writeFile(resolve(dir, filename), source)
+      await writeFile(resolve(dir, artifact), code)
+      return { filename, checksum: sha256(code), source_checksum: sha256(source), artifact }
+    }))
+    const manifest = resolve(dir, 'manifest.json')
+    await writeFile(manifest, JSON.stringify({ version: 1, scripts }))
+    await writeFile(resolve(dir, after), 'SELECT after_cutover')
+    await run_migrations({ dir, manifest, through: runtime_migration })
+
+    const options = { dir, manifest, through: pin_frozen ? frozen : undefined }
+    const plan = (await run_migrations({ ... options, preflight: true })).preflight!
+    expect(plan.pending.map(item => item.filename)).toEqual(pin_frozen ? [frozen] : [revised, after])
+    await run_migrations({ ... options, maintenance: true })
+    const selected = pin_frozen ? frozen : revised
+    expect(completed().get(selected)).toBe(plan.pending[0]!.checksum)
+
+    await run_migrations({ dir, manifest, maintenance: true })
+    expect([... completed().keys()]).toEqual([runtime_migration, selected, after])
+    expect(state.queries.filter(sql => /^SELECT apply_(?:frozen|revised)$/.test(sql))).toEqual([pin_frozen ? 'SELECT apply_frozen' : 'SELECT apply_revised'])
   })
 
   it('allows new SQL online only when its exact digest is declared', async () => {

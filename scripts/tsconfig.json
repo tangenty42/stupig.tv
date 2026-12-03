@@ -9,12 +9,14 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "paths": {
+      "~/*": ["../app/*"],
       "@config/*": ["../config/lib/*"],
       "@server": ["../server"],
       "@server/*": ["../server/*"],
       "@shared/*": ["../server/shared/*"]
     },
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "strict": true,
     "skipLibCheck": true
   },

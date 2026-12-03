@@ -12,7 +12,7 @@ import mysql from 'mysql2/promise'
 import { initialize_cli_environment } from '../../config/lib/environment.mjs'
 import { baseline_migration } from '../migration/baseline'
 import { build_migration_scripts, maintenance_build_options } from '../migration/build'
-import { runtime_migration, sha256 } from '../migration/catalog'
+import { frozen_archive_cutover, revised_stml_cutover, runtime_migration, sha256 } from '../migration/catalog'
 import { run_migrations } from '../migration/local'
 import { package_native_runtime } from '../migration/native'
 
@@ -174,9 +174,14 @@ async function verify() {
     const production_env = { ... env, MYSQL_DATABASE: production_name }
     await execute(process.execPath, [resolve(production, 'migrate.mjs'), '--maintenance'], { cwd: production, env: production_env })
     await execute(process.execPath, [resolve(production, 'migrate.mjs')], { cwd: production, env: production_env })
-    const [[receipts]] = await root.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) n FROM \`${production_name}\`.migration_runs WHERE status='completed'`)
-    const production_scripts = JSON.parse(await readFile(production_manifest, 'utf8')).scripts
-    assert.equal(Number(receipts!.n), (await readdir(migration_dir)).filter(filename => filename.endsWith('.sql')).length + production_scripts.length)
+    const [receipts] = await root.query<mysql.RowDataPacket[]>(`SELECT filename FROM \`${production_name}\`.migration_runs WHERE status='completed'`)
+    const manifest = JSON.parse(await readFile(production_manifest, 'utf8')) as { scripts: { filename: string }[] }
+    const script_names = manifest.scripts.map(({ filename }) => filename)
+    assert(script_names.includes(frozen_archive_cutover))
+    assert(script_names.includes(revised_stml_cutover))
+    const sql_names = (await readdir(migration_dir)).filter(filename => filename.endsWith('.sql'))
+    const selected_scripts = script_names.filter(filename => filename !== frozen_archive_cutover)
+    assert.deepEqual(receipts.map(({ filename }) => filename).sort(), [... sql_names, ... selected_scripts].sort())
 
     // Use the production catalog in the temporary directory to reproduce a failure
     // after the baseline commits. Earlier SQL receipts must already be durable.
@@ -186,7 +191,7 @@ async function verify() {
     const recovery_sql = '20261113000000_qa_recovery.sql'
     const recovery_dir = resolve(production, 'migrations')
     await writeFile(resolve(recovery_dir, recovery_sql), 'INSERT INTO qa_recovery_fixture VALUES (1);\n')
-    const recovery_options = { ... chain_options, dir: recovery_dir, database_config: { ... chain_options.database_config, name: recovery_name } }
+    const recovery_options = { ... chain_options, dir: recovery_dir, manifest: production_manifest, database_config: { ... chain_options.database_config, name: recovery_name } }
     await assert.rejects(run_migrations(recovery_options), { code: 'execution_failed' })
     const { preflight } = await run_migrations({ ... recovery_options, preflight: true })
     assert.deepEqual(preflight?.sql_recovery_required, [recovery_sql])

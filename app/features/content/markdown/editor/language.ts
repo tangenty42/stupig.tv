@@ -7,8 +7,9 @@ import { markdown as markdown_lang, markdownLanguage } from '@codemirror/lang-ma
 import { EditorState } from '@codemirror/state'
 import { tags } from '@lezer/highlight'
 import { content_carousel_marks } from '@shared/content-carousel-language'
+import { content_fullwidth_emphasis_plugin, content_fullwidth_emphasis_ranges } from '@shared/content-fullwidth-emphasis'
 import { html_table_tags } from '@shared/content-html'
-import { create_content_markdown_parser } from '@shared/content-markdown-syntax'
+import { create_direct_content_markdown_parser } from '@shared/content-markdown-syntax'
 import { content_private_plugin } from '@shared/content-private'
 import { html_markdown_wrapper_tags } from '../html'
 
@@ -33,78 +34,91 @@ const html_block_style: [RegExp, RegExp][] = [
 
 type MarkdownExtensionConfig = Exclude<NonNullable<NonNullable<Parameters<typeof markdown_lang>[0]>['extensions']>, readonly unknown[]>
 
-// Lezer's default delimiter parser rejects outer links with balanced brackets
-// in their labels. Use the renderer's inline tokenizer for those boundaries.
-const link_parser = create_content_markdown_parser().use(content_private_plugin)
-type LinkParserState = InstanceType<typeof link_parser.inline.State>
+// Use the renderer's inline tokenizer so direct links and images keep their
+// balanced labels without Lezer treating plain bracketed text as a reference.
+const inline_parser = create_direct_content_markdown_parser().use(content_private_plugin).use(content_fullwidth_emphasis_plugin)
+type LinkParserState = InstanceType<typeof inline_parser.inline.State>
 const link_states = new WeakMap<object, LinkParserState | null>()
-const reference_id_pattern = /^(?:\\[\s\S]|[^\\[\]])*$/
 const content_links: MarkdownExtensionConfig = {
   parseInline: [{
     name: 'ContentLink',
-    before: 'Link',
+    before: 'Emphasis',
     parse(cx, next, start) {
-      if (next !== 0x5B)
+      const image = next === 0x21 && cx.char(start + 1) === 0x5B
+      if (! image && next !== 0x5B)
         return - 1
       let state = link_states.get(cx)
       if (state === undefined) {
-        state = cx.text.includes('](') || cx.text.includes('][') ? new link_parser.inline.State(cx.text, link_parser, {}, []) : null
+        state = cx.text.includes('](') ? new inline_parser.inline.State(cx.text, inline_parser, {}, []) : null
         link_states.set(cx, state)
       }
       if (! state)
         return - 1
 
-      const open = start - cx.offset
-      const label_end = link_parser.helpers.parseLinkLabel(state, open, false)
-      if (label_end < 0)
+      const open = start - cx.offset + Number(image)
+      const label_end = inline_parser.helpers.parseLinkLabel(state, open, false)
+      if (label_end < 0 || cx.text[label_end + 1] !== '(')
         return - 1
       const suffix = label_end + 1
       const label = cx.text.slice(open + 1, label_end)
-      const explicit = cx.text[suffix] === '('
-      let end: number
-      if (explicit) {
-        state.pos = open
-        link_parser.inline.skipToken(state)
-        end = state.pos
-      }
-      else if (cx.text[suffix] === '[' && label.includes('[')) {
-        // The lint pass resolves definitions. Retain the usual LinkLabel
-        // node for a complex label followed by a potential reference id.
-        const reference_end = link_parser.helpers.parseLinkLabel(state, suffix, false)
-        if (reference_end < 0 || cx.text[reference_end + 1] === '('
-          || ! reference_id_pattern.test(cx.text.slice(suffix + 1, reference_end))) {
-          return - 1
-        }
-        end = reference_end + 1
-      }
-      else {
-        return - 1
-      }
+      state.pos = start - cx.offset
+      inline_parser.inline.skipToken(state)
+      const end = state.pos
       if (end <= suffix + 1)
         return - 1
 
       const children = [
-        cx.elt('LinkMark', start, start + 1),
-        ... cx.parser.parseInline(label, start + 1),
+        cx.elt('LinkMark', start, cx.offset + open + 1),
+        ... cx.parser.parseInline(label, cx.offset + open + 1),
         cx.elt('LinkMark', cx.offset + label_end, cx.offset + suffix),
+        cx.elt('LinkMark', cx.offset + suffix, cx.offset + suffix + 1),
       ]
-      if (explicit) {
-        children.push(cx.elt('LinkMark', cx.offset + suffix, cx.offset + suffix + 1))
-        const destination_start = cx.skipSpace(cx.offset + suffix + 1) - cx.offset
-        const destination = link_parser.helpers.parseLinkDestination(cx.text, destination_start, end - 1)
-        if (destination.ok) {
-          children.push(cx.elt('URL', cx.offset + destination_start, cx.offset + destination.pos))
-          const title_start = cx.skipSpace(cx.offset + destination.pos) - cx.offset
-          const title = link_parser.helpers.parseLinkTitle(cx.text, title_start, end - 1)
-          if (title.ok)
-            children.push(cx.elt('LinkTitle', cx.offset + title_start, cx.offset + title.pos))
-        }
-        children.push(cx.elt('LinkMark', cx.offset + end - 1, cx.offset + end))
+      const destination_start = cx.skipSpace(cx.offset + suffix + 1) - cx.offset
+      const destination = inline_parser.helpers.parseLinkDestination(cx.text, destination_start, end - 1)
+      if (destination.ok) {
+        children.push(cx.elt('URL', cx.offset + destination_start, cx.offset + destination.pos))
+        const title_start = cx.skipSpace(cx.offset + destination.pos) - cx.offset
+        const title = inline_parser.helpers.parseLinkTitle(cx.text, title_start, end - 1)
+        if (title.ok)
+          children.push(cx.elt('LinkTitle', cx.offset + title_start, cx.offset + title.pos))
       }
-      else {
-        children.push(cx.elt('LinkLabel', cx.offset + suffix, cx.offset + end))
+      children.push(cx.elt('LinkMark', cx.offset + end - 1, cx.offset + end))
+      return cx.addElement(cx.elt(image ? 'Image' : 'Link', start, cx.offset + end, children))
+    },
+  }],
+}
+
+type EmphasisRange = ReturnType<typeof content_fullwidth_emphasis_ranges>[number]
+const emphasis_ranges = new WeakMap<object, Map<number, EmphasisRange>>()
+const fullwidth_emphasis: MarkdownExtensionConfig = {
+  parseInline: [{
+    name: 'ContentFullwidthEmphasis',
+    before: 'Emphasis',
+    parse(cx, next, start) {
+      if (next !== 0x2A)
+        return - 1
+
+      let ranges = emphasis_ranges.get(cx)
+      if (! ranges) {
+        ranges = new Map(content_fullwidth_emphasis_ranges(inline_parser, cx.text).map(range => [range.from, range]))
+        emphasis_ranges.set(cx, ranges)
       }
-      return cx.addElement(cx.elt('Link', start, cx.offset + end, children))
+      const range = ranges.get(start - cx.offset)
+      if (! range)
+        return - 1
+
+      const to = cx.offset + range.to
+      const open_end = cx.offset + range.open_end
+      const close_start = cx.offset + range.close_start
+      const marker_length = open_end - start
+      const body = cx.parser.parseInline(cx.slice(open_end, close_start), open_end)
+      const mark = (from: number, to: number) => cx.elt('EmphasisMark', from, to)
+      if (marker_length === 3) {
+        const inner = cx.elt('StrongEmphasis', start + 1, to - 1, [mark(start + 1, open_end), ... body, mark(close_start, to - 1)])
+        return cx.addElement(cx.elt('Emphasis', start, to, [mark(start, start + 1), inner, mark(to - 1, to)]))
+      }
+      const name = marker_length === 2 ? 'StrongEmphasis' : 'Emphasis'
+      return cx.addElement(cx.elt(name, start, to, [mark(start, open_end), ... body, mark(close_start, to)]))
     },
   }],
 }
@@ -135,7 +149,7 @@ const front_matter: MarkdownExtensionConfig = {
 // Ask the renderer's block parser for table acceptance, rows and exact cell
 // bounds. In particular, GFM's one-header-row table grammar is insufficient for
 // MultiMarkdown captions, multiple headers/bodies and merged cells.
-const table_parser = create_content_markdown_parser()
+const table_parser = create_direct_content_markdown_parser()
 function table_tokens(source: string) {
   const tokens: ReturnType<typeof table_parser.parse> = []
   table_parser.block.parse(source, table_parser, {}, tokens)
@@ -326,8 +340,9 @@ const editor_html_lang = html_lang({
 // Keep the renderer's strikethrough syntax without the other extensions in
 // CodeMirror's extended preset. Tables use the MultiMarkdown parser above.
 const story_markdown_extensions = [
-  { remove: ['Table', 'TaskList', 'Autolink', 'Subscript', 'Superscript', 'Emoji'] },
+  { remove: ['Table', 'TaskList', 'Autolink', 'Subscript', 'Superscript', 'Emoji', 'LinkReference', 'Link', 'Image', 'LinkEnd'] },
   content_links,
+  fullwidth_emphasis,
   content_carousel_marks,
   container_aware_html_block,
   tables,

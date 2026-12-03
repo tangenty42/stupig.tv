@@ -36,15 +36,15 @@ const narrow = ref(false)
 const wide_file = 'Week_11-1_Sample_Response_Essay_Media_Fear_Mongering__2___1__1.__docx'
 const image = { revision: 1, width: 800, height: 320, lqip: null, has_original: false }
 const attachments: ContentStoryAttachment[] = [
-  { file_name: 'public.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, url: '/api/e2e-css-image?name=public', image },
-  { file_name: 'private.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, is_private: true, url: '/api/e2e-css-image?name=private', image },
+  { file_name: 'public.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, url: '/api/links/attachments/9101?name=public', image },
+  { file_name: 'private.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, is_private: true, url: '/api/links/attachments/9102?name=private', image },
   { file_name: 'denied.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, is_private: true, url: null },
-  { file_name: 'redacted.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, is_private: true, url: null, redacted_url: '/api/e2e-css-image?name=redacted', redacted_image: image },
+  { file_name: 'redacted.png', mime_type: 'image/png', file_size: 100, version: 'v1', is_image: true, is_private: true, url: null, redacted_url: '/api/links/attachments/9103?name=redacted', redacted_image: image },
   { file_name: 'restricted.txt.good', mime_type: 'text/plain', file_size: 100, version: 'v1', is_image: false, is_private: true, url: '/api/links/attachments/9001?version=fixture', has_redacted: true, redacted_url: '/api/links/attachments/9002?version=fixture' },
   { file_name: 'restricted.txt', mime_type: 'text/plain', file_size: 50, version: 'v1', is_image: false, is_redaction: true, url: '/api/links/attachments/9002?version=fixture' },
   { file_name: 'private-note.txt.good', mime_type: 'text/plain', file_size: 50, version: 'v1', is_private: true, url: null },
-  { file_name: wide_file, mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', file_size: 23552, version: 'v1', is_image: false, url: '/api/e2e-file-wide' },
-  ... ['one', 'two', 'three', 'four', 'five', 'six'].map(name => ({ file_name: `${name}.txt`, mime_type: 'text/plain', file_size: 1024, version: 'v1', is_image: false, url: `/api/e2e-file-${name}` })),
+  { file_name: wide_file, mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', file_size: 23552, version: 'v1', is_image: false, url: '/api/links/attachments/9200?version=fixture' },
+  ... ['one', 'two', 'three', 'four', 'five', 'six'].map((name, index) => ({ file_name: `${name}.txt`, mime_type: 'text/plain', file_size: 1024, version: 'v1', is_image: false, url: `/api/links/attachments/${9201 + index}?version=fixture` })),
 ]
 const stories: ContentStorySummary[] = [{ id: 999, title: 'Known', labels: [], desc: 'Story card', cover: null, cover_label: null, cover_version: null, cover_url: null, event_dates: [], event_precision: 'day', created_at: '', updated_at: '' }]
 const loading_fixture = useRoute().query.loading === '1'
@@ -105,7 +105,7 @@ const markdown = `# Markdown layout
 Before **normal prose**.
 
 <carousel>
-![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](iframe://player.bilibili.com/player.html?bvid=fixture)
+![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](https://player.bilibili.com/player.html?bvid=fixture)
 </carousel>
 
 after *normal prose*.

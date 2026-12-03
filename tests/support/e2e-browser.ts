@@ -3,6 +3,8 @@ import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { test as base, expect } from '@playwright/test'
 import { settings } from '@shared/settings'
+import { stringify } from 'yaml'
+import { convertLegacyArchiveToStml } from '../../prototypes/story-html/migration/legacy-dry-run'
 
 export const draft_timeout = 2 * settings.app.content.draft.keepaliveIntervalMs + 2 * settings.app.content.draft.requestTimeoutMs + settings.app.content.draft.leaseMarginMs
 
@@ -108,16 +110,16 @@ export async function login(page: Page, username = 'admin', password?: string) {
   await expect(page.getByRole('button', { name: '登录 / 注册', exact: true })).toHaveCount(0)
 }
 
-export async function create_story(page: Page) {
+export async function create_story(page: Page, initial_body = '<p>E2E initial body</p>') {
   const title = `E2E${randomUUID().slice(0, 8)}`
   await page.goto('/content/new/edit')
   await ready(page)
   const draft_path = /^\/content\/draft-([a-f0-9]{32})\/edit$/
   await expect(page, 'New draft should open at its assigned edit URL').toHaveURL(url => draft_path.test(url.pathname), { timeout: draft_timeout })
   const draft_id = draft_path.exec(new URL(page.url()).pathname)![1]!
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable({ timeout: draft_timeout })
-  const body = markdown(title, 'E2E initial body')
+  const body = html_document(title, initial_body)
   await editor.fill(body)
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { id: draft_id })).snapshot?.markdown, { timeout: draft_timeout }).toBe(body)
   // The server may have saved this exact text while the browser is still replaying a lost acknowledgement.
@@ -141,7 +143,14 @@ export async function logout(page: Page) {
 }
 
 export function markdown(title: string, body: string) {
-  return `---\ntitle: ${title}\nlabel: #人上人\ntime: 2026/01/01\n---\n\n${body}\n`
+  const legacy = `---\ntitle: ${title}\nlabel: #人上人\ntime: 2026/01/01\n---\n\n${body}\n`
+  // A few draft fixtures intentionally contain incomplete source. Keep that case editable.
+  return convertLegacyArchiveToStml(legacy).source ?? html_document(title, body)
+}
+
+export function html_document(title: string, body: string) {
+  const header = stringify({ title, labels: ['/人上人'], time: '2026/01/01' }, { indent: 2, lineWidth: 0 })
+  return `---\n${header}---\n\n${body}\n`
 }
 
 /** Exercise the real tRPC boundary for test setup and persisted-state checks. */
@@ -154,14 +163,15 @@ export async function content_query<T>(page: Page, operation: string, input: obj
 }
 
 export async function content_mutation<T>(page: Page, operation: string, input: object): Promise<T> {
-  const response = await page.request.post(`/api/trpc/content.${operation}`, { data: input })
+  const data = operation === 'acquireDraft' || operation === 'commandDraft' ? { ... input, source_format: 'archive-html' } : input
+  const response = await page.request.post(`/api/trpc/content.${operation}`, { data })
   expect(response.ok(), `${operation}: HTTP ${response.status()}`).toBe(true)
   const payload = await response.json()
   return payload.result.data as T
 }
 
 export async function editor_text(page: Page) {
-  return (await page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true }).locator('.cm-line').allTextContents()).join('\n').trimEnd()
+  return (await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).locator('.cm-line').allTextContents()).join('\n').trimEnd()
 }
 
 /** Headless Chromium keeps tabs visible; drive the document lifecycle boundary. */

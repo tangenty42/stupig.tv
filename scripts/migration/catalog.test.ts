@@ -70,6 +70,41 @@ describe('script migration artifacts', () => {
   })
 })
 
+describe('archive cutover planning', () => {
+  const migration = (filename: string) => ({ filename, sql: '', checksum: sha256(filename) })
+  const frozen = migration('20261130120000_content_html_archive.ts')
+  const revised = migration('20261130120001_content_stml_archive.ts')
+  const next = migration('20261201104609_content_public_html_body.sql')
+  const files = [frozen, revised, next]
+
+  it('plans the revised cutover on an untouched database', () => {
+    expect(plan_migrations(files, new Map())).toEqual({ pending: [revised, next], inconsistent: [] })
+    expect(plan_migrations(files, new Map(), new Map(), frozen.filename)).toEqual({ pending: [frozen, next], inconsistent: [] })
+    expect(plan_migrations([frozen, next], new Map())).toEqual({ pending: [frozen, next], inconsistent: [] })
+  })
+
+  it.each([frozen, revised])('keeps the selected version after a run of $filename', (file) => {
+    const receipt = new Map([[file.filename, file.checksum]])
+    expect(plan_migrations(files, receipt)).toEqual({ pending: [next], inconsistent: [] })
+    expect(plan_migrations(files, new Map(), receipt, frozen.filename)).toEqual({ pending: [file, next], inconsistent: [] })
+    expect(plan_migrations(files.filter(other => other !== file), new Map(), receipt).inconsistent).toEqual([
+      { filename: file.filename, reason: 'missing' },
+    ])
+    expect(plan_migrations(files, new Map(), new Map([[file.filename, 'changed']])).inconsistent).toEqual([
+      { filename: file.filename, reason: 'modified' },
+    ])
+  })
+
+  it('rejects conflicting cutover receipts and insertion behind a later migration', () => {
+    expect(plan_migrations(files, new Map([[frozen.filename, frozen.checksum]]), new Map([[revised.filename, revised.checksum]])).inconsistent).toEqual([
+      { filename: revised.filename, reason: 'conflicting_cutover' },
+    ])
+    expect(plan_migrations(files, new Map([[next.filename, next.checksum]])).inconsistent).toEqual([
+      { filename: revised.filename, reason: 'out_of_order' },
+    ])
+  })
+})
+
 describe('migration CLI and contract', () => {
   it('脚本默认维护模式；默认命令保持正常自动迁移', () => {
     expect(define_migration({ plan: async () => ({ summary: 'fixture' }), apply: async () => {}, verify: async () => true }).execution).toBe('maintenance')

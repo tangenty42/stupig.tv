@@ -19,6 +19,9 @@ import { parse } from 'yaml'
 
 const repo_root = join(import.meta.dirname, '../..')
 const script_path = join(repo_root, 'scripts/deploy/remote.sh')
+const mysql_container_id = '1'.repeat(64)
+const revision_migration = '20261201111308_content_body_revision.sql'
+const trigger_migration = '20261201111309_content_body_revision_trigger.sql'
 const workflow_steps = parse(readFileSync(join(repo_root, '.github/workflows/deploy.yml'), 'utf8')).jobs['build-and-deploy'].steps as {
   name?: string
   env?: Record<string, string>
@@ -74,6 +77,16 @@ case "$1" in
   exec)
     echo "$*" >> "$STUB_DIR/calls"
     case "$*" in
+      *"SELECT CONCAT(@@server_uuid,"*)
+        IFS= read -r trust < "$STUB_DIR/trigger-trust"
+        printf '%s:1:%s\\n' "$STUB_TRIGGER_UUID" "$trust" ;;
+      *"SET GLOBAL log_bin_trust_function_creators = 1"*)
+        printf '1\\n' > "$STUB_DIR/trigger-trust"
+        [ -z "$STUB_TRIGGER_ENABLE_REPLY_LOST" ] || exit 1 ;;
+      *"SET GLOBAL log_bin_trust_function_creators = 0"*)
+        if [ -z "$STUB_TRIGGER_RESTORE_IGNORED" ]; then
+          printf '0\\n' > "$STUB_DIR/trigger-trust"
+        fi ;;
       *"SELECT @@server_uuid"*) echo '11111111-1111-1111-1111-111111111111' ;;
       *"information_schema.processlist"*|*"information_schema.triggers"*) echo 0 ;;
       *mysqldump*)
@@ -113,6 +126,7 @@ case "$1" in
         ;;
       *"release.mjs verify-public"*) [ -z "$STUB_PUBLIC_FAILS" ] || exit 1 ;;
       *"release.mjs rollback"*) [ -z "$STUB_ROLLBACK_UNSAFE" ] || exit 1 ;;
+      *"migrate.mjs --maintenance --through ${trigger_migration}"*) [ -z "$STUB_TRIGGER_MIGRATION_FAILS" ] || exit 1 ;;
       *"migrate.mjs --maintenance"*) [ -z "$STUB_MIGRATION_FAILS" ] || exit 1 ;;
       *"ps -q emqx"*)
         if [ -f "$STUB_DIR/mqtt-created" ] || [ -n "$STUB_PREVIOUS_MQTT_IMAGE" ]; then
@@ -129,6 +143,7 @@ case "$1" in
     ;;
   inspect)
     case "$*" in
+      *'{{.Id}}'*) echo "$*" >> "$STUB_DIR/calls"; echo '${mysql_container_id}'; exit 0 ;;
       *State.Running*) echo true; exit 0 ;;
       *Config.Labels*) echo deploy-fixture; exit 0 ;;
     esac
@@ -172,6 +187,7 @@ interface RunResult {
   output: string
   calls: string[]
   login_password: string | null
+  trigger_trust: string
   /** 部署目录里留下什么（compose 换位/备份的断言要看它） */
   files: Record<string, string>
 }
@@ -185,6 +201,13 @@ interface Scenario {
   plan_drift?: boolean
   backup_fails?: boolean
   migration_fails?: boolean
+  trigger_creation_required?: boolean
+  confirm_trigger_creation?: boolean
+  trigger_migration_fails?: boolean
+  trigger_uuid_mismatch?: boolean
+  trigger_already_trusted?: boolean
+  trigger_enable_reply_lost?: boolean
+  trigger_restore_ignored?: boolean
   statuses: string[]
   healths: string[]
   previous_image?: string
@@ -219,6 +242,7 @@ function run_deploy(scenario: Scenario): RunResult {
   writeFileSync(join(dir, 'health_queue'), `${scenario.healths.join('\n')}\n`)
   writeFileSync(join(dir, 'mqtt_health_queue'), `${(scenario.mqtt_healths ?? []).join('\n')}`)
   writeFileSync(join(dir, 'calls'), '')
+  writeFileSync(join(dir, 'trigger-trust'), `${scenario.trigger_already_trusted ? '1' : '0'}\n`)
   const env_content = scenario.env_content === undefined ? 'APP_PORT=3042\nDEPLOYMENT_ENV=old\n' : scenario.env_content
   if (env_content !== null) {
     writeFileSync(join(dir, '.env.prod'), env_content)
@@ -236,7 +260,7 @@ function run_deploy(scenario: Scenario): RunResult {
     writeFileSync(join(pending, '.env.prod'), incoming_env_content ?? '')
     writeFileSync(join(pending, 'docker-compose.yml'), 'new-compose\n')
     writeFileSync(join(pending, 'plan.json'), '{}')
-    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nCLOUD_BACKFILL=0\n`)
+    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nCLOUD_BACKFILL=0\nTEMPORARY_TRIGGER_CREATION_REQUIRED=${scenario.trigger_creation_required ? '1' : '0'}\n`)
   }
   for (const [name, content] of Object.entries(scenario.files ?? {}))
     writeFileSync(join(dir, name), content)
@@ -264,6 +288,7 @@ function run_deploy(scenario: Scenario): RunResult {
       DEPLOY_MODE: scenario.mode ?? 'normal',
       APPROVED_PLAN_ID: plan_id,
       CONFIRM_MAINTENANCE: 'true',
+      CONFIRM_TEMPORARY_TRIGGER_CREATION: scenario.confirm_trigger_creation ? 'true' : 'false',
       STUB_PLAN_ID: plan_id,
       STUB_MAINTENANCE_REQUIRED: scenario.maintenance_required ? '1' : '0',
       STUB_PREFLIGHT_FAILS: scenario.preflight_fails ? '1' : '',
@@ -272,6 +297,10 @@ function run_deploy(scenario: Scenario): RunResult {
       STUB_PLAN_DRIFT: scenario.plan_drift ? '1' : '',
       STUB_BACKUP_FAILS: scenario.backup_fails ? '1' : '',
       STUB_MIGRATION_FAILS: scenario.migration_fails ? '1' : '',
+      STUB_TRIGGER_MIGRATION_FAILS: scenario.trigger_migration_fails ? '1' : '',
+      STUB_TRIGGER_UUID: scenario.trigger_uuid_mismatch ? '22222222-2222-2222-2222-222222222222' : '11111111-1111-1111-1111-111111111111',
+      STUB_TRIGGER_ENABLE_REPLY_LOST: scenario.trigger_enable_reply_lost ? '1' : '',
+      STUB_TRIGGER_RESTORE_IGNORED: scenario.trigger_restore_ignored ? '1' : '',
       STUB_DIR: dir,
       STUB_DOCKER: join(fakebin, 'docker'),
       DEPLOY_SCRIPT: script_path,
@@ -288,15 +317,16 @@ function run_deploy(scenario: Scenario): RunResult {
   const files: Record<string, string> = {}
   for (const name of readdirSync(dir, { recursive: true, withFileTypes: true })) {
     // 队列/记录文件是测试自己的脚手架，不是被测对象留下的东西
-    if (name.isDirectory() || name.parentPath.includes('fakebin') || ['fakebin', 'status_queue', 'health_queue', 'mqtt_health_queue', 'mqtt-created', 'calls', 'login-password'].includes(name.name))
+    if (name.isDirectory() || name.parentPath.includes('fakebin') || ['fakebin', 'status_queue', 'health_queue', 'mqtt_health_queue', 'mqtt-created', 'calls', 'login-password', 'trigger-trust'].includes(name.name))
       continue
     const path = join(name.parentPath, name.name)
     files[path.slice(dir.length + 1).replaceAll('\\', '/')] = readFileSync(path, 'utf-8')
   }
   const password_path = join(dir, 'login-password')
   const login_password = existsSync(password_path) ? readFileSync(password_path, 'utf8') : null
+  const trigger_trust = readFileSync(join(dir, 'trigger-trust'), 'utf8').trim()
   rmSync(dir, { recursive: true, force: true })
-  return { status: result.status, output: `${result.stdout}${result.stderr}`, calls, files, login_password }
+  return { status: result.status, output: `${result.stdout}${result.stderr}`, calls, files, login_password, trigger_trust }
 }
 
 const needs_shell = shell ? describe : describe.skip
@@ -468,6 +498,97 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.calls.some(call => call.includes('up -d'))).toBe(false)
     expect(Object.keys(result.files).some(name => name.endsWith('/database.sql'))).toBe(true)
   }, 20000)
+
+  describe('temporary revision trigger creation', () => {
+    const approved_window = {
+      statuses: ['running'], healths: ['healthy'], previous_image: 'sha256:old-app', mode: 'maintenance',
+      trigger_creation_required: true, confirm_trigger_creation: true,
+    } satisfies Scenario
+    const setting_query = 'SELECT CONCAT(@@server_uuid,'
+    const setting_change = 'SET GLOBAL log_bin_trust_function_creators = '
+
+    it.each([
+      { trigger_creation_required: true, confirm_trigger_creation: false },
+      { trigger_creation_required: false, confirm_trigger_creation: true },
+    ])('rejects a mismatched confirmation before stopping writers (%o)', (confirmation) => {
+      const result = run_deploy({ ... approved_window, ... confirmation })
+      expect(result.status).not.toBe(0)
+      expect(result.calls.some(call => /stop app|migrate\.mjs|SET GLOBAL/.test(call))).toBe(false)
+      expect(result.files['.env.prod']).toContain('DEPLOYMENT_ENV=old')
+      expect(result.trigger_trust).toBe('0')
+    }, 20000)
+
+    it('opens the setting on the pinned MySQL container only for the trigger migration', () => {
+      const result = run_deploy(approved_window)
+      expect(result.status, result.output).toBe(0)
+      const backup = result.calls.findIndex(call => call.includes('mysqldump'))
+      const predecessor = result.calls.findIndex(call => call.includes(`--through ${revision_migration}`))
+      const opened = result.calls.findIndex(call => call.includes(`${setting_change}1`))
+      const trigger = result.calls.findIndex(call => call.includes(`--through ${trigger_migration}`))
+      const restored = result.calls.findIndex((call, index) => index > trigger && call.includes(`${setting_change}0`))
+      const verified = result.calls.findIndex((call, index) => index > restored && call.includes(setting_query))
+      const tail = result.calls.findIndex(call => call.endsWith('migrate.mjs --maintenance'))
+      const started = result.calls.findIndex(call => call.endsWith('up -d'))
+      expect(backup).toBeGreaterThanOrEqual(0)
+      expect(predecessor).toBeGreaterThan(backup)
+      expect(opened).toBeGreaterThan(predecessor)
+      expect(trigger).toBeGreaterThan(opened)
+      expect(restored).toBeGreaterThan(trigger)
+      expect(verified).toBeGreaterThan(restored)
+      expect(tail).toBeGreaterThan(verified)
+      expect(started).toBeGreaterThan(tail)
+      const mysql_calls = result.calls.filter(call => call.includes(setting_query) || call.includes(setting_change))
+      expect(mysql_calls.every(call => call.startsWith(`exec ${mysql_container_id} `))).toBe(true)
+      expect(result.trigger_trust).toBe('0')
+    }, 20000)
+
+    it('does not change a MySQL instance whose UUID differs from the approved plan', () => {
+      const result = run_deploy({ ... approved_window, trigger_uuid_mismatch: true })
+      expect(result.status).not.toBe(0)
+      expect(result.calls.some(call => call.includes(setting_query))).toBe(true)
+      expect(result.calls.some(call => call.includes(setting_change) || call.includes(`--through ${trigger_migration}`))).toBe(false)
+      expect(result.trigger_trust).toBe('0')
+    }, 20000)
+
+    it('preserves a setting that already permits trigger creation', () => {
+      const result = run_deploy({ ... approved_window, trigger_already_trusted: true })
+      expect(result.status, result.output).toBe(0)
+      expect(result.calls.some(call => call.includes(setting_query))).toBe(true)
+      expect(result.calls.some(call => call.includes(setting_change))).toBe(false)
+      expect(result.trigger_trust).toBe('1')
+    }, 20000)
+
+    it('restores the setting and keeps writers stopped after trigger migration fails', () => {
+      const result = run_deploy({ ... approved_window, trigger_migration_fails: true })
+      expect(result.status).not.toBe(0)
+      const trigger = result.calls.findIndex(call => call.includes(`--through ${trigger_migration}`))
+      const restored = result.calls.findIndex(call => call.includes(`${setting_change}0`))
+      expect(trigger).toBeGreaterThanOrEqual(0)
+      expect(restored).toBeGreaterThan(trigger)
+      expect(result.calls.some(call => call.endsWith('migrate.mjs --maintenance') || call.includes(' up -d'))).toBe(false)
+      expect(result.trigger_trust).toBe('0')
+    }, 20000)
+
+    it('restores the setting when MySQL applied the change but the client lost its reply', () => {
+      const result = run_deploy({ ... approved_window, trigger_enable_reply_lost: true })
+      expect(result.status).not.toBe(0)
+      const opened = result.calls.findIndex(call => call.includes(`${setting_change}1`))
+      const restored = result.calls.findIndex(call => call.includes(`${setting_change}0`))
+      expect(opened).toBeGreaterThanOrEqual(0)
+      expect(restored).toBeGreaterThan(opened)
+      expect(result.calls.some(call => call.includes(`--through ${trigger_migration}`) || call.endsWith('migrate.mjs --maintenance') || call.includes(' up -d'))).toBe(false)
+      expect(result.trigger_trust).toBe('0')
+    }, 20000)
+
+    it('stops before later migrations and restart if the setting restoration cannot be verified', () => {
+      const result = run_deploy({ ... approved_window, trigger_restore_ignored: true })
+      expect(result.status).not.toBe(0)
+      expect(result.calls.some(call => call.includes(`--through ${trigger_migration}`))).toBe(true)
+      expect(result.calls.some(call => call.includes(`${setting_change}0`))).toBe(true)
+      expect(result.calls.some(call => call.endsWith('migrate.mjs --maintenance') || call.includes(' up -d'))).toBe(false)
+      expect(result.trigger_trust).toBe('1')
+    }, 20000)
+  })
 
   it('rejects healthy containers when public WSS acceptance fails', () => {
     const result = run_deploy({ statuses: ['running', 'running'], healths: ['healthy', 'healthy'], previous_image: 'sha256:old-app', public_fails: true })

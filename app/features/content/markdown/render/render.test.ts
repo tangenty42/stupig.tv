@@ -82,6 +82,14 @@ function render(markdown: string, list: ContentStoryAttachment[] = attachments, 
   return { html, images: environment.images }
 }
 
+it('renders fullwidth punctuation inside emphasized prose, link labels and captions', () => {
+  const source = '的**『团队协作』模式** [字**『链接』**字](/target) ![字**『图片说明』**字](att://solo.png)'
+  const { html } = render(source)
+  expect(html).toContain('的<strong>『团队协作』模式</strong>')
+  expect(html).toContain('class="link-card-label">字<strong>『链接』</strong>字</span>')
+  expect(html).toContain('class="carousel-caption">字<strong>『图片说明』</strong>字</span>')
+})
+
 /** The srcs of every rendered image, in document order. */
 function image_sources(html: string) {
   return [... html.matchAll(/<img[^>]*src="([^"]*)"/g)].map(match => match[1])
@@ -89,7 +97,7 @@ function image_sources(html: string) {
 
 describe('bilibili embeds', () => {
   it('preserves the shared player parameters and uses a non-clickable Markdown caption', () => {
-    const { html } = render('![我的 **视频**](iframe://player.bilibili.com/player.html?isOutside=true&aid=117506496860624&bvid=BV1Pvnd6JEVD&cid=43069541932&p=1)')
+    const { html } = render('![我的 **视频**](https://player.bilibili.com/player.html?isOutside=true&aid=117506496860624&bvid=BV1Pvnd6JEVD&cid=43069541932&p=1)')
     expect(html).toContain('src="https://player.bilibili.com/player.html?isOutside=true&amp;aid=117506496860624&amp;bvid=BV1Pvnd6JEVD&amp;cid=43069541932&amp;p=1"')
     expect(html).toContain('我的 <strong>视频</strong>')
     expect(html).toContain('<span class="carousel-caption">')
@@ -97,19 +105,19 @@ describe('bilibili embeds', () => {
   })
 
   it('omits an empty caption', () => {
-    const { html } = render('![](iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)')
+    const { html } = render('![](https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)')
     expect(html).toContain('<iframe')
     expect(html).not.toContain('carousel-caption')
   })
 
-  it('supports reference definitions without modifying the player query', () => {
-    const { html } = render('![说明][video]\n\n[video]: iframe://player.bilibili.com/player.html?cid=12&custom=hello')
+  it('keeps a direct iframe caption without modifying the player query', () => {
+    const { html } = render('![说明](https://player.bilibili.com/player.html?cid=12&custom=hello)')
     expect(html).toContain('player.html?cid=12&amp;custom=hello')
     expect(html).toContain('<span class="carousel-caption">说明</span>')
   })
 
   it('shares a carousel with images without adding the iframe to the lightbox', () => {
-    const { html, images } = render('<carousel>\n![图片](att://solo.png)\n![视频](iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)\n</carousel>')
+    const { html, images } = render('<carousel>\n![图片](att://solo.png)\n![视频](https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)\n</carousel>')
     expect(html.match(/class="carousel-item carousel-item-captioned"/g)).toHaveLength(2)
     expect(html).toContain('class="image-carousel"')
     expect(html).toContain('class="img-frame iframe-frame"')
@@ -117,7 +125,15 @@ describe('bilibili embeds', () => {
   })
 
   it('does not embed iframe destinations in ordinary links', () => {
-    expect(render('[视频](iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)').html).not.toContain('<iframe')
+    const { html } = render('[视频](https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)')
+    expect(html).not.toContain('<iframe')
+    expect(html).toContain('href="https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD"')
+  })
+
+  it('rejects the retired player protocol in images and links', () => {
+    const { html, images } = render('![视频](iframe://player.bilibili.com/player.html) [视频](iframe://player.bilibili.com/player.html)')
+    expect(html).not.toMatch(/<(?:iframe|img|a)\b/)
+    expect(images).toEqual([])
   })
 
   it('leaves normal Bilibili links as ordinary links', () => {
@@ -126,9 +142,9 @@ describe('bilibili embeds', () => {
     expect(html).toContain('https://b23.tv/abc')
   })
 
-  it('does not load a disguised or unapproved iframe destination', () => {
-    expect(render('![bad](iframe://player.bilibili.com.evil.test/player.html?x=1)').html).not.toContain('<iframe')
-    expect(render('![bad](iframe://evil.test/player.html?x=1)').html).not.toContain('<iframe')
+  it('does not embed a disguised or unapproved iframe destination', () => {
+    expect(render('![bad](https://player.bilibili.com.evil.test/player.html?x=1)').html).not.toContain('<iframe')
+    expect(render('![bad](https://evil.test/player.html?x=1)').html).not.toContain('<iframe')
   })
 
   it('rejects arbitrary iframe origins and dangerous attributes', () => {
@@ -137,6 +153,16 @@ describe('bilibili embeds', () => {
     expect(html).not.toContain('srcdoc')
     expect(html).not.toContain('onload')
     expect(html).toContain('player.bilibili.com')
+  })
+
+  it('requires the exact player prefix in native markdown iframes', () => {
+    for (const src of [
+      'https://player.bilibili.com:443/player.html?aid=1',
+      'https://player.bilibili.com/old/../player.html?aid=1',
+      'https://PLAYER.bilibili.com/player.html?aid=1',
+      'https://player.bilibili.com/player.html-extra?aid=1',
+    ])
+      expect(sanitize_story_html(`<iframe src="${src}"></iframe>`)).toBe('')
   })
 })
 
@@ -178,7 +204,6 @@ it.each(['gif', 'svg', 'webp'])('renders a loading mask without requiring an LQI
 describe('unavailable image placeholders', () => {
   it.each([
     '![**caption** *kept*](TARGET)',
-    '![**caption** *kept*][f]\n\n[f]: TARGET',
     '> ![**caption** *kept*](TARGET)',
     '- ![**caption** *kept*](TARGET)',
     '<div>\n![**caption** *kept*](TARGET)\n</div>',
@@ -280,9 +305,10 @@ describe('explicit reference rendering', () => {
     expect(canonical.images).toEqual(['/objects/solo.png'])
     expect(canonical.html).toContain('/objects/cards/notes.txt')
   })
-  it('retains labeled missing titles as unresolved destinations in the new syntax', () => {
+  it('retains the label of an unresolved story reference without a navigation destination', () => {
     const { html } = render('[文字](content://不存在)')
-    expect(html).toContain('href="content://%E4%B8%8D%E5%AD%98%E5%9C%A8"')
+    expect(html).toContain(' data-invalid-link ')
+    expect(html).not.toContain('href=')
     expect(html).toContain('class="link-card-label">文字</span>')
   })
   it('resolves a Chinese content:// title to the same card and labeled link as before', () => {
@@ -651,16 +677,17 @@ describe('plain link cards', () => {
     expect(html).not.toContain('file-card')
   })
 
-  it('renders a chain icon on the left of the label', () => {
-    const { html } = render('[标签](https://example.com/x)\n')
+  it.each(['标签', ''])('renders the authored label or destination followed by a jump arrow for %j', (label) => {
+    const url = 'https://example.com/x'
+    const { html } = render(`[${label}](${url})\n`)
 
-    expect(html).toContain('link-card-icon iconify i-lucide:link')
-    expect(html).toContain('link-card-label')
-    // link-chip marks the wrappable inline variant.
+    expect(html).toContain(`<span class="link-card-label">${label || url}</span><span class="link-card-open iconify i-lucide:external-link" aria-hidden="true"></span></a>`)
+    expect(html).not.toContain('i-lucide:link')
+    expect(html).not.toContain('链接')
     expect(html).toContain('link-chip')
   })
 
-  it('keeps file cards free of the chain icon (they have their own leading icon)', () => {
+  it('keeps the file type icon on file cards', () => {
     const { html } = render('[](att://solo.png)\n')
 
     expect(html).toContain('file-card-icon')

@@ -8,22 +8,25 @@ const config = story_lint_config(limits, [], null)
 
 it('reports body spacing warnings at editor offsets and skips front matter in a CRLF document', () => {
   const private_chip = '<good>标记</good>'
-  const lines = ['---', 'title: 前**标题**后', '---', '', '😀前`代码`后', `前${private_chip}后`]
+  const lines = ['---', 'title: 前**标题**后', '---', '', '😀前`代码`后', `前${private_chip} 🙂`]
   const doc = Text.of(lines)
   const warnings = build_diagnostics(lines.join('\r\n'), doc, config).filter(item => item.source === 'inline-spacing')
   const from = doc.line(5).from + '😀前'.length
   const chip_from = doc.line(6).from + '前'.length
+  const space_from = chip_from + private_chip.length
   expect(warnings).toEqual([
     expect.objectContaining({ from, to: from + '`代码`'.length, severity: 'warning' }),
-    expect.objectContaining({ from: chip_from, to: chip_from + private_chip.length, severity: 'warning' }),
+    expect.objectContaining({ from: chip_from, to: space_from, severity: 'warning' }),
+    expect.objectContaining({ from: space_from, to: space_from + 1, severity: 'warning', message: '此处有多余空格' }),
   ])
   expect(diagnostics_to_items(warnings, doc)).toEqual([
     expect.objectContaining({ from, line: 5, severity: 'warning' }),
     expect.objectContaining({ from: chip_from, line: 6, severity: 'warning' }),
+    expect.objectContaining({ from: space_from, line: 6, severity: 'warning' }),
   ])
 })
 
-it('groups story, attachment and iframe diagnostics under outer-refs', () => {
+it('groups story and attachment diagnostics under outer-refs', () => {
   const source = [
     '---',
     'title: 测试',
@@ -31,13 +34,20 @@ it('groups story, attachment and iframe diagnostics under outer-refs', () => {
     '---',
     '[](content://不存在)',
     '[](att://missing.png)',
-    '[视频](iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD)',
   ].join('\n')
   const doc = Text.of(source.split('\n'))
   const diagnostics = build_diagnostics(source, doc, config)
-  for (const message of ['档案『不存在』不可引用', '附件『missing.png』不存在', 'iframe:// 只能用于图片语法 ![标题](iframe://...)']) {
+  for (const message of ['档案『不存在』不可引用', '附件『missing.png』不存在']) {
     expect(diagnostics).toContainEqual(expect.objectContaining({ source: 'outer-refs', severity: 'warning', message }))
   }
+})
+
+it('leaves ordinary brackets and old definitions out of reference and spacing diagnostics', () => {
+  const source = '---\ntitle: 测试\n---\n\n[example][missing] ![other][]\n[ here ][retired]\n\n[retired]: #\n[unused]: att://missing.png\n\n[ direct ](#)'
+  const diagnostics = build_diagnostics(source, Text.of(source.split('\n')), config)
+  expect(diagnostics.filter(item => item.from < source.indexOf('[ direct ]') && ['MD039', 'MD042', 'MD051', 'MD052', 'MD053', 'MD054', 'MD059', 'outer-refs', 'inline-spacing'].includes(item.source ?? ''))).toEqual([])
+  expect(diagnostics).toContainEqual(expect.objectContaining({ source: 'MD039' }))
+  expect(diagnostics).toContainEqual(expect.objectContaining({ source: 'MD042' }))
 })
 
 const photo = { mime_type: 'image/png', file_size: 1024, version: 'v1', is_image: true, url: null }

@@ -95,6 +95,7 @@ describe('tRPC application error transport', () => {
       id: 'a'.repeat(32),
       lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(32), epoch: 1 },
       seq: 1,
+      source_format: 'archive-html' as const,
       base_namespace_revision: 1,
       base_title_revision: 1,
     }

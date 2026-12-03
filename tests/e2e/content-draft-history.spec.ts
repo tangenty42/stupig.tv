@@ -20,7 +20,7 @@ test('an automatic save with unavailable history waits for snapshot-bound review
     }
     await route.continue({ postData: JSON.stringify(body) })
   })
-  const editor = page.getByRole('textbox', { name: /Markdown/ })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await editor.fill(markdown(story.title, 'reviewed cloud text'))
   const warning = page.getByRole('dialog', { name: /history|引用历史/ })
   await expect(warning).toBeVisible()

@@ -28,7 +28,7 @@ test('reconciles an actually committed save whose response was lost before sendi
     }
     await route.continue()
   })
-  const editor = page.getByRole('textbox', { name: /Markdown/ })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await editor.fill(markdown(story.title, 'lost response text'))
   try {
     await expect.poll(() => attempts.length).toBe(2)

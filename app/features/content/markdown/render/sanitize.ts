@@ -1,11 +1,14 @@
 import sanitizeHtml from 'sanitize-html'
+import { archiveIframeProviders, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '../../../../../prototypes/story-html/src/urls'
+
+const iframe_hostnames = archiveIframeProviders.map(provider => new URL(provider.srcPrefix).hostname)
 
 export function sanitize_story_html(html: string) {
   return sanitizeHtml(html, {
     allowedTags: [... sanitizeHtml.defaults.allowedTags, 'center', 'img', 'button', 'details', 'summary', 'video', 'audio', 'source', 'iframe'],
     allowedAttributes: {
       '*': ['class', 'id', 'title', 'lang', 'dir', 'role', 'tabindex', 'aria-*', 'data-*', 'style', 'align'],
-      'a': ['href', 'name', 'target', 'rel', 'download'],
+      'a': ['href', 'name', 'target', 'rel', 'download', 'hreflang', 'type', 'referrerpolicy'],
       'img': ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding', 'referrerpolicy'],
       'button': [{ name: 'type', values: ['button'] }, 'disabled'],
       'ol': ['start', 'reversed'],
@@ -20,9 +23,29 @@ export function sanitize_story_html(html: string) {
       'source': ['src', 'type'],
       'iframe': ['src', 'title', 'loading', 'allowfullscreen'],
     },
-    allowedIframeHostnames: ['player.bilibili.com'],
-    exclusiveFilter: frame => frame.tag === 'iframe' && ! /^https:\/\/player\.bilibili\.com\/player\.html(?:[?#]|$)/.test(frame.attribs.src ?? ''),
-    allowedSchemes: ['http', 'https', 'mailto', 'tel', 'att', 'content'],
+    allowedIframeHostnames: iframe_hostnames,
+    exclusiveFilter: frame => frame.tag === 'iframe' && ! archiveIframeUrl(frame.attribs.src ?? ''),
+    transformTags: {
+      a: (tagName, attribs) => {
+        // The renderer has already resolved usable att:// and content:// references.
+        const card = /(?:^|\s)(?:link-card|link-group-target)(?:\s|$)/.test(attribs.class ?? '')
+        const href = attribs.href
+        const destination = card && href?.startsWith('/') ? href : authoredArchiveUrl(href, 'a')
+        if (href !== undefined && ! nativeWebUrl(destination, 'link')) {
+          delete attribs.href
+          if (card) {
+            delete attribs.target
+            delete attribs.rel
+            delete attribs.download
+            attribs['data-invalid-link'] = ''
+            attribs.role = 'link'
+            attribs.tabindex = '0'
+          }
+        }
+        return { tagName, attribs }
+      },
+    },
+    allowedSchemes: ['https'],
     allowProtocolRelative: false,
     nonBooleanAttributes: [],
     allowedStyles: {

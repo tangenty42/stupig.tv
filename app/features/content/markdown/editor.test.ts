@@ -47,7 +47,7 @@ vi.mock('@codemirror/view', async (original) => {
 })
 
 const fixtures: ReturnType<typeof setup>[] = []
-const baseline = '---\ntitle: 编辑器验收\ntime: 2026/10/18\n---\n\nalpha alpha\n'
+const baseline = '---\ntitle: 编辑器验收\ntime: 2026/10/18\n---\n\n<p>alpha alpha</p>\n'
 let theme = ref<'light' | 'dark'>('light')
 let window_target: EventTarget
 
@@ -74,13 +74,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function setup() {
+function setup(source = baseline) {
   const scope = effectScope()
   const mounts: (() => void)[] = []
   const unmounts: (() => void)[] = []
   vi.stubGlobal('onMounted', (fn: () => void) => mounts.push(fn))
   vi.stubGlobal('onBeforeUnmount', (fn: () => void) => unmounts.push(fn))
-  const model = ref(baseline)
+  const model = ref(source)
   const mode = ref<'edit' | 'preview'>('edit')
   const fullscreen = ref(false)
   const readonly = ref(false)
@@ -100,7 +100,7 @@ function setup() {
   }))!
   let live = true
   return {
-    api, model, mode, fullscreen, readonly, allow_write, write_guard, history_key, attachments, stories, folders, on_lint,
+    api, model, mode, fullscreen, preview, readonly, allow_write, write_guard, history_key, attachments, stories, folders, on_lint,
     mount() {
       mounts.forEach(fn => fn())
       return boundary.views.at(- 1) as EditorView
@@ -115,8 +115,8 @@ function setup() {
   }
 }
 
-function create() {
-  const fixture = setup()
+function create(source?: string) {
+  const fixture = setup(source)
   fixtures.push(fixture)
   return fixture
 }
@@ -189,6 +189,30 @@ it('keeps pre-mount diagnostics and reference changes, then mounts the latest mo
   expect(api.editor_ready.value).toBe(true)
 })
 
+it('reports blank-line and tag spelling warnings before mounting and on save validation', () => {
+  const { api, model, mount } = create()
+  model.value = '---\ntitle: 样例\n---\n<p TITLE="保留">甲</p>\n<p>乙</p>'
+  const issues = api.validate(model.value)
+  expect(issues).toEqual(expect.arrayContaining([
+    expect.objectContaining({ line: 4, severity: 'warning', source: 'format', message: expect.stringContaining('小写') }),
+    expect.objectContaining({ line: expect.any(Number), severity: 'warning', source: 'format', message: expect.stringContaining('空行') }),
+  ]))
+  expect(issues.every(issue => issue.severity === 'warning')).toBe(true)
+  mount()
+  expect(api.validate()).toEqual(issues)
+})
+
+it('reports a single nesting error for an explicitly closed table cell before and after mounting', () => {
+  const source = '---\ntitle: 样例\n---\n<table><tbody><tr><td>外<td>内</td></td></tr></tbody></table>'
+  const { api, mount } = create(source)
+  const errors = (issues: ReturnType<typeof api.validate>) => issues.filter(issue => issue.severity === 'error')
+  const expected = [expect.objectContaining({ code: 'E35', line: 4, from: source.lastIndexOf('<td>') })]
+  expect(errors(api.issues.value)).toEqual(expected)
+  expect(errors(api.validate(source))).toEqual(expected)
+  mount()
+  expect(errors(api.validate())).toEqual(expected)
+})
+
 it('keeps a single instance across external updates and inserts at a position within a line', async () => {
   const { api, model, mount } = create()
   const view = mount()
@@ -245,22 +269,25 @@ it('inserts multiple attachment references as one block even after an existing s
   expect(model.value).toBe('before \n<carousel>\n  ![](att://a.png)\n  [](att://b.pdf)\n</carousel>\nafter')
 })
 
-it.each(['', '> ', '  '])('inserts items into an existing carousel with %j line prefixes without nesting or splitting the original reference', (prefix) => {
+it.each(['', '  '])('inserts items into an existing HTML carousel with %j indentation without nesting or splitting the original reference', (prefix) => {
   const { api, model, mount } = create()
-  const container = ['<carousel>', '![](att://old.png)', '</carousel>'].map(line => prefix + line).join('\n')
-  model.value = prefix === '  ' ? `- list\n\n${container}` : container
+  const old = '<image-card src="att://old.png"></image-card>'
+  const image = '<image-card src="att://a.png"></image-card>'
+  const file = '<file-card src="att://b.pdf" />'
+  const container = (rows: string[]) => [`${prefix}<carousel>`, ... rows.map(row => `${prefix}  ${row}`), `${prefix}</carousel>`].join('\n')
+  const quote = (body: string) => prefix ? `<blockquote>\n${body}\n</blockquote>` : body
+  model.value = quote(container([old]))
   mount()
-  api.track_attachment_insertion(model.value.indexOf('old.png') + 2)(['![](att://a.png)', '[](att://b.pdf)'])
-  const expected = ['<carousel>', '![](att://a.png)', '[](att://b.pdf)', '![](att://old.png)', '</carousel>'].map(line => prefix + line).join('\n')
-  expect(model.value).toBe(prefix === '  ' ? `- list\n\n${expected}` : expected)
+  api.track_attachment_insertion(model.value.indexOf('old.png') + 2)([image, file])
+  expect(model.value).toBe(quote(container([image, file, old])))
 })
 
 it('keeps a single inserted attachment on its own line inside an empty carousel', () => {
   const { api, model, mount } = create()
   model.value = '<carousel>\n</carousel>'
   mount()
-  api.track_attachment_insertion(model.value.indexOf('</carousel>'))(['![](att://a.png)'])
-  expect(model.value).toBe('<carousel>\n![](att://a.png)\n</carousel>')
+  api.track_attachment_insertion(model.value.indexOf('</carousel>'))(['<image-card src="att://a.png"></image-card>'])
+  expect(model.value).toBe('<carousel>\n  <image-card src="att://a.png"></image-card>\n</carousel>')
 })
 
 it.each(['', '起始 '])('keeps dropped attachments within a same-line carousel after %j', (prefix) => {
@@ -279,12 +306,13 @@ it('fills an empty same-line carousel without changing its tags or the surroundi
   expect(model.value).toBe('前文 <carousel title="A > B">[](att://a.txt)</carousel> 后文')
 })
 
-it('does not treat a carousel example inside a fenced code block as an existing container', () => {
+it('keeps attachment drops out of literal code examples', () => {
   const { api, model, mount } = create()
-  model.value = '```markdown\n<carousel>\n\n</carousel>\n```'
+  const sample = '<pre><code>\n  &lt;carousel&gt;\n  &lt;/carousel&gt;\n</code></pre>'
+  model.value = sample
   mount()
-  api.track_attachment_insertion(model.value.indexOf('\n\n') + 1)(['![](att://a.png)', '[](att://b.pdf)'])
-  expect(model.value).toBe('```markdown\n<carousel>\n<carousel>\n  ![](att://a.png)\n  [](att://b.pdf)\n</carousel>\n</carousel>\n```')
+  api.track_attachment_insertion(model.value.indexOf('&lt;/carousel'))(['<image-card src="att://a.png"></image-card>', '<file-card src="att://b.pdf" />'])
+  expect(model.value).toBe(`${sample}\n<carousel>\n  <image-card src="att://a.png"></image-card>\n  <file-card src="att://b.pdf" />\n</carousel>\n`)
 })
 
 it('inserts a landed upload at its mapped paste position and leaves continued typing focused at the current caret', () => {
@@ -367,6 +395,24 @@ it('keeps cursor and both viewport offsets after an external document replacemen
   expect(view.scrollDOM.scrollTop).toBe(1400)
   expect(view.scrollDOM.scrollLeft).toBe(40)
   expect(fixture.api.capture_position()?.preview.top).toBe(1100)
+})
+
+it('restores the editor position without replaying the old preview height in fullscreen', async () => {
+  const fixture = create()
+  fixture.model.value = 'long line\n'.repeat(300)
+  fixture.fullscreen.value = true
+  const view = fixture.mount()
+  const saved = fixture.api.capture_position()!
+  saved.editor.top = 1400
+  saved.preview = { top: 1100, left: 30 }
+  fixture.preview.scrollTop = 600
+
+  fixture.api.restore_position(saved)
+  await nextTick()
+
+  expect(view.scrollDOM.scrollTop).toBe(1400)
+  expect(fixture.preview.scrollTop).toBe(600)
+  expect(fixture.preview.scrollLeft).toBe(30)
 })
 
 it('clamps a shortened replacement to the new document and scroll edge', async () => {
@@ -465,7 +511,7 @@ it('applies reference changes outside undo history and rejects stale or disposed
 
 it('uses current reference sources for synchronous save diagnostics', async () => {
   const fixture = create()
-  fixture.model.value += '\n[资料](att://资料)\n'
+  fixture.model.value += '\n<file-card src="att://资料" />\n'
   fixture.mount()
   const before = fixture.api.validate()
   expect(before.some(item => item.message.includes('资料'))).toBe(true)
@@ -479,6 +525,43 @@ it('uses current reference sources for synchronous save diagnostics', async () =
   expect(fixture.api.validate(visible).some(item => item.severity === 'error')).toBe(false)
 })
 
+it('formats HTML for publish in one editor history entry', () => {
+  const { api, model, mount } = create()
+  const original = '---\ntitle: 示例\n---\n<p>文字</p>  \n'
+  model.value = original
+  const view = mount()
+  expect(api.format_for_save()).toBe(original.replace('  \n', '\n'))
+  expect(model.value).toBe(api.format_for_save())
+  expect(undo(view)).toBe(true)
+  expect(model.value).toBe(original)
+})
+
+it('hides named warnings only on the directive line while keeping errors visible and blocking', () => {
+  const source = [
+    '---',
+    'title: 示例',
+    'labels:',
+    '  - 重复',
+    '  - 重复 # suppress: W02',
+    '  - 重复',
+    '---',
+    '<p><file-card src="att://本行缺失.txt" /></p>   <!-- suppress: W12 -->',
+    '',
+    '<!-- suppress: W12 -->',
+    '',
+    '<p><file-card src="att://其他行缺失.txt" /></p>',
+    '',
+    '<p><link-card src="content://示例">当前档案</link-card><!-- suppress: E52 --></p>  ',
+  ].join('\n')
+  const { api, mount } = create(source)
+  mount()
+
+  const expected = [[6, 'W02'], [8, 'W29'], [12, 'W12'], [14, 'E52'], [14, 'W18']]
+  expect(api.issues.value.map(({ line, code }) => [line, code])).toEqual(expected)
+  expect(api.validate().map(({ line, code }) => [line, code])).toEqual(expected)
+  expect(api.format_for_save()).toBe(source)
+})
+
 it('preserves search shortcuts, results and mode-switch closing without replacing the view', async () => {
   const { api, mode, mount } = create()
   const view = mount()
@@ -487,6 +570,14 @@ it('preserves search shortcuts, results and mode-switch closing without replacin
   api.search.query = 'alpha'
   await nextTick()
   expect(api.search.match_count).toBe(2)
+  const navigation = view.state.facet(keymap).flat().find(binding => binding.key === 'Mod-g')!
+  expect(navigation.run!(view)).toBe(true)
+  const first_match = view.state.doc.toString().indexOf('alpha')
+  expect(view.state.selection.main.from).toBe(first_match)
+  expect(navigation.run!(view)).toBe(true)
+  expect(view.state.selection.main.from).toBe(first_match + 'alpha '.length)
+  expect(navigation.shift!(view)).toBe(true)
+  expect(view.state.selection.main.from).toBe(first_match)
   api.search.replace = 'beta'
   api.search.replace_all()
   expect(view.state.doc.toString()).toContain('beta beta')
@@ -501,6 +592,19 @@ it('preserves search shortcuts, results and mode-switch closing without replacin
   await nextTick()
   expect(api.search.open).toBe(false)
   expect(boundary.views).toHaveLength(1)
+})
+
+it('searches for zero-width matches ahead of an emoji', async () => {
+  const { api, model, mount } = create()
+  model.value = '---\ntitle: 示例\n---\n<p>🚀</p>'
+  const view = mount()
+  api.search.open_search()
+  api.search.match_regexp = true
+  api.search.query = '(?=🚀)'
+  await nextTick()
+  expect(api.search.match_count).toBe(1)
+  api.search.find_next()
+  expect(view.state.selection.main.from).toBe(model.value.indexOf('🚀'))
 })
 
 it('reconfigures the theme in place and detaches scrolling before destroying the view', async () => {

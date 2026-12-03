@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
-import { login, markdown, ready, test } from '../support/e2e-browser'
+import { html_document, login, ready, test } from '../support/e2e-browser'
 
-test('renders an iframe alongside an image and warns when it is used as a link', async ({ page }) => {
+test('renders an HTTPS iframe alongside an image and rejects the retired player scheme', async ({ page }) => {
   let release_player!: () => void
   const loading = new Promise<void>(resolve => release_player = resolve)
   await page.route('https://player.bilibili.com/player.html*', async (route) => {
@@ -11,17 +11,22 @@ test('renders an iframe alongside an image and warns when it is used as a link',
   await login(page)
   await page.goto('/content/new/edit')
   await ready(page)
-  const editor = page.getByRole('textbox', { name: '档案内容 Markdown 编辑器', exact: true })
+  const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable()
   await page.getByRole('button', { name: '全屏编辑' }).click()
   await expect(page.getByRole('button', { name: '退出全屏' })).toBeVisible()
-  const target = 'iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD'
-  await editor.fill(markdown('E2E iframe', `<carousel>\n![图片](https://example.com/image.png)\n![视频](${target})\n</carousel>\n\n[错误链接](${target})`))
+  const target = 'https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD'
+  const retired_target = 'iframe://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD'
+  await editor.fill(html_document('E2E iframe', `<carousel>\n  <image-card src="https://example.com/image.png">图片</image-card>\n  <iframe-card src="${target}">视频</iframe-card>\n</carousel>\n\n<iframe-card id="retired-player" src="${retired_target}">旧协议视频</iframe-card>`))
   const carousel = page.locator('.story-body .image-carousel')
   await expect(carousel.locator('.carousel-item')).toHaveCount(2)
-  await expect(carousel.locator('.carousel-item iframe')).toHaveAttribute('src', 'https://player.bilibili.com/player.html?bvid=BV1Pvnd6JEVD')
+  await expect(carousel.locator('.carousel-item iframe')).toHaveAttribute('src', target)
   await expect(carousel.locator('.carousel-caption').last()).toHaveText('视频')
-  await expect(page.getByText('iframe:// 只能用于图片语法 ![标题](iframe://...)')).toBeVisible()
+  const error = page.locator('[aria-label="档案诊断"] button[data-severity="error"]').filter({ hasText: 'E43' })
+  await expect(error).toContainText('请在 src 中填写受支持的嵌入地址')
+  const retired_player = page.locator('#retired-player')
+  await expect(retired_player.getByRole('img', { name: '渲染失败：嵌入内容不可用' })).toBeVisible()
+  await expect(retired_player.locator('iframe')).toHaveCount(0)
   const frame = carousel.locator('.iframe-frame')
   await expect(frame).toHaveAttribute('aria-busy', 'true')
   await expect(frame.locator('.image-loading-mask')).toBeVisible()

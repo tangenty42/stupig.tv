@@ -334,14 +334,14 @@ describe('referenced_attachment_keys', () => {
     .map(file_name => ({ file_name, is_image: file_name.endsWith('.png') }))
 
   it('counts a cover and live folder cards recursively without counting code, unused definitions or neighboring folders', () => {
-    const markdown = '---\ncover: ![封面](att://DOCS/cover.png)\n---\n\n[][folder]\n\n`[](att://hidden.png)`\n\n[folder]: att://DOCS/\n[unused]: att://unused.png'
+    const markdown = '---\ncover: ![封面](att://DOCS/cover.png)\n---\n\n[](att://DOCS/)\n\n`[](att://hidden.png)`\n\n[unused]: att://unused.png'
     const keys = referenced_attachment_keys(markdown, files, ['docs/empty'])
     expect([... keys].sort()).toEqual(['docs', 'docs/cover.png', 'docs/empty', 'docs/sub', 'docs/sub/report.txt'])
     expect([... referenced_attachment_keys('---\ncover: docs/cover.png\n---\n', files, [])].sort()).toEqual(['docs', 'docs/cover.png'])
   })
 
-  it.each(['[docs](att://docs)', '[docs][folder]\n\n[folder]: att://docs'])('counts only the folder for a matching visible label (%s)', (markdown) => {
-    expect([... referenced_attachment_keys(markdown, files, ['docs/empty'])]).toEqual(['docs'])
+  it('counts only the folder for a matching visible label and ignores reference-style cards', () => {
+    expect([... referenced_attachment_keys('[docs](att://docs)\n\n[][unused]\n\n[unused]: att://album', files, ['docs/empty'])]).toEqual(['docs'])
   })
 
   it.each(['![](att://album)', '![pictures][album]\n\n[album]: att://album', '![](att://album/empty)'])('ignores a directory used as an image destination (%s)', (markdown) => {
@@ -349,7 +349,7 @@ describe('referenced_attachment_keys', () => {
   })
 
   it('counts the exact attachment and parent directories for an explicit image reference', () => {
-    const markdown = '![picture][image]\n\n[image]: att://album/sub/b.png'
+    const markdown = '![picture](att://album/sub/b.png)\n\n![unused][image]\n\n[image]: att://hidden.png'
     expect([... referenced_attachment_keys(markdown, files, [])].sort()).toEqual(['album', 'album/sub', 'album/sub/b.png'])
   })
 
@@ -365,7 +365,7 @@ describe('referenced_attachment_keys', () => {
       { file_name: 'docs.good/é.png.GOOD', is_image: true, has_redacted: true },
       { file_name: 'archive/é.png', is_image: true },
     ]
-    const ref = '![][photo]\n\n[photo]: att://DOCS.good/E%CC%81.png.good?x=1'
+    const ref = '![](att://DOCS.good/E%CC%81.png.good?x=1)'
     const expected = ['docs.good', 'docs.good/é.png', 'docs.good/é.png.good']
     expect([... referenced_attachment_keys(ref, attachments, [])].sort()).toEqual(expected)
     expect([... referenced_attachment_keys('', attachments, [], 'docs.good/é.png.good')].sort()).toEqual(expected)
@@ -480,10 +480,10 @@ describe('extension normalization', () => {
     expect(sanitize_attachment_file_name('照片.PNG', 255)).toBe('照片.png')
   })
   it('replaces each illegal character with an underscore without collapsing adjacent replacements', () => {
-    expect(sanitize_attachment_file_name('a?b c##d.TXT', 255)).toBe('a_b_c__d.txt')
+    expect(sanitize_attachment_file_name('a?b c##d.TXT', 255)).toBe('a_b c__d.txt')
     expect(sanitize_attachment_file_name('???', 255)).toBe('___')
-    expect(sanitize_attachment_segment('项目? #', 255)).toBe('项目___')
-    expect(sanitize_attachment_path('My Folder/报告?.PDF', 255)).toBe('My_Folder/报告_.pdf')
+    expect(sanitize_attachment_segment('项目? #', 255)).toBe('项目_ _')
+    expect(sanitize_attachment_path('My Folder/报告?.PDF', 255)).toBe('My Folder/报告_.pdf')
     expect(sanitize_attachment_file_name('a\u0000b\tb.txt', 255)).toBe('a_b_b.txt')
   })
 
@@ -560,8 +560,10 @@ describe('attachment name rules', () => {
       expect(attachment_name_segment_violation('a?b.png')).toContain('不支持的字符')
       // Whitespace and parens are in the rejected set too — uploads are
       // sanitized into names without them, so a rename must not introduce one.
-      expect(attachment_name_segment_violation('a b.png')).toContain('不支持的字符')
-      expect(attachment_name_segment_violation('photo (1).png')).toContain('不支持的字符')
+      expect(attachment_name_segment_violation('a b.png')).toBeNull()
+      expect(attachment_name_segment_violation('photo (1).png')).toBeNull()
+      expect(attachment_name_segment_violation(' photo.png')).toContain('不支持的字符')
+      expect(attachment_name_segment_violation('photo.png ')).toContain('不支持的字符')
     })
 
     it('rejects a leading or trailing dot', () => {

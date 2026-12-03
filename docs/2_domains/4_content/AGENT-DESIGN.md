@@ -12,8 +12,10 @@
 | `server/services/content.service.ts` | 列表、正文、下载签名的对外出口 |
 | `server/services/content/` | 各子目录的服务和仓储，按文件名前缀归属：`story`→`0_stories`，`draft`→`1_drafts`，`reference`→`3_references`，`workspace`、`attachment-workspace`、`command-receipts`、`upload`、`transfer-session`→`4_attachments`，`image`、`redacted-variant`→`5_images`，`attachment-access`、`edge-read`→`6_access`，`object`、`preload`、`background`→`7_storage` |
 | `server/shared/content-*.ts` | 前后端共用的解析和校验 |
+| `prototypes/story-html/src/`、`server/shared/content-story-html.ts`、`server/shared/content-html-view.ts` | STML 解析与编辑诊断、业务校验、按查看权限投影正文 |
 | `app/pages/content/` | 列表、详情、编辑三类页面 |
-| `app/features/content/` | `markdown/`、`attachments/`、`uploads/`、`image-editor/` |
+| `app/components/MyContent/Html/`、`app/components/MyContent/Markdown/Editor.vue` | STML 正文、草稿预览和编辑器 |
+| `app/features/content/` | `markdown/` 下保留编辑和预览相关模块的现有源码路径，附件、上传和图片编辑分别见 `attachments/`、`uploads/`、`image-editor/` |
 
 ## 权限判定
 
@@ -32,13 +34,13 @@
 
 | 对象 | 机制 | 位置 |
 | --- | --- | --- |
-| 正文 | `<good>…</good>`，可作块或行内，可嵌套 | `server/shared/content-private.ts` |
-| 正文对没有权限者 | 服务端把每个机密元素换成占位“你无权查看此处的机密内容”，原文不出服务端 | `redact_private_content` |
+| 正文 | STML 的 `<good>…</good>` 可在块内或行内使用，也可嵌套 | [档案 STML](2_STML/LAW.md#档案-stml) |
+| 正文对没有权限者 | 服务端输出占位节点，界面显示『你无权查看此处的机密内容』。解析错误使正文无法安全投影时，服务端不给出公开正文 | [正文投影](../../../server/shared/content-html-view.ts) |
 | 附件 | `content_story_attachments.is_private` | 见 `4_attachments` |
 | 附件对没有权限者 | 目录照常列出，`url` 置空；有删减版的给删减版 | `attachment-workspace.service.ts`、`6_access` |
 | 摘要 | 不判定机密，`list_stories` 原样返回 | `story.service.ts` |
 
-正文的版本标识 `representation_version` 按查看者的投影计算，所以访客拿到的去掉机密内容的正文与有权限者的全文不会被缓存混用。
+详情接口给出按查看权限生成的正文节点。`representation_version` 基于查看者拿到的内容计算，因此公开正文和有权查看的正文各有对应的版本标识。[详情服务](../../../server/services/content/story.service.ts)
 
 附件目录同理，带 `viewer_key`：`<用户 id 或 anon>:<是否可读机密>`（`attachment-workspace.service.ts`）。前端只在 `viewer_key` 相同、新快照的版本又更旧时丢弃新快照；查看者或权限一变，就无条件采用新的投影（`app/features/content/attachments/model.ts`）。
 
@@ -56,12 +58,12 @@
 | --- | --- |
 | 附件操作立即生效、不随草稿发布 | `4_attachments` |
 | 机密附件对没有权限者列出名字但打不开 | `4_attachments`、`6_access` |
-| 机密内容原处留“无权查看”提示 | `2_markdown` |
+| 机密内容原处留『无权查看』提示 | [`2_STML`](2_STML/LAW.md#档案-stml) |
 
 ## 验收标准
 
 | 条目 | 测试 |
 | --- | --- |
-| 机密元素的解析和替换 | `server/shared/content-private.test.ts` |
+| STML 机密元素的解析和公开投影 | `prototypes/story-html/src/core.test.ts`、`server/shared/content-html-view.test.ts` |
 | 访客拿到的正文里机密内容已换成占位，`private_readable` 为 false | `server/services/content/story.service.test.ts` |
 | 只有『机密可读』的人不能做附件操作，涉及机密目录时也一样 | `server/services/content/workspace-command.service.test.ts` 的 “rejects a read-only holder …” 两条 |

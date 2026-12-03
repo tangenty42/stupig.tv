@@ -3,48 +3,18 @@
 // plus formatting checks, merged into one diagnostic list.
 import type { Diagnostic } from '@codemirror/lint'
 import type { Text } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
 import type { ContentMarkdownConfig } from '@shared/content-markdown'
-import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 import type { Configuration as MarkdownlintConfiguration } from 'markdownlint'
-import { forceLinting, linter } from '@codemirror/lint'
-import { StateEffect } from '@codemirror/state'
+import type { LintListItem } from './diagnostics'
 import { parse_story_markdown } from '@shared/content-markdown'
 import { build_html_diagnostics } from '@shared/html-lint'
-import { iframe_link_diagnostics, outer_refs_source } from './iframe-lint'
+import { create_story_lint } from './diagnostics'
 import { inline_spacing_diagnostics } from './inline-spacing-lint'
+import { editor_markdown_lang } from './language'
 import { lint as markdownlint } from './markdownlint'
 
-export interface LintListItem {
-  from: number
-  line: number
-  severity: Diagnostic['severity']
-  message: string
-  source: string | null
-}
-
-export interface StoryLintLimits {
-  titleMaxLength: number
-  labelMaxBytes: number
-  descMaxBytes: number
-  coverMaxBytes: number
-  markdownMaxBytes: number
-}
-
-export function story_lint_config(limits: StoryLintLimits, stories: ContentStorySummary[], story_id: number | null, attachments: ContentStoryAttachment[] = [], folders: string[] = []): ContentMarkdownConfig {
-  return {
-    title_max_length: limits.titleMaxLength,
-    label_max_bytes: limits.labelMaxBytes,
-    desc_max_bytes: limits.descMaxBytes,
-    cover_max_bytes: limits.coverMaxBytes,
-    markdown_max_bytes: limits.markdownMaxBytes,
-    attachment_paths: [... attachments.map(item => item.file_name), ... folders],
-    private_attachment_paths: attachments.filter(item => item.is_private).map(item => item.file_name),
-    existing_titles: stories
-      .filter(story => story.id !== story_id)
-      .map(story => ({ id: story.id, title: story.title })),
-  }
-}
+export type { LintListItem, StoryLintLimits } from './diagnostics'
+export { diagnostics_to_items, refresh_story_lint as refresh_markdown_lint, story_lint_config } from './diagnostics'
 
 const markdownlint_config: MarkdownlintConfiguration = {
   default: 'error',
@@ -56,9 +26,14 @@ const markdownlint_config: MarkdownlintConfiguration = {
   MD033: false,
   MD040: false,
   MD045: false,
+  MD052: false,
+  MD053: false,
+  MD054: false,
   MD060: false,
 }
+const link_lint_rules = new Set(['MD039', 'MD042', 'MD051', 'MD059'])
 const front_matter_pattern = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/
+const outer_refs_source = 'outer-refs'
 
 export function build_diagnostics(doc_text: string, doc: Text, content_markdown_config: ContentMarkdownConfig) {
   const diagnostics: Diagnostic[] = []
@@ -83,9 +58,10 @@ export function build_diagnostics(doc_text: string, doc: Text, content_markdown_
     })
   }
 
-  diagnostics.push(... iframe_link_diagnostics(doc_text, doc), ... build_html_diagnostics(doc_text))
+  diagnostics.push(... build_html_diagnostics(doc_text))
   // CodeMirror offsets use normalized line breaks.
-  diagnostics.push(... inline_spacing_diagnostics(doc.toString()))
+  const editor_source = doc.toString()
+  diagnostics.push(... inline_spacing_diagnostics(editor_source))
 
   try {
     const results = markdownlint({
@@ -93,17 +69,31 @@ export function build_diagnostics(doc_text: string, doc: Text, content_markdown_
       config: markdownlint_config,
       frontMatter: front_matter_pattern,
     })
+    const has_definition_syntax = doc_text.includes(']:')
+    const parser = editor_markdown_lang.language.parser
+    let tree: ReturnType<typeof parser.parse> | undefined
     for (const item of results.story ?? []) {
       const line = doc.line(Math.min(item.lineNumber, doc.lines))
       const range = item.errorRange as [number, number] | null
       const from = range ? Math.min(line.from + range[0] - 1, line.to) : line.from
       const to = range ? Math.min(from + range[1], line.to) : line.to
+      const rule = item.ruleNames[0] ?? 'markdownlint'
+      // markdownlint still parses CommonMark references. Keep link-specific
+      // diagnostics only where the editor recognizes a link in those documents.
+      if (has_definition_syntax && range && link_lint_rules.has(rule)) {
+        tree ??= parser.parse(editor_source)
+        let node = tree.resolveInner(from, 1)
+        while (node.parent && node.name !== 'Link' && node.name !== 'Autolink')
+          node = node.parent
+        if (node.name !== 'Link' && node.name !== 'Autolink')
+          continue
+      }
       diagnostics.push({
         from,
         to: Math.max(to, from),
         severity: 'warning',
         message: item.errorDetail ? `${item.ruleDescription} (${item.errorDetail})` : item.ruleDescription,
-        source: item.ruleNames[0] ?? 'markdownlint',
+        source: rule,
       })
     }
   }
@@ -114,44 +104,6 @@ export function build_diagnostics(doc_text: string, doc: Text, content_markdown_
   return diagnostics
 }
 
-export function diagnostics_to_items(diagnostics: Diagnostic[], doc: Text): LintListItem[] {
-  return diagnostics.map(diagnostic => ({
-    from: diagnostic.from,
-    line: doc.lineAt(diagnostic.from).number,
-    severity: diagnostic.severity,
-    message: diagnostic.message,
-    source: diagnostic.source ?? null,
-  }))
-}
-
-// Dispatched on an otherwise-no-op transaction when the known story list
-// changes so the lint plugin re-schedules a run (its `force()` is a no-op
-// while idle).
-const stories_changed_effect = StateEffect.define<null>()
-
-/**
- * The debounced lint extension. `get_config` is read on every run so the
- * diagnostics track the latest story list and limits; `on_issues` receives
- * the flattened list for the component's issue panel.
- */
 export function create_markdown_lint(get_config: () => ContentMarkdownConfig, on_issues: (items: LintListItem[]) => void) {
-  return linter((editor_view) => {
-    const diagnostics = build_diagnostics(editor_view.state.doc.toString(), editor_view.state.doc, get_config())
-    on_issues(diagnostics_to_items(diagnostics, editor_view.state.doc))
-    return diagnostics
-  }, {
-    delay: 400,
-    needsRefresh: update => update.transactions.some(tr => tr.effects.some(effect => effect.is(stories_changed_effect))),
-  })
-}
-
-/**
- * Re-run duplicate-title / dead-reference lints when the story list changes
- * (e.g. after a sync refresh). `forceLinting` alone is a no-op while the
- * linter is idle, so first mark the linter dirty via `needsRefresh` (a
- * doc-change-free transaction), then force it.
- */
-export function refresh_markdown_lint(view: EditorView) {
-  view.dispatch({ effects: stories_changed_effect.of(null) })
-  forceLinting(view)
+  return create_story_lint(state => build_diagnostics(state.doc.toString(), state.doc, get_config()), on_issues)
 }

@@ -30,8 +30,8 @@ it('finds containers inside private and ordinary HTML wrappers while ignoring co
   expect(content_carousel_content_ranges(carousel.split('\n').map(line => `    ${line}`).join('\n'))).toEqual([])
 })
 
-it('keeps attachment uses and shared reference rewrites inside the explicit container', () => {
-  const source = '[photo]: att://old.png\n\n<carousel>\n![caption][photo] [](att://notes.txt)\n</carousel>'
+it('keeps attachment uses and direct rewrites inside the explicit container', () => {
+  const source = '<carousel>\n![caption](att://old.png) [](att://notes.txt)\n</carousel>'
   expect(extract_attachment_names(source)).toEqual(['old.png', 'notes.txt'])
   expect(rename_attachment_references(source, 'old.png', 'new.png')).toBe(source.replace('att://old.png', 'att://new.png'))
 })

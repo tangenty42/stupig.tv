@@ -8,7 +8,10 @@
       </MyDivider>
 
       <MyHeightSection tag="section" class="mt-6">
-        <MyContentMarkdownPreview :markdown="story.markdown" :story-id="story.id" :attachments="workspace_attachments" :folders="workspace_folders" :stories="stories ?? []" :can-read-private="story.private_readable && can_read_private" folder-openable @folder-open="open_attachment_folder" />
+        <MyContentHtmlPreview v-if="viewer_story?.html" :view="viewer_story.html" :viewer-key="viewer_story.viewer_key" folder-openable @folder-open="open_attachment_folder" />
+        <p v-else-if="viewer_story" class="text-center text-sm text-slate-500 dark:text-slate-400" role="status">
+          暂无可显示的正文
+        </p>
       </MyHeightSection>
 
       <template v-if="story.event_dates.length">
@@ -54,7 +57,7 @@ import { format_event_range } from '~/features/content/event'
 import { useContentStories, useContentStory } from '~/features/content/stories'
 import { story_front_cover_url } from '~/features/content/story-cover'
 
-// The HTML and hydration payload contain the current viewer's Markdown projection.
+// The HTML and hydration payload contain the current viewer's story projection.
 if (import.meta.server)
   useResponseHeader('Cache-Control').value = 'private, no-store'
 
@@ -66,23 +69,17 @@ const route_story_id = computed(() => String(route.params.id))
 const story_id = computed(() => Number(route_story_id.value))
 const story_detail = useContentStory(route_story_id)
 const { story, loading: story_loading, error: story_error } = story_detail
+const can_read_private = computed(() => has_permission(user.value, 'content_access', 'private_read'))
+const viewer_story = computed(() => story.value?.private_readable && ! can_read_private.value ? null : story.value)
 const attachment_panel = useAttachmentPanel({
   scope: story_id.value,
   markdown: () => '',
-  reference_source: () => {
-    const current = story.value
-    if (! current || (current.has_private && (! current.private_readable || ! has_permission(user.value, 'content_access', 'private_read'))))
-      return null
-    return { markdown: current.markdown, cover: current.cover }
-  },
+  projected_reference_paths: () => viewer_story.value?.referenced_attachments ?? null,
   readonly: true,
   interaction: content_browser_navigation,
 })
 const [{ refresh: retry_story }] = await Promise.all([story_detail.ready, attachment_panel.ready])
 const attachment_workspace = attachment_panel.catalog
-const workspace_attachments = computed(() => attachment_workspace.data.value?.attachments ?? [])
-const workspace_folders = computed(() => attachment_workspace.data.value?.folders ?? [])
-const can_read_private = computed(() => has_permission(user.value, 'content_access', 'private_read'))
 const can_manage_content = computed(() => has_permission(user.value, 'content_access', 'full'))
 
 useHead({

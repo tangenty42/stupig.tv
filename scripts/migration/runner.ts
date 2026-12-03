@@ -134,7 +134,7 @@ export async function run_migrations(options: MigrationOptions = {}) {
       throw new MigrationFailure('completion_inconsistent', '已完成迁移缺少完成时间，请人工核对')
     const applied = new Map([... runs.values()].filter(row => row.status === 'completed').map(row => [row.filename, row.checksum] as const))
     const started = new Map([... runs.values()].filter(row => row.status !== 'completed').map(row => [row.filename, row.checksum] as const))
-    const plan = plan_migrations(files, applied, started)
+    const plan = plan_migrations(files, applied, started, options.through)
     // A new database writes the running baseline row before DDL. Until the final
     // transaction commits, its covered SQL receipts are intentionally absent.
     const retry_baseline = Boolean(baseline_file && runs.size === 1 && started.has(baseline_migration))
@@ -142,6 +142,8 @@ export async function run_migrations(options: MigrationOptions = {}) {
       && item.reason === 'out_of_order' && Object.hasOwn(baseline_sql_checksums, item.filename)))
     if (inconsistent.length) {
       log_error('migrations inconsistent', { inconsistent })
+      if (inconsistent.some(item => item.reason === 'conflicting_cutover'))
+        throw new MigrationFailure('inconsistent', '档案切换的两个版本都有账本记录，需要人工核对后再跑')
       throw new MigrationFailure('inconsistent', '已应用或已开始的迁移文件被改动、删除了，或插入了历史迁移，需要人工确认后再跑')
     }
     const pending = plan.pending.filter(file => ! options.through || file.filename <= options.through)

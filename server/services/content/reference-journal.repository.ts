@@ -3,6 +3,7 @@ import type { Connection, RowDataPacket } from 'mysql2/promise'
 import { ApiError } from '@server/errors/ApiError'
 import { content_reference_key } from '@shared/content-reference'
 import { settings } from '@shared/settings'
+import { parseArchiveReference } from '../../../prototypes/story-html/src/references'
 
 interface JournalRow extends RowDataPacket {
   revision: number
@@ -18,8 +19,8 @@ export async function append_reference_journal(connection: Connection, scope_id:
   const entries = changes.length ? changes : [{ node_id: 0, from: null, to: null }]
   const values = entries.flatMap((change, index) => [
     scope_id, revision, index, change.node_id, change.from, change.to,
-    change.from === null ? null : content_reference_key(change.from),
-    change.to === null ? null : content_reference_key(change.to), Boolean(change.is_folder),
+    change.from === null ? null : parseArchiveReference(change.from)?.key ?? content_reference_key(change.from),
+    change.to === null ? null : parseArchiveReference(change.to)?.key ?? content_reference_key(change.to), Boolean(change.is_folder),
   ])
   await connection.execute(`INSERT INTO content_reference_journals
     (scope_id, revision, entry_index, node_id, from_ref, to_ref, from_key, to_key, is_folder)

@@ -95,7 +95,9 @@ export async function check_css_media(browser: MediaBrowser) {
   await expect.poll(async () => (await pending())?.mask).toBe('hidden')
   await expect.poll(() => browser.execute(`var frame = document.querySelector('img[src*="name=failed"]')?.parentElement; return !!frame?.hasAttribute('data-image-error') && getComputedStyle(frame.querySelector('.image-unavailable')).display === 'flex' && getComputedStyle(frame.querySelector('img')).display === 'none'`)).toBe(true)
   const failed = await browser.execute(`var box = document.querySelector('img[src*="name=failed"]').parentElement.querySelector('.image-unavailable').getBoundingClientRect(); return {width:box.width,height:box.height}`)
-  expect(failed.width / failed.height).toBeCloseTo(16 / 9, 1)
+  // Both fixtures report the same dimensions, so failure keeps the reserved crop.
+  expect(failed.width).toBeCloseTo(loading.width, 0)
+  expect(failed.height).toBeCloseTo(loading.height, 0)
   const loaded = await pending()
   expect(loaded.width).toBeCloseTo(loading.width, 0)
   expect(loaded.height).toBeCloseTo(loading.height, 0)
