@@ -87,11 +87,29 @@ describe('otp debug environment boundary', () => {
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ returnVerifyCode: false }))
     expect(mocks.check).toHaveBeenCalledOnce()
   })
+})
 
-  it('refuses when the verification provider is unavailable', async () => {
-    mocks.check.mockRejectedValue(new Error('provider unavailable'))
+describe('public SMS errors', () => {
+  it.each([
+    ['VERIFY_CODE_NOT_MATCH', '验证码不正确'],
+    ['VERIFY_CODE_EXPIRED', '验证码已过期，请重新发送'],
+    ['UNKNOWN_PROVIDER_CODE', '验证码校验失败'],
+    [undefined, '验证码校验失败'],
+  ])('maps verification code %s to the same public message for responses and exceptions', async (code, message) => {
+    const detail = 'private provider diagnostics'
+    const expected = { statusCode: 400, message }
+    mocks.check.mockResolvedValueOnce({ body: { success: false, code, message: detail } })
+    await expect(check_otp_sms(check_input)).rejects.toMatchObject(expected)
+    mocks.check.mockRejectedValueOnce(Object.assign(new Error(detail), { code }))
+    await expect(check_otp_sms(check_input)).rejects.toMatchObject(expected)
+  })
 
-    await expect(check_otp_sms(check_input)).rejects.toMatchObject({ statusCode: 400 })
-    expect(mocks.check).toHaveBeenCalledOnce()
+  it('keeps delivery failures generic for responses and exceptions', async () => {
+    const detail = 'private delivery diagnostics'
+    const expected = { statusCode: 502, message: '短信发送失败' }
+    mocks.send.mockResolvedValueOnce({ body: { success: false, message: detail } })
+    await expect(send_otp_sms(send_input)).rejects.toMatchObject(expected)
+    mocks.send.mockRejectedValueOnce(new Error(detail))
+    await expect(send_otp_sms(send_input)).rejects.toMatchObject(expected)
   })
 })
