@@ -37,7 +37,7 @@ async function expect_borderless_table(table: Locator) {
     await expect(table).toHaveCSS(`border-${side}-style`, 'hidden')
 }
 
-async function expect_table_grid_pixels(table: Locator, theme: { page: string, border: string, head_border: string }) {
+async function expect_table_grid_pixels(table: Locator, theme: { page: string, head: string, border: string, head_border: string }) {
   await table.scrollIntoViewIfNeeded()
   const grid = await table.evaluate((element: HTMLTableElement) => {
     const bounds = element.getBoundingClientRect()
@@ -88,10 +88,11 @@ async function expect_table_grid_pixels(table: Locator, theme: { page: string, b
 
   const header_channel = header_line[0]!
   const body_channel = line[0]!
-  const strongest_ink = body_channel < surface[0]! ? Math.min : Math.max
+  const header_surface = Number(theme.head.match(/\d+/)![0])
   const vertical_channel = (offset: number) => {
+    const background = offset < 0 ? header_surface : surface[0]!
     const row = [- 2, - 1, 0, 1, 2].map(x => pixel(grid.column + x, grid.header_bottom + offset)[0]!)
-    return strongest_ink(... row)
+    return row.reduce((ink, channel) => ink + channel - background, background)
   }
   expect(Math.abs(vertical_channel(- 6) - header_channel), 'the vertical line above the join keeps the header ink').toBeLessThanOrEqual(2)
   expect(Math.abs(vertical_channel(6) - body_channel), 'the vertical line below the join keeps the body ink').toBeLessThanOrEqual(2)

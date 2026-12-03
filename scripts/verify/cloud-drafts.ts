@@ -39,7 +39,8 @@ async function verify() {
     await root.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
     created = true
     await run_migrations({ database_config: config, maintenance: true })
-    await root.query(`INSERT INTO \`${name}\`.content_stories (title, event_precision, event_dates, markdown) VALUES ('Target', 'day', JSON_ARRAY('2026-10-30'), ?)`, ['---\ntitle: Target\ntime: 2026/10/30\n---\n[](att://old/file.txt) [ordinary](relative.pdf)'])
+    const initial_source = '---\ntitle: Target\ntime: 2026/10/30\n---\n<p><file-card src="att://old/file.txt" /> <a href="/relative.pdf">ordinary</a></p>'
+    await root.query(`INSERT INTO \`${name}\`.content_stories (title, event_precision, event_dates, markdown) VALUES ('Target', 'day', JSON_ARRAY('2026-10-30'), ?)`, [initial_source])
     await root.query(`INSERT INTO \`${name}\`.content_story_drafts (id, story_id, markdown, namespace_revision, title_revision, published_main_revision, unpublished_changes)
       SELECT REPEAT('a', 32), s.id, s.markdown, s.namespace_revision, t.revision, s.revision, 0
       FROM \`${name}\`.content_stories s CROSS JOIN \`${name}\`.content_title_namespace t WHERE s.id = 1 AND t.id = 1`)
@@ -64,7 +65,7 @@ async function verify() {
     const a = await actor(1)
     const b = await actor(2)
     const initial = (await get_draft(a, { story_id: 1 })).snapshot!
-    assert(initial.markdown.endsWith('[ordinary](relative.pdf)'))
+    assert.equal(initial.markdown, initial_source)
     assert.equal(initial.unpublished_changes, false)
     check('published draft loads with its current main and reference revisions')
     const request = randomBytes(16).toString('hex')
@@ -102,7 +103,7 @@ async function verify() {
       return { input, result }
     }
     check('two different sessions racing on one row have exactly one writer')
-    const saved = await send('sync', { markdown: '<good>unfinished [file](relative.pdf)' })
+    const saved = await send('sync', { markdown: '<good>unfinished <a href="/relative.pdf">file</a>' })
     assert(saved.result.receipt!.ok)
     const modified = (await list_drafts(a)).items.find(item => item.id === initial.id)
     assert.equal(modified?.story_id, 1)
@@ -125,8 +126,8 @@ async function verify() {
     assert.equal(invalid.result.receipt!.error, 'validation_failed')
     const [mains] = await db.execute<RowDataPacket[]>('SELECT title, revision FROM content_stories WHERE id = 1')
     assert.equal(mains[0]!.revision, 1)
-    check('invalid Markdown can autosave but cannot publish or change main')
-    const valid = '---\ntitle: RenamedTarget\ntime: 2026/10/30\n---\n[](att://old/file.txt)'
+    check('invalid STML can autosave but cannot publish or change main')
+    const valid = '---\ntitle: RenamedTarget\ntime: 2026/10/30\n---\n<file-card src="att://old/file.txt" />'
     const fixed = await send('sync', { markdown: valid })
     const published = await send('publish', { expected_revision: fixed.result.snapshot!.draft_revision })
     assert(published.result.receipt!.ok)
@@ -158,7 +159,7 @@ async function verify() {
     assert.equal(remapped.namespace_revision, 2)
     assert.equal(remapped.unpublished_changes, false)
     // A still-in-flight old input uses its own reference baseline.
-    const stale = await send('sync', { markdown: `${valid}\nmore`, base_namespace_revision: 0, base_title_revision: published.result.snapshot!.title_revision })
+    const stale = await send('sync', { markdown: `${valid}\n<p>more</p>`, base_namespace_revision: 0, base_title_revision: published.result.snapshot!.title_revision })
     assert(stale.result.snapshot!.markdown.includes('att://new/file.txt'))
     check('namespace creation and rename update main/draft and old input cannot restore an old name')
     const before_failure = stale.result.snapshot!
@@ -235,7 +236,7 @@ async function verify() {
     const new_lease_result = await acquire_draft(a, { id: draft.id, expected_epoch: new_head.lease_epoch, page_id: draft_page, token: draft_token })
     assert(new_lease_result.snapshot!.owned)
     const new_lease = { epoch: new_lease_result.snapshot!.lease_epoch, page_id: draft_page, token: draft_token }
-    const new_text: DraftCommand = { id: draft.id, lease: new_lease, kind: 'sync', seq: 1, markdown: '---\ntitle: FirstPublication\ntime: 2026/10/30\n---\n[](content://RenamedTarget)', base_namespace_revision: 0, base_title_revision: new_head.title_revision }
+    const new_text: DraftCommand = { id: draft.id, lease: new_lease, kind: 'sync', seq: 1, markdown: '---\ntitle: FirstPublication\ntime: 2026/10/30\n---\n<story-card src="content://RenamedTarget" />', base_namespace_revision: 0, base_title_revision: new_head.title_revision }
     const new_saved = await command_draft(a, new_text)
     const first_publish: DraftCommand = { id: draft.id, lease: new_lease, kind: 'publish', seq: 2, expected_revision: new_saved.snapshot!.draft_revision, base_namespace_revision: 0, base_title_revision: new_saved.snapshot!.title_revision }
     const first_result = await command_draft(a, first_publish)

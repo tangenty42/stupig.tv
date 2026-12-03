@@ -1,6 +1,14 @@
 import { expect } from '@playwright/test'
 import { ready, test } from '../support/e2e-browser'
 
+test.beforeEach(async ({ context }) => {
+  await context.route(url => /^\/api\/links\/attachments\/910[123]$/.test(url.pathname), async (route) => {
+    const fixture = new URL(route.request().url())
+    fixture.pathname = '/api/e2e-css-image'
+    await route.fulfill({ response: await route.fetch({ url: fixture.href }) })
+  })
+})
+
 test('mixed media retains captions, bottom alignment and independent card-only scroll state', async ({ page }, info) => {
   await page.route('https://player.bilibili.com/player.html*', route => route.fulfill({ contentType: 'text/html', body: '<html><body>Player ready</body></html>' }))
   await page.goto('/markdown-layout')
@@ -33,6 +41,7 @@ test('mixed media retains captions, bottom alignment and independent card-only s
   await expect(ordinary_links.locator('.link-card-icon, .link-card-tag')).toHaveCount(0)
   await expect(ordinary_links.nth(0)).toHaveAttribute('href', '/api/links/attachments/9001?version=fixture')
   await expect(ordinary_links.nth(1)).toHaveAttribute('href', '/api/links/attachments/9002?version=fixture')
+  await expect(ordinary_links.nth(2)).toHaveAttribute('href', '/api/links/attachments/9201?version=fixture')
 
   for (const narrow of [false, true]) {
     if (narrow)
@@ -252,8 +261,8 @@ test('activates either nested link and applies outer hover brightness across the
   await page.goto('/markdown-layout?nestedLinks=1')
   await ready(page)
   const card = page.getByTestId('layout-preview').locator('.link-group')
-  const outer_url = new URL('/api/e2e-css-image?name=public', page.url()).href
-  const inner_url = new URL('/api/e2e-css-image?name=private', page.url()).href
+  const outer_url = new URL('/api/links/attachments/9101?name=public', page.url()).href
+  const inner_url = new URL('/api/links/attachments/9102?name=private', page.url()).href
   const outer = card.getByRole('link', { name: '打开外层链接', exact: true })
   const inner = card.getByRole('link', { name: /内层链接/ })
   await expect(card.getByRole('link')).toHaveCount(2)

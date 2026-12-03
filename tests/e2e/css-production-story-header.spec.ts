@@ -164,7 +164,7 @@ test('the rated story banner stays full width from SSR through hydration and lat
   await page.setViewportSize({ width: 1600, height: 900 })
   await login(page)
   const { id, title } = await create_story(page)
-  const cover_url = new URL('/api/e2e-css-image', page.url()).href
+  const cover_url = 'https://example.test/e2e-css-image'
   const body = markdown(title, 'A story with a delayed cover').replace('labels:', `cover: ${cover_url}\nlabels:`)
   await page.getByRole('textbox', { name: '档案 STML 编辑器' }).fill(body)
   await page.getByRole('button', { name: '发布', exact: true }).click()
@@ -178,7 +178,7 @@ test('the rated story banner stays full width from SSR through hydration and lat
   })
   await page.route(cover_url, async (route) => {
     await cover.promise
-    await route.continue()
+    await route.fulfill({ response: await page.request.get('/api/e2e-css-image') })
   })
   try {
     await page.goto(`/content/${id}`, { waitUntil: 'commit' })

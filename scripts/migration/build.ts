@@ -4,12 +4,14 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/pro
 import { builtinModules } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { gunzipSync } from 'node:zlib'
 import { build, version } from 'esbuild'
-import { migration_script_names, sha256 } from './catalog'
+import { frozen_archive_cutover, migration_script_names, revised_stml_cutover, sha256 } from './catalog'
 import { package_native_runtime, sharp_tag } from './native'
 
 const project_root = resolve(import.meta.dirname, '../..')
-const archive_cutover = '20261130120000_content_html_archive.ts'
+const frozen_archive_checksum = 'a5523562ced85933d71fb229d4fc35754b0ae6a287f5f98de4e85ae5c0f3de80'
+const frozen_archive_source_bundle_checksum = '7d6c868b9a7a08a6671d37771516f88c8c4b029258cd49505cf3d7d01582e6ea'
 const frozen_cutover_modules = {
   name: 'frozen-cutover-modules',
   setup(bundle) {
@@ -92,6 +94,7 @@ export async function build_migration_scripts(dir: string, output_dir: string) {
   const names = migration_script_names(await readdir(dir))
   const scripts = []
   for (const filename of names) {
+    const is_frozen_cutover = filename === frozen_archive_cutover
     // stdin + a fixed sourcefile make byte identity independent of checkout/output paths.
     const source = await readFile(resolve(dir, filename), 'utf8')
     const result = await build({
@@ -101,16 +104,28 @@ export async function build_migration_scripts(dir: string, output_dir: string) {
       write: false,
       metafile: true,
       legalComments: 'none',
-      minify: true,
-      // Keep the applied artifact's module identity while live HTML support evolves.
-      plugins: filename === archive_cutover ? [frozen_cutover_modules] : [],
+      minifyWhitespace: true,
+      minifySyntax: true,
+      // Keep cutover receipts independent of esbuild's generated identifier names.
+      minifyIdentifiers: ! is_frozen_cutover && filename !== revised_stml_cutover,
+      plugins: is_frozen_cutover ? [frozen_cutover_modules] : [],
     })
     for (const item of Object.values(result.metafile!.outputs).flatMap(item => item.imports)) {
       if (item.external && ! item.path.startsWith('node:') && ! builtinModules.includes(item.path) && ! ['proxy-agent', 'sharp'].includes(item.path))
         throw new Error(`迁移脚本仍依赖未打包模块：${filename}`)
     }
     const needs_sharp = Object.values(result.metafile!.outputs).some(item => item.imports.some(imported => imported.path === 'sharp'))
-    const bytes = needs_sharp ? Buffer.concat([Buffer.from(`// migration-native-sharp:${await sharp_tag()}\n`), result.outputFiles[0]!.contents]) : result.outputFiles[0]!.contents
+    let bytes = Buffer.from(result.outputFiles[0]!.contents)
+    if (needs_sharp)
+      bytes = Buffer.concat([Buffer.from(`// migration-native-sharp:${await sharp_tag()}\n`), bytes])
+    if (is_frozen_cutover) {
+      // Keep checking the source closure while replaying the exact bytes used by existing receipts.
+      if (sha256(bytes) !== frozen_archive_source_bundle_checksum)
+        throw new Error(`冻结迁移源码依赖校验失败：${filename}`)
+      bytes = gunzipSync(await readFile(resolve(dir, 'frozen', `${filename.slice(0, - 3)}.mjs.gz`)))
+      if (sha256(bytes) !== frozen_archive_checksum)
+        throw new Error(`冻结迁移产物校验失败：${filename}`)
+    }
     const checksum = sha256(Buffer.from(bytes))
     const artifact = `${filename.slice(0, - 3)}-${checksum}.mjs`
     await write_complete(resolve(output_dir, artifact), bytes)

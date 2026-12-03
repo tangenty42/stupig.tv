@@ -35,8 +35,8 @@ export interface MigrationPlan {
 }
 export const runtime_migration = '20261024020000_migration_runs.sql'
 export const legacy_baseline_through = '20261024010000_content_preload.sql'
-const frozen_archive_cutover = '20261130120000_content_html_archive.ts'
-const revised_stml_cutover = '20261130120001_content_stml_archive.ts'
+export const frozen_archive_cutover = '20261130120000_content_html_archive.ts'
+export const revised_stml_cutover = '20261130120001_content_stml_archive.ts'
 
 export function sha256(value: string | Buffer) {
   return createHash('sha256').update(value).digest('hex')
