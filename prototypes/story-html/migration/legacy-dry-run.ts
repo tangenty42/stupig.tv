@@ -1,6 +1,7 @@
 import type MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
-import type { ArchiveNode } from '../src/core.cutover-20261130.ts'
+import type { ArchiveNode } from '../../../packages/stml/src/core.cutover-20261130.ts'
+/* eslint-disable perfectionist/sort-imports -- Frozen cutover bundles depend on this import order. */
 import { stringify } from 'yaml'
 import { alert_labels, alert_marker_line_pattern } from '../../../app/features/content/markdown/alerts.ts'
 import { read_html_tag } from '../../../server/shared/content-carousel.ts'
@@ -9,10 +10,11 @@ import { html_no_markdown_tags, html_table_tags } from '../../../server/shared/c
 import { create_direct_content_markdown_parser, dedent_html_inner, split_html_wrappers } from '../../../server/shared/content-markdown-syntax.ts'
 import { content_private_plugin, private_content_boundary_scan } from '../../../server/shared/content-private.ts'
 import { content_ref_suffix, parse_content_ref } from '../../../server/shared/content-reference.ts'
-import { archiveHtmlParser, archiveTags, parseArchive, publicArchive } from '../src/core.cutover-20261130.ts'
-import { archiveSpecialLabels, isRetiredArchiveLabel } from '../src/labels.ts'
-import { formatArchiveReference, parseArchiveReference } from '../src/references.ts'
+import { archiveHtmlParser, archiveTags, parseArchive, publicArchive } from '../../../packages/stml/src/core.cutover-20261130.ts'
+import { archiveSpecialLabels, isRetiredArchiveLabel } from '@stupig/stml/labels'
+import { formatArchiveReference, parseArchiveReference } from '@stupig/stml/references'
 import { readLegacyCover, readLegacyFrontMatter } from './legacy-front-matter.ts'
+/* eslint-enable perfectionist/sort-imports */
 
 type Placement = 'cover' | 'link' | 'image' | 'media'
 
@@ -473,10 +475,39 @@ export function finalizeLegacyArchive(source: string) {
   return { source: output + source.slice(cursor), storyCards: replacements.length }
 }
 
+function useTextAlignmentClasses(source: string) {
+  if (! source.includes('archive-align-'))
+    return source
+
+  const parts: string[] = []
+  let cursor = 0
+  function visit(node: ArchiveNode) {
+    if (node.type !== 'element')
+      return
+    if (node.tag === 'th' || node.tag === 'td') {
+      const attribute = node.attributes.find(({ name }) => name === 'class')
+      if (attribute?.valueFrom !== undefined && attribute.valueTo !== undefined) {
+        const { valueFrom, valueTo } = attribute
+        const value = source.slice(valueFrom, valueTo)
+        const next = value.replace(/(^|[\t\n\f\r ])archive-align-(left|center|right)(?=$|[\t\n\f\r ])/gu, '$1text-$2')
+        if (next !== value) {
+          parts.push(source.slice(cursor, valueFrom), next)
+          cursor = valueTo
+        }
+      }
+    }
+    node.children.forEach(visit)
+  }
+  parseArchive(source).nodes.forEach(visit)
+  parts.push(source.slice(cursor))
+  return parts.join('')
+}
+
 /** The 2026-11-30 database migration still uses the frozen conversion above. */
 export function convertLegacyArchiveToStml(markdown: string): LegacyConversion {
   const converted = convertLegacyArchive(markdown)
   if (! converted.source || converted.issues.some(issue => issue.severity === 'blocked'))
     return converted
-  return { ... converted, source: finalizeLegacyArchive(converted.source).source }
+  const { source } = finalizeLegacyArchive(converted.source)
+  return { ... converted, source: useTextAlignmentClasses(source) }
 }

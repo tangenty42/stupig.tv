@@ -19,6 +19,9 @@ minimumReleaseAgeExclude:
 
 shellEmulator: true
 
+packages:
+  - packages/stml
+
 allowBuilds:
   # postinstall only picks the TS version for its own published output
   '@alicloud/openapi-core': false

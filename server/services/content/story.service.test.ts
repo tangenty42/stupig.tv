@@ -1,7 +1,7 @@
 import type { AuthUser } from '@server/types/auth'
 import { private_cover_error_message } from '@shared/content-markdown'
+import * as archive from '@stupig/stml'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import * as archive from '../../../prototypes/story-html/src/core'
 import { serializePublicContentHtmlBody } from './public-html-body'
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +23,7 @@ vi.mock('./workspace.repository', () => ({ ensure_workspace_root: vi.fn() }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: vi.fn() }))
 
 const { create_story, get_story_body, list_stories, update_story } = await import('./story.service')
+const { replay_locked_references } = await import('./reference-history.service')
 const header = '---\ntitle: story\n---\n'
 const snapshot_update_prefix = 'UPDATE content_stories SET public_html_body = ?'
 const snapshot_writes = () => mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith(snapshot_update_prefix))
@@ -315,12 +316,8 @@ it.each([
   expect(mocks.commit).not.toHaveBeenCalled()
 })
 
-describe('story publication event dates', () => {
-  it.each([
-    [undefined, 'day', []],
-    ['2026/10/14', 'day', ['2026-10-14']],
-    ['2026/10', 'month', ['2026-10-01']],
-  ] as const)('persists event dates and the public body revision on creation and update (time=%s)', async (time, precision, dates) => {
+describe('story publication', () => {
+  beforeEach(() => {
     const execute = mocks.execute.getMockImplementation()!
     mocks.execute.mockImplementation(async (sql: string) => {
       if (sql.startsWith('SELECT id, title FROM content_stories') || sql.startsWith('SELECT id FROM content_stories WHERE title'))
@@ -331,6 +328,13 @@ describe('story publication event dates', () => {
         return [{ affectedRows: 1 }]
       return execute(sql)
     })
+  })
+
+  it.each([
+    [undefined, 'day', []],
+    ['2026/10/14', 'day', ['2026-10-14']],
+    ['2026/10', 'month', ['2026-10-01']],
+  ] as const)('persists event dates and the public body revision on creation and update (time=%s)', async (time, precision, dates) => {
     const markdown = ['---', 'title: story', ... (time ? [`time: ${time}`] : []), '---', '<p>正文 <good>仅作者正文</good></p>'].join('\n')
     if (! time)
       mocks.story.markdown = markdown
@@ -343,6 +347,31 @@ describe('story publication event dates', () => {
     expect(updated[1].slice(6, 8)).toEqual([precision, JSON.stringify(dates)])
     expect(inserted[1].slice(8, 10)).toEqual(['1', serializePublicContentHtmlBody(markdown, '1')])
     expect(updated[1][9]).toBe(serializePublicContentHtmlBody(markdown, time ? '9007199254740994' : '9007199254740993'))
+  })
+
+  it('persists replayed source and its public projection using LF on creation and update', async () => {
+    const submitted = '---\r\ntitle: story\r\n---\r\n\r\n<p>引用重放前</p>\r\n\r\n'
+    const published = `${header}\n<pre><code>\n  第一行 \t\n\n  &#13;第二行\n</code></pre>\n\n<good><p>仅作者正文</p></good>\n\n`
+    const replay = {
+      markdown: published.replaceAll('\n', '\r\n').replace('第一行 \t\r\n', '第一行 \t\r'),
+      namespace_revision: 3,
+      title_revision: 4,
+      base_namespace_revision: 3,
+      base_title_revision: 4,
+      baseline_unavailable: { namespace: false, title: false },
+      changes: [],
+      diagnostics: [],
+    }
+    vi.mocked(replay_locked_references).mockResolvedValueOnce(replay).mockResolvedValueOnce(replay)
+
+    expect(await create_story(7, submitted, true)).toBe(2)
+    await expect(update_story(1, submitted, 9, true)).resolves.toMatchObject({ markdown: published, revision: 10 })
+
+    expect(vi.mocked(replay_locked_references).mock.calls.map(([, , markdown]) => markdown)).toEqual([submitted, submitted])
+    const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
+    const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
+    expect(inserted[1].slice(7, 10)).toEqual([published, '1', serializePublicContentHtmlBody(published, '1')])
+    expect(updated[1].slice(8, 10)).toEqual([published, serializePublicContentHtmlBody(published, '8')])
   })
 })
 

@@ -2,7 +2,7 @@ import type { ImageAttachment } from '@shared/content-markdown'
 import type { ContentStoryAttachment } from '@shared/types/content'
 import { attachment_folder_of, attachment_markdown_path, compare_attachment_names } from '@shared/content-markdown'
 import { content_name_key } from '@shared/content-reference'
-import { formatArchiveReference } from '../../../../prototypes/story-html/src/references'
+import { formatArchiveReference } from '@stupig/stml/references'
 
 export const content_attachment_drag_type = 'application/x-stupig-content-attachment'
 export const content_folder_drag_type = 'application/x-stupig-content-folder'

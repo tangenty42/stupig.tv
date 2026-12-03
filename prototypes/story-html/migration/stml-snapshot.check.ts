@@ -1,7 +1,7 @@
 import type { ArchiveSnapshot } from './archive-snapshot.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseArchive, publicArchive } from '../src/core.ts'
+import { parseArchive, publicArchive } from '@stupig/stml'
 import { assessStmlSnapshot, normalizeLegacyImageCaptions } from './stml-snapshot.ts'
 
 const invalidCaption = '  ![<ul><li>第一项</li><li>第二项](att://样图.png)</li></ul>'
@@ -30,7 +30,7 @@ test('audits final STML with summary cards, image lists and HTTPS players before
     '![视频](iframe://player.bilibili.com/player.html?aid=1&bvid=2)',
     '<good>机密示例</good>',
   ].join('\n\n')
-  const snapshot: ArchiveSnapshot = {
+  const snapshot = {
     readAt: '',
     published: [
       { id: '12', title: '转换测试', markdown, cover: '', cover_label: '', label: '', revision: 1 },
@@ -38,7 +38,7 @@ test('audits final STML with summary cards, image lists and HTTPS players before
     ],
     drafts: [],
     attachments: [{ id: '1', story_id: '12', file_name: '样图.png', parent_id: '0', is_folder: 0, is_private: 0 }],
-  }
+  } as ArchiveSnapshot
   const unchanged = structuredClone(snapshot)
   const candidates = new Map<string, string>()
   const report = assessStmlSnapshot(snapshot, candidates, true)

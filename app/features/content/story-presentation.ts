@@ -1,4 +1,4 @@
-import { isRetiredArchiveLabel } from '../../../prototypes/story-html/src/labels'
+import { isRetiredArchiveLabel } from '@stupig/stml/labels'
 
 export function visible_story_labels(labels: string[]) {
   return labels.filter(label => ! isRetiredArchiveLabel(label))

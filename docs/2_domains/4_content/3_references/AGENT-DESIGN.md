@@ -8,7 +8,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
-| `prototypes/story-html/src/references.ts`、`server/shared/content-reference.ts` | STML 地址解析、名称校验和通用名称比较键 |
+| `packages/stml/src/references.ts`、`server/shared/content-reference.ts` | STML 地址解析、名称校验和通用名称比较键 |
 | `server/shared/content-story-html.ts` | 收集 STML 引用、按源码范围改写、统计使用的附件 |
 | `server/shared/content-reference-replay.ts` | `replay_story_html_references` 按引用历史重放改名 |
 | `server/shared/content-delete-impact.ts` | `find_story_html_delete_references` 查找指向待删目标的引用 |
@@ -23,7 +23,7 @@
 STML 从卡片自身的 `src` 和 YAML 摘要的 `cover` 收集引用。改名跟随、删除前的引用检查和附件使用标记共用这个范围。卡片图注里嵌套的卡片也按自己的 `src` 计入。[引用收集](../../../../server/shared/content-story-html.ts)
 
 - 比较名字时先做 NFC 归一化，再转小写，所以不分大小写；
-- 标题和路径段允许内部 ASCII 空格。禁止空名称、首尾空白、控制字符和协议分隔符等。附件路径段还有首尾句点及保留文件名限制。具体字符规则见 [STML 引用解析](../../../../prototypes/story-html/src/references.ts)。
+- 标题和路径段允许内部 ASCII 空格。禁止空名称、首尾空白、控制字符和协议分隔符等。附件路径段还有首尾句点及保留文件名限制。具体字符规则见 [STML 引用解析](../../../../packages/stml/src/references.ts)。
 - 链接里的查询和片段保留原有内容，名称匹配只使用目标部分。
 - 页内锚点如 `#章节` 由浏览器定位。选择编辑器的 `@` 补全会插入带 `src` 的卡片，直接书写 `@标题` 留作正文。
 - `att://` 只在所属档案内解析。`content://` 在全部档案里按标题查找，写在 `<link-card>` 中显示普通链接卡，写在 `<story-card>` 中显示档案摘要卡。

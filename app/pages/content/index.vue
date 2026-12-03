@@ -76,7 +76,7 @@ function show_selected_view() {
 }
 
 const active_labels = reactive(new Set<string>())
-const sort_by_rating = ref(false)
+const sort_by_rating = ref(true)
 
 function toggle_label(label: string) {
   if (! active_labels.delete(label))

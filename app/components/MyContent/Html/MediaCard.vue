@@ -23,8 +23,8 @@
 <script setup lang="ts">
 import type { ContentHtmlResource } from '@shared/content-html-view'
 import type { FunctionalComponent } from 'vue'
+import { matchArchiveIframe } from '@stupig/stml/urls'
 import { h } from 'vue'
-import { matchArchiveIframe } from '../../../../prototypes/story-html/src/urls'
 import ImageFrame from '../Story/ImageFrame.vue'
 import Brand from './Brand.vue'
 import CardFrame from './CardFrame'

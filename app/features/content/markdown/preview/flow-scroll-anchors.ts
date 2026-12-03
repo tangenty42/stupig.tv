@@ -1,5 +1,5 @@
 import type { ContentHtmlNode, ContentHtmlView } from '@shared/content-html-view'
-import type { ArchiveDocument, ArchiveNode } from '../../../../../prototypes/story-html/src/core'
+import type { ArchiveDocument, ArchiveNode } from '@stupig/stml'
 
 interface SourceSpan { start: number, end: number }
 export type FlowScrollSpans = ReadonlyMap<ContentHtmlNode, SourceSpan>

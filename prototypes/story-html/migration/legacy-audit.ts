@@ -1,5 +1,5 @@
+import type { LegacyArchiveFacts, MigrationCatalog, MigrationDestination } from '@stupig/stml/markdown-migration-audit'
 import type { ContentStoryAttachment, ContentStorySummary } from '../../../server/shared/types/content.ts'
-import type { LegacyArchiveFacts, MigrationCatalog, MigrationDestination } from '../src/markdown-migration-audit.ts'
 import { create_story_markdown } from '../../../app/features/content/markdown/render/index.ts'
 import { attachment_mime_type, attachment_name_without_private_suffix, attachment_privacy, attachment_redaction_path, map_content_refs, strip_front_matter } from '../../../server/shared/content-markdown.ts'
 import { private_content_boundary_scan, redact_private_content } from '../../../server/shared/content-private.ts'

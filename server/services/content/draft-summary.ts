@@ -1,4 +1,4 @@
-import { splitFrontMatter } from '../../../prototypes/story-html/src/front-matter'
+import { splitFrontMatter } from '@stupig/stml/front-matter'
 
 /** Extract a readable title without requiring a complete, publishable draft. */
 export function draft_title(prefix: string, complete: boolean) {

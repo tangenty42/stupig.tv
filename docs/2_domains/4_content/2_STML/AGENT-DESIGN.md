@@ -1,14 +1,16 @@
 # AGENT-DESIGN：档案 STML 的实现
 
-- 本文档状态：PENDING（初稿，待人类审阅）
+- 本文档状态：DONE
 - 覆盖范围：STML 解析与校验、正文投影与渲染、卡片与轮播、机密内容、编辑器与预览器
 - 对应 LAW：[SID#2.4.2.LAW](LAW.md)；总则见 [SID#2.4.AGENT-DESIGN](../AGENT-DESIGN.md)；引用写法与改名跟随见 `3_references`
 
 ## 入口
 
+应用通过 workspace 私有包 `@stupig/stml` 使用下表的解析与编辑功能。`prototypes/story-html/` 保留旧迁移及其冻结构建依赖，随对应 TS 迁移定新基线后退役。
+
 | 位置 | 内容 |
 | --- | --- |
-| `prototypes/story-html/src/` | `front-matter.ts` 解析 YAML。`core.ts` 用 Lezer 解析 HTML 片段并校验标签、属性和结构。`editor.ts` 提供 CodeMirror 语言与编辑操作，`editor-archive.ts` 汇集编辑器的格式检查 |
+| `packages/stml/src/` | `front-matter.ts` 解析 YAML。`core.ts` 用 Lezer 解析 HTML 片段并校验标签、属性和结构。`editor.ts` 提供 CodeMirror 语言与编辑操作，`editor-archive.ts` 汇集编辑器的格式检查 |
 | `server/shared/content-story-html.ts` | 前后端共用的发布校验、摘要提取、引用定位与改写 |
 | `server/shared/content-html-view.ts`、`server/services/content/public-html-body.ts` | 正文按阅读权限投影、解析资源、缓存可公开的正文树 |
 | `app/components/MyContent/Html/` | `DraftPreview.vue` 投影草稿，`Preview.vue` 将正文树渲染为 Vue 节点。卡片、轮播和占位组件同目录维护 |
@@ -18,15 +20,15 @@
 
 ## 语法范围
 
-STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。摘要字段为 `title`、`labels`、`time`、`desc` 和 `cover`。`labels` 使用 YAML 序列，每项占一行，受支持的特殊标签以 `/` 开头。[摘要解析](../../../../prototypes/story-html/src/front-matter.ts) · [特殊标签](../../../../prototypes/story-html/src/labels.ts)
+STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。摘要字段为 `title`、`labels`、`time`、`desc` 和 `cover`。`labels` 使用 YAML 序列，每项占一行，受支持的特殊标签以 `/` 开头。[摘要解析](../../../../packages/stml/src/front-matter.ts) · [特殊标签](../../../../packages/stml/src/labels.ts)
 
-标题、强调、链接、图片、代码和换行均使用 HTML 或档案专用标签。正文里的裸网址和 Markdown 标记按文本显示。表格支持 `caption`、多个 `tbody`、`colspan` 和 `rowspan`。跨行和跨列的检查按实际行组及单元格占位计算。[正文解析](../../../../prototypes/story-html/src/core.ts) · [表格跨度](../../../../prototypes/story-html/src/table-spans.ts)
+标题、强调、链接、图片、代码和换行均使用 HTML 或档案专用标签。正文里的裸网址和 Markdown 标记按文本显示。表格支持 `caption`、多个 `tbody`、`colspan` 和 `rowspan`。跨行和跨列的检查按实际行组及单元格占位计算。[正文解析](../../../../packages/stml/src/core.ts) · [表格跨度](../../../../packages/stml/src/table-spans.ts)
 
 ## HTML 白名单
 
-原生标签和档案专用标签都在 `core.ts` 注册。每个标签分别声明是否需要成对书写、允许哪些属性和直属子元素。全局属性包括 `id`、`class`、`title`、`lang`、`dir`、`aria-label` 和 `aria-hidden`。不受支持的标签或属性报错。渲染器从解析后的正文树生成节点。[语法表](../../../../prototypes/story-html/src/core.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
+原生标签和档案专用标签都在 `core.ts` 注册。每个标签分别声明是否需要成对书写、允许哪些属性和直属子元素。全局属性包括 `id`、`class`、`title`、`lang`、`dir`、`aria-label` 和 `aria-hidden`。不受支持的标签或属性报错。渲染器从解析后的正文树生成节点。[语法表](../../../../packages/stml/src/core.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
 
-嵌入视频使用受支持的 HTTPS 播放器地址。视频卡保留作者所写的查询参数和片段，按浏览器原生的懒加载处理。图注用 STML 正文语法，可含独立链接。播放器加载完成后淡入，加载遮罩淡出。[地址规则](../../../../prototypes/story-html/src/urls.ts) · [视频卡片](../../../../app/components/MyContent/Html/MediaCard.vue) · [媒体框](../../../../app/components/MyContent/Story/ImageFrame.vue)
+嵌入视频使用受支持的 HTTPS 播放器地址。视频卡保留作者所写的查询参数和片段，按浏览器原生的懒加载处理。图注用 STML 正文语法，可含独立链接。播放器加载完成后淡入，加载遮罩淡出。[地址规则](../../../../packages/stml/src/urls.ts) · [视频卡片](../../../../app/components/MyContent/Html/MediaCard.vue) · [媒体框](../../../../app/components/MyContent/Story/ImageFrame.vue)
 
 ## 图片帧
 
@@ -38,7 +40,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 `<file-card>` 用附件路径显示文件或文件夹卡片，可带图注。为兼容已有 STML，空内容的 `<link-card src="att://…">` 也可显示附件卡片，有内容时渲染为链接条。`<story-card>` 显示档案摘要，可带图注。`<image-card>` 在图片下显示作者写的图注。[正文投影](../../../../server/shared/content-html-view.ts) · [卡片渲染](../../../../app/components/MyContent/Html/Preview.vue)
 
-`<iframe-card>` 与档案引用卡共用 `CardFrame` 的品牌标条。调用方传入名称、配色和图标插槽，`CardFrame` 负责排版。嵌入地址规则同时登记品牌名称、图标和配色。B 站使用旧版白色字标，两种主题下标条均为 `#fb7299`，名称用白色。视频卡的标条仅展示品牌信息，交互由播放器控件和图注链接各自处理。[地址与品牌规则](../../../../prototypes/story-html/src/urls.ts) · [品牌标条](../../../../app/components/MyContent/Html/CardBrand.vue)
+`<iframe-card>` 与档案引用卡共用 `CardFrame` 的品牌标条。调用方传入名称、配色和图标插槽，`CardFrame` 负责排版。嵌入地址规则同时登记品牌名称、图标和配色。B 站使用旧版白色字标，两种主题下标条均为 `#fb7299`，名称用白色。视频卡的标条仅展示品牌信息，交互由播放器控件和图注链接各自处理。[地址与品牌规则](../../../../packages/stml/src/urls.ts) · [品牌标条](../../../../app/components/MyContent/Html/CardBrand.vue)
 
 普通链接条在作者写的内容右侧显示跳转箭头。目标为 `content://档案标题` 的 `<link-card>` 也使用普通链接条，空内容时显示解析后的档案地址。空的外部链接用目标地址作标签。链接条嵌套时，每层的箭头打开该层的目标。
 
@@ -54,7 +56,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 正文样式定义与页面同色的底色，供表格和吸顶标题使用。表格使用页面底色，表头与表身的配色关系在引用和机密框内也一致。表头用纯色底，在浅色主题下比机密附件底色更深，在深色主题下更浅。表格四周没有外框。内部的横线和竖线只在接近外沿的末端淡出，表头和表身的底色画至各自边缘。内部网格线在浅色主题下用较深的灰色，深色主题下用较浅的灰色。表头下沿为直角，表头与表身以底色区分。贯穿表头和表身的竖线在交界附近从表头线色渐变到表身线色。原生表题保持完整显示，淡出范围从网格边缘计算。机密内容框内的代码和卡片用页面底色区分层级，表格内恢复普通卡片底色。普通标题透出所在容器的背景。[正文样式](../../../../app/components/MyContent/Markdown/story-body.css)
 
-成对的 `<carousel>…</carousel>` 创建轮播，可独立成块或放在段落里。独立轮播内的列表、表格、引用、代码块和内层轮播各自保留结构。放在段落内时，子内容遵循行内约束。经校验的 `id`、`class`、`title` 等属性加到轮播外框。整排超出宽度时横向滚动。源码中的空格或换行会在相邻轮播项目间产生 `0.5em` 的间隔，紧挨着写时连排。正文里的文字空格用 `word-spacing: 0.25em` 加宽，普通换行按 HTML 折叠规则处理，显式换行用 `<br>`。[项目分组](../../../../prototypes/story-html/src/carousel-items.ts) · [轮播组件](../../../../app/components/MyContent/Html/Carousel.vue)
+成对的 `<carousel>…</carousel>` 创建轮播，可独立成块或放在段落里。独立轮播内的列表、表格、引用、代码块和内层轮播各自保留结构。放在段落内时，子内容遵循行内约束。经校验的 `id`、`class`、`title` 等属性加到轮播外框。整排超出宽度时横向滚动。源码中的空格或换行会在相邻轮播项目间产生 `0.5em` 的间隔，紧挨着写时连排。正文里的文字空格用 `word-spacing: 0.25em` 加宽，普通换行按 HTML 折叠规则处理，显式换行用 `<br>`。[项目分组](../../../../packages/stml/src/carousel-items.ts) · [轮播组件](../../../../app/components/MyContent/Html/Carousel.vue)
 
 轮播里的普通、机密和删减版图片按完整卡片底边对齐，机密标条不另加竖向外边距。轮播直属链接卡和行内占位保留自身宽度。正文里的图片、视频和对应占位留上下间距。图片附件须指向图片文件，`<image-card src="att://文件夹" />` 显示『渲染失败：图片无效』，`<file-card src="att://文件夹" />` 显示文件夹卡片。
 
@@ -132,13 +134,13 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 - 手动进入和退出全屏编辑时，普通页面与全屏分栏用浏览器视图过渡交叉淡化。旧浏览器先淡出再淡入。重新进入草稿或刷新后恢复全屏时，全屏分栏用 300 毫秒淡入。系统要求减少动画时直接切换。两种布局由同一个编辑器实例切换（`Editor.vue`）。
 - 预览里的标题按层级吸顶，遇到同级或更高级的标题就被推走（`preview/sticky-headings.ts`）。
 - 预览有两个视角。「天子上朝」显示编辑者可读的全文。「微服私访」根据公开阅读权限显示同一份草稿。[草稿预览](../../../../app/components/MyContent/Html/DraftPreview.vue)
-- 诊断合并共享解析器、发布规则和编辑器的排版检查。CodeMirror 用编号、来源和源码范围显示结果。发布时同步检查当前快照，服务端再检查发布规则。[产品诊断](../../../../app/features/content/markdown/editor/diagnostics.ts) · [编辑器解析](../../../../prototypes/story-html/src/editor-archive.ts)
-- 行内间距检查通过 `Intl.Segmenter` 定位 emoji 字素。浏览器构建通过 Babel 转换 `/v` 正则。[间距实现](../../../../prototypes/story-html/src/card-spacing.ts) · [构建转换](../../../../config/browser-transforms.ts)
+- 诊断合并共享解析器、发布规则和编辑器的排版检查。CodeMirror 用编号、来源和源码范围显示结果。发布时同步检查当前快照，有编号的错误提示使用『编号：说明』。服务端再检查发布规则。[产品诊断](../../../../app/features/content/markdown/editor/diagnostics.ts) · [编辑器解析](../../../../packages/stml/src/editor-archive.ts)
+- 行内间距检查通过 `Intl.Segmenter` 定位 emoji 字素。浏览器构建通过 Babel 转换 `/v` 正则。[间距实现](../../../../packages/stml/src/card-spacing.ts) · [构建转换](../../../../config/browser-transforms.ts)
 - 支持查找替换、标签及其属性的补全和卡片资源补全。摘要标签建议只在 YAML Front Matter 的 `labels` 列表项中出现。
 - 草稿预览和详情共用 `Html/Preview.vue`。Vue 根据正文树生成节点，媒体加载状态由对应组件维护。[正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
 - 档案与附件来源各自维护加载状态。请求失败且尚无快照时，补全旁显示『档案来源暂不可用』或『附件来源暂不可用』。已有快照的刷新失败显示『档案列表更新失败』或『附件列表更新失败』，成功的空列表也算已有快照。提示不可选中，旧建议和其他来源的建议仍可选择。下次成功后消除提示，加载中或成功但没有匹配时不显示失败提示。
 - 在有补全建议的位置，可按 Alt+/ 重新打开补全。
-- 正文标签名使用蓝色系高亮，浅色主题用 `#2563eb`，深色主题用 `#93c5fd`。YAML 字段名、边界和列表标记单独着色。YAML 字符串与 HTML 带引号的属性值同色，数字、布尔值和空值按 YAML 1.2 解析结果着色。[编辑器配色](../../../../app/features/content/markdown/editor/themes.ts) · [摘要高亮](../../../../prototypes/story-html/src/yaml-highlights.ts)
+- 正文标签名使用蓝色系高亮，浅色主题用 `#2563eb`，深色主题用 `#93c5fd`。YAML 字段名、边界和列表标记单独着色。YAML 字符串与 HTML 带引号的属性值同色，数字、布尔值和空值按 YAML 1.2 解析结果着色。[编辑器配色](../../../../app/features/content/markdown/editor/themes.ts) · [摘要高亮](../../../../packages/stml/src/yaml-highlights.ts)
 
 ### 草稿的同步滚动
 
@@ -150,27 +152,27 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 
 ### 发布校验
 
-每条 lint 规则拥有固定的 `E` 或 `W` 编号。在 Front Matter 行内写 `# suppress: W03`，或在正文行内写 `<!-- suppress: W28 -->`，可隐藏起始位置与 `suppress:` 同源码行的指定 warning，并跳过对应的保存自动修复。多行 HTML 注释中的所有编号归到 `suppress:` 所在的一行。同一行可以写多条指令。字面内容和属性值里的文字不被识别为指令。注释中的 `E` 编号无效，错误始终显示并阻止发布。[编号表](../../../../prototypes/story-html/src/lint-codes.ts)
+每条 lint 规则拥有固定的 `E` 或 `W` 编号。在 Front Matter 行内写 `# suppress: W03`，或在正文行内写 `<!-- suppress: W28 -->`，可隐藏起始位置与 `suppress:` 同源码行的指定 warning，并跳过对应的保存自动修复。块标量封面在地址上显示引用警告，在 `cover: >-` 或 `cover: |-` 所在行写 YAML 注释来抑制。多行 HTML 注释中的所有编号归到 `suppress:` 所在的一行。同一行可以写多条指令。字面内容和属性值里的文字不被识别为指令。注释中的 `E` 编号无效，错误始终显示并阻止发布。[编号表](../../../../packages/stml/src/lint-codes.ts)
 
-`desc` 读取 YAML 字符串，保留其中的尖括号、字符实体写法和 Markdown 记号。摘要按原文字面显示。说明长度以 UTF-8 字节为单位检查。[摘要解析](../../../../prototypes/story-html/src/core.ts)
+`desc` 读取 YAML 字符串，保留其中的尖括号、字符实体写法和 Markdown 记号。摘要按原文字面显示。说明长度以 UTF-8 字节为单位检查。[摘要解析](../../../../packages/stml/src/core.ts)
 
-正文和封面的外部地址使用 `https://`。原生链接和链接卡都可以写页内锚点，例如 `<a href="#规则">规则</a>` 和 `<link-card src="#规则">规则</link-card>` 都会在本页定位到 `id="规则"`。完整网址和内部引用也可带 `#片段`。不支持的地址形式或对当前档案的自我引用会阻止发布。远端资源的实际加载由预览或详情页的浏览器处理。[地址规则](../../../../prototypes/story-html/src/urls.ts)
+正文和封面的外部地址使用 `https://`。原生链接和链接卡都可以写页内锚点，例如 `<a href="#规则">规则</a>` 和 `<link-card src="#规则">规则</link-card>` 都会在本页定位到 `id="规则"`。完整网址和内部引用也可带 `#片段`。不支持的地址形式或对当前档案的自我引用会阻止发布。远端资源的实际加载由预览或详情页的浏览器处理。[地址规则](../../../../packages/stml/src/urls.ts)
 
-编辑器根据档案和附件目录检查站内引用。目标缺失分别报 `W11`（档案）和 `W12`（附件）。图片卡或封面指向文件夹或非图片文件时报 `W43`。带内容的链接卡指向文件夹时报 `W44`，可以改用附件卡片。还没有目录快照时，暂缓对应的检查。刷新失败时沿用最近一次目录。警告定位到引用地址，可用同行 `suppress:` 抑制，允许带占位发布。[发布校验](../../../../server/shared/content-story-html.ts) · [编辑器诊断接线](../../../../app/features/content/markdown/editor.ts)
+编辑器根据档案和附件目录检查站内引用。目标缺失分别报 `W11`（档案）和 `W12`（附件）。图片卡或封面指向文件夹或非图片文件时报 `W43`。带内容的链接卡指向文件夹时报 `W44`，可以改用附件卡片。还没有目录快照时，暂缓对应的检查。刷新失败时沿用最近一次目录。警告定位到引用地址，允许带占位发布。块标量封面经引用跟随改写时保留块标量记号、缩进和头部注释。[发布校验](../../../../server/shared/content-story-html.ts) · [编辑器诊断接线](../../../../app/features/content/markdown/editor.ts)
 
-列表项和表格结构标签必须放在对应的直属父标签内。例如嵌套列表用 `<li><ul><li>…</li></ul></li>`，定义项直接放在 `<dl>` 内。表格支持直接写 `<tr>`，预览和详情会用 `<tbody>` 包住相邻的行。表格结构标签之间只允许 HTML 的 ASCII 空白，单元格和表题里可以照常写 `&nbsp;` 和全角空格。[结构校验](../../../../prototypes/story-html/src/core.ts)
+列表项和表格结构标签必须放在对应的直属父标签内。例如嵌套列表用 `<li><ul><li>…</li></ul></li>`，定义项直接放在 `<dl>` 内。表格支持直接写 `<tr>`，预览和详情会用 `<tbody>` 包住相邻的行。表格结构标签之间只允许 HTML 的 ASCII 空白，单元格和表题里可以照常写 `&nbsp;` 和全角空格。直属文字违规时，`E36` 从实际违规字符或字符实体开始定位。[结构校验](../../../../packages/stml/src/core.ts)
 
-若解析器因不允许的嵌套提前结束元素，并能从源码确认正常书写的开闭标签，校验在触发提前结束的标签上报 `E35`。段落、列表项、定义列表、表格和注音都沿用此规则。多余的闭标签在原位置提示 `E26`，空元素的闭标签会说明应删除。由同一处结构问题引起的后续配对报错会合并到根因。结构错误仍阻止发布。[标签配对诊断](../../../../prototypes/story-html/src/tag-recovery.ts) · [结构校验](../../../../prototypes/story-html/src/core.ts)
+若解析器因不允许的嵌套提前结束元素，并能从源码确认正常书写的开闭标签，校验在触发提前结束的标签上报 `E35`。段落、列表项、定义列表、表格和注音都沿用此规则。多余的闭标签在原位置提示 `E26`，空元素的闭标签会说明应删除。由同一处结构问题引起的后续配对报错会合并到根因。结构错误仍阻止发布。[标签配对诊断](../../../../packages/stml/src/tag-recovery.ts) · [结构校验](../../../../packages/stml/src/core.ts)
 
-媒体来源 `<source>` 必须直接放在 `<audio>` 或 `<video>` 内。需要遮盖时，用 `<good>` 包住整个播放器，使浏览器能在有权阅读时选取音源或视频源，访客则看到遮盖提示。[结构校验](../../../../prototypes/story-html/src/core.ts)
+媒体来源 `<source>` 必须直接放在 `<audio>` 或 `<video>` 内。需要遮盖时，用 `<good>` 包住整个播放器，使浏览器能在有权阅读时选取音源或视频源，访客则看到遮盖提示。[结构校验](../../../../packages/stml/src/core.ts)
 
 正文只在卡片的 `src` 中解析档案协议。`att://` 可用于附件卡、图片卡和链接卡，`content://` 可用于档案卡和链接卡。摘要的 `cover` 也可引用 `att://` 图片。在原生元素的 `href`、`src` 或 `poster` 里写档案协议时，编辑器会列出该属性允许的地址形式，渲染时省略该地址。站内固定附件地址按查看权限选择原件、删减版或无权占位。[地址投影](../../../../server/shared/content-html-view.ts)
 
-`<iframe>` 和 `<iframe-card>` 的 `src` 共用嵌入地址规则。当前只接受字面前缀 `https://player.bilibili.com/player.html`，其后可以为空，或接 `?` 查询参数或 `#` 片段。嵌入地址诊断 `E43` 和 `W09` 归到 `reference`，统一提示填写受支持的嵌入地址。[地址规则](../../../../prototypes/story-html/src/urls.ts) · [编号表](../../../../prototypes/story-html/src/lint-codes.ts)
+`<iframe>` 和 `<iframe-card>` 的 `src` 共用嵌入地址规则。当前只接受字面前缀 `https://player.bilibili.com/player.html`，其后可以为空，或接 `?` 查询参数或 `#` 片段。嵌入地址诊断 `E43` 和 `W09` 归到 `reference`，统一提示填写受支持的嵌入地址。[地址规则](../../../../packages/stml/src/urls.ts) · [编号表](../../../../packages/stml/src/lint-codes.ts)
 
-正文的 `<a>` 渲染为原生锚点，有地址时显示带下划线的文字。悬停或通过键盘聚焦时，下划线从 1px 加粗到 2px，链接文字在浅色主题下变深、深色主题下变亮。颜色和线宽过渡为 200ms，系统开启减少动态效果时直接切换。浏览器按作者写的 `href`、`target` 和 `download` 处理跳转和下载。书签使用 `<a id="…">`。外层锚点在包含独立链接的子元素前结束，内外目标均可操作。需要内外两层各有卡片和跳转箭头时，两层都使用 `<link-card>`。[原生锚点](../../../../prototypes/story-html/src/native-anchor.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
+正文的 `<a>` 渲染为原生锚点，有地址时显示带下划线的文字。悬停或通过键盘聚焦时，下划线从 1px 加粗到 2px，链接文字在浅色主题下变深、深色主题下变亮。颜色和线宽过渡为 200ms，系统开启减少动态效果时直接切换。浏览器按作者写的 `href`、`target` 和 `download` 处理跳转和下载。书签使用 `<a id="…">`。外层锚点在包含独立链接的子元素前结束，内外目标均可操作。需要内外两层各有卡片和跳转箭头时，两层都使用 `<link-card>`。[原生锚点](../../../../packages/stml/src/native-anchor.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
 
-提示框直接在 `<blockquote>` 上写 `var="info"`、`var="warning"`、`var="error"` 或 `var="tip"`。可用 `title="…"` 自定义纯文字标题，省略时使用该类型的默认标题。`tip` 的默认标题为英文「TIP」。标题与图标沿用全站的行内基线，标题换行时图标留在首行。只有 `title` 的引用用普通引用样式显示标题。正文第一个段落照常显示。编辑器插入的 `<blockquote>` 默认省略这两个属性。[正文渲染](../../../../app/components/MyContent/Html/Preview.vue) · [共享校验](../../../../prototypes/story-html/src/core.ts)
+提示框直接在 `<blockquote>` 上写 `var="info"`、`var="warning"`、`var="error"` 或 `var="tip"`。可用 `title="…"` 自定义纯文字标题，省略时使用该类型的默认标题。`tip` 的默认标题为英文「TIP」。标题与图标沿用全站的行内基线，标题换行时图标留在首行。只有 `title` 的引用用普通引用样式显示标题。正文第一个段落照常显示。编辑器插入的 `<blockquote>` 默认省略这两个属性。[正文渲染](../../../../app/components/MyContent/Html/Preview.vue) · [共享校验](../../../../packages/stml/src/core.ts)
 
 普通引用和提示框共用圆角，只绘制 4px 左边框。提示框按类型设置左边框颜色和纯色背景。[正文样式](../../../../app/components/MyContent/Markdown/story-body.css)
 
@@ -180,27 +182,43 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-ima
 
 ### 发布格式化
 
+发布时源码统一使用 LF。编辑器按 LF 试算自动修复，服务端在引用历史改写后以 LF 文本生成正式正文和公开投影。[编辑器发布入口](../../../../app/features/content/markdown/editor.ts) · [档案发布](../../../../server/services/content/story.service.ts)
+
 保存格式化保持已抑制的格式警告与其指令同行。YAML 标签列表须统一缩进，如果其中一项抑制了 `W03`，保存时保留整个列表的缩进。
 
-连续的排版空行提示 warning，发布前收成一行，沿用保留行的换行符。代码、注释、属性值和 YAML 多行值里的字面空行按原样保存。[原文格式检查](../../../../prototypes/story-html/src/source-format.ts)
+摘要内不留排版空行。有正文时，结束分隔符 `---` 与正文第一行之间恰好留一个空行。不符合时编辑器提示 `W45`，发布前整理。YAML 多行值里的字面空行按原样保存。[编辑器排版检查](../../../../packages/stml/src/editor-archive.ts)
 
-块边界或段末与 HTML 注释相邻的连续空白提示 `W29`，可收成一格并保留注释所在行。YAML 行内注释前的连续空白也收成一格，按 YAML 词法区分真注释与字符串中的 `#`。独立注释行的缩进依现有缩进规则处理。[HTML 间距](../../../../prototypes/story-html/src/prose-spacing.ts) · [YAML 间距](../../../../prototypes/story-html/src/front-matter.ts)
+正文里连续的排版空行提示 warning，发布前收成一行。代码、注释和属性值里的字面空行按原样保存。[原文格式检查](../../../../packages/stml/src/source-format.ts)
 
-缩进以只包含开标签的源码行为单位。`<pre><code>` 同行打开时，代码只增加两格。`<pre>` 和 `<code>` 分行打开时，逐行增加一级。同行跟着正文或闭标签的开标签不增加层级。编辑器自动缩进、格式检查和代码预览使用同一套层级计算。预览扣除排版缩进后保留真实代码的剩余空白。[源码缩进](../../../../prototypes/story-html/src/source-indent.ts)
+文件末尾留一个可见空行。最后一行内容后加一个换行符，仅含摘要时从结束分隔符算起。缺少时 `W46` 标在最后一行内容的末尾，发布前补齐。多余时 `W17` 标在文末空白处，发布前只保留第一个换行符。[编辑器排版检查](../../../../packages/stml/src/editor-archive.ts)
 
-标签排版按首尾有效内容所在的源码行判断。单行内容与开闭标签同行，多行内容上下各有只放标签的行。只有一个包裹子节点时，可以把多对首尾标签成组排放，例如 `<pre><code>` 与 `</code></pre>`。发布前会试算 warning 的修复。单行代码块可去掉解析器已确认的结构换行和基础缩进。首尾贴合不对称或缩进异常的纯文本代码块会补齐结构排版，保留原来进入预览的缩进、行尾空格和空行。行内换行调整须保留可见词间距。依赖自定义样式、机密占位或有意义的外围空白时保留提示。[标签排版](../../../../prototypes/story-html/src/tag-layout.ts)
+块边界或段末与 HTML 注释相邻的连续空白提示 `W29`，可收成一格并保留注释所在行。YAML 行内注释前的连续空白也收成一格，按 YAML 词法区分真注释与字符串中的 `#`。独立注释行的缩进依现有缩进规则处理。[HTML 间距](../../../../packages/stml/src/prose-spacing.ts) · [YAML 间距](../../../../packages/stml/src/front-matter.ts)
 
-正文根层和普通正文容器的直属文字、行内内容应组成显式 `<p>`。只含行内内容的卡片和 `<good>` 独占源码一行时也遵循此规则。包含段落、列表等块级内容的卡片或 `<good>` 可以独立，独立的 `<carousel>` 同样可以。编辑器对裸段落提示 warning，发布前按真实空行和同级块分段，优先给能安全处理的段落补标签，再整理空白。仅含空行内标签的段落也会补 `<p>`。标题、图注、卡片内容、轮播直属项和紧凑列表项或表格单元格可以保留各自的写法。存在自定义样式或排版意图不明确时保留提示。发布格式化可一步撤销。[裸段落诊断](../../../../prototypes/story-html/src/paragraph-lint.ts) · [发布格式化](../../../../prototypes/story-html/src/format-fixes.ts)
+缩进以只包含开标签的源码行为单位。`<pre><code>` 同行打开时，代码只增加两格。`<pre>` 和 `<code>` 分行打开时，逐行增加一级。同行跟着正文或闭标签的开标签不增加层级。编辑器自动缩进、格式检查和代码预览使用同一套层级计算。预览扣除排版缩进后保留真实代码的剩余空白。[源码缩进](../../../../packages/stml/src/source-indent.ts)
 
-保存时把自闭合标签的 `/>` 前统一成一个空格。块级元素之间按原换行风格补空行。相邻的列表项和同一行的表格单元格只需一次换行。块间修复先比较排版，可能改变轮播间距、行内卡片位置或自定义样式排版时保留警告。保存的格式改动可一起撤销。[保存格式化](../../../../prototypes/story-html/src/format-fixes.ts)
+标签排版按首尾有效内容所在的源码行判断。单行内容与开闭标签同行，多行内容上下各有只放标签的行。只有一个包裹子节点时，可以把多对首尾标签成组排放，例如 `<pre><code>` 与 `</code></pre>`。`W22` 标出需要分行的边界，`W23` 标出需要合行的边界，`W21` 标在对应的 `<pre>` 上。发布前会试算 warning 的修复。单行代码块可去掉解析器已确认的结构换行和基础缩进。首尾贴合不对称或缩进异常的纯文本代码块会补齐结构排版，保留原来进入预览的缩进、行尾空格和空行。行内换行调整须保留可见词间距。可能改变机密占位或有意义的外围空白时保留提示。[标签排版](../../../../packages/stml/src/tag-layout.ts)
 
-受支持的行内元素与行内卡片共用同一套外侧间距检查。旁边是正文时留空白。全角标点与完整 emoji 采用同一条规则，允许直接相邻，多加一格空格或 Tab 也会警告。轮播项目间已有的一格分隔、会影响 emoji 字素组合的分隔仍保留。相邻元素共用一条警告。`<span>` 自身不要求空白，包住的行内元素仍按其边界检查。`<sub>` 和 `<sup>` 可以贴着文字、代码等基底，内部相邻元素仍按各自规则检查。多余空白照常检查。`<br>` 本身分隔行，`<wbr>` 和 `<source>` 本身不要求间距。`<ruby>` 检查整组注音的外侧，`<rt>` 和 `<rp>` 保留与正文的紧贴关系。保存时可补齐缺失空格，代码内部仍按字面保留。[行内间距](../../../../prototypes/story-html/src/inline-spacing.ts)
+非空的 `<ul>`、`<ol>`、`<dl>`、`<table>`、`<thead>`、`<tbody>`、`<tfoot>` 以及含 `<col>` 的 `<colgroup>`，开闭标签各自与直属项分行。表格允许直属 `<tr>`。用 `span` 声明列数的空 `<colgroup>` 可以紧凑书写。
+
+`<tr>` 只有一个 `<td>` 或 `<th>`，且该单元格的有效内容为单行时，行标签与单元格同行。`colspan` 合并的是列位置，仍按实际写出的单元格个数判断。多个单元格或单格有效内容跨行时，`<tr>` 的开闭标签各自与直属单元格分行。`<td>`、`<th>`、`<caption>`、`<dt>`、`<dd>` 和 `<li>` 的内容沿用通用排版规则。相邻项的间距继续由 `W31` 检查，发布自动修复须与原预览等价。
+
+独立轮播有两个及以上渲染项目时，开闭标签各自独占一行。相邻直属项目已有源码空白的，用一次换行隔开，换行后的项目按轮播内容层级缩进。贴边连写以及含注释或空白实体的间隔保留原样。项目按预览分组计算，同组的文字和行内节点共用一个项目。独立单项目轮播和段落内轮播保留作者写法。排版问题报 `W47`，同一间隔的连续空行或连续空白不重复提示。发布时按轮播整体试算，预览会变化时保留这一组提示。[项目分组](../../../../packages/stml/src/carousel-items.ts)
+
+表格单元格可用 `text-left`、`text-center`、`text-right` 对齐，默认左对齐从表格继承。源码排版检查和自动修复按 STML 结构和内容执行，逐字保留 `class` 属性的值。单行 `<code>` 的外层标签可以合行，标签内部的字面空白保留。[格式化](../../../../packages/stml/src/format-fixes.ts)
+
+正文根层和普通正文容器的直属文字、行内内容应组成显式 `<p>`。只含行内内容的卡片和 `<good>` 独占源码一行时也遵循此规则。包含段落、列表等块级内容的卡片或 `<good>` 可以独立，独立的 `<carousel>` 同样可以。编辑器对裸段落提示 warning，发布前按真实空行和同级块分段，优先给能安全处理的段落补标签，再整理空白。仅含空行内标签的段落也会补 `<p>`。标题、图注、卡片内容、轮播直属项和紧凑列表项或表格单元格可以保留直属文字和行内节点。给仅含行内轮播的内容包段可能改变放置方式，编辑器保留提示。发布格式化可一步撤销。[裸段落诊断](../../../../packages/stml/src/paragraph-lint.ts) · [发布格式化](../../../../packages/stml/src/format-fixes.ts)
+
+保存时把自闭合标签的 `/>` 前统一成一个空格。块级元素之间补空行。相邻的列表项和同一行的表格单元格只需一次换行。独立轮播的项目间距按 `W47` 检查。块后间距跨过多行注释时，`W31` 标在实际需要补换行的位置。包裹下方段落后，原来写在前一块闭标签同行的 `W31` 抑制继续作用于这处间距。块间修复先比较排版，可能改变轮播间距或行内卡片位置时保留警告。整批块间修复未通过时，在原有容器结构内逐处试算间隙，再把筛选后的改动送入整篇校验。其余标签排版可按顶层元素拆开试算，合并后仍须通过整篇校验。保存的格式改动可一起撤销。[保存格式化](../../../../packages/stml/src/format-fixes.ts)
+
+正文投影与格式试算共用块级后代、行内约束、独占源码行和轮播项目的判断。试算覆盖完整内容和机密占位、附件不可访问时的排版，保留已有的正文分隔、轮播间距和读屏文字。`W21` 至 `W23`、`W31` 和 `W47` 的发布自动修复须通过这项排版比较。`W27` 可按行内规则补词间空格，`W30` 只添加段落包裹并保留其中的内容。[共享块级排版](../../../../packages/stml/src/archive-layout.ts) · [格式试算](../../../../packages/stml/src/format-layout.ts)
+
+受支持的行内元素与行内卡片共用同一套外侧间距检查。旁边是正文时留空白。全角标点与完整 emoji 采用同一条规则，允许直接相邻，多加一格空格或 Tab 也会警告。粗体、斜体等格式元素按首尾可见文本判断，卡片按自身外侧判断。`W27` 跳过轮播实际渲染项目之间的边界，每个项目内部继续按行内规则检查。已有的项目分隔、会影响 emoji 字素组合的分隔仍保留。相邻元素共用一条警告。`<span>` 自身不要求空白，包住的行内元素仍按其边界检查。`<sub>` 和 `<sup>` 可以贴着文字、代码等基底，内部相邻元素仍按各自规则检查。多余空白照常检查。`<br>` 本身分隔行，`<wbr>` 和 `<source>` 本身不要求间距。`<ruby>` 检查整组注音的外侧，`<rt>` 和 `<rp>` 保留与正文的紧贴关系。保存时可补齐缺失空格，代码内部仍按字面保留。[行内间距](../../../../packages/stml/src/inline-spacing.ts)
 
 ### 补全
 
 在 HTML 或 YAML 注释中开始输入 `suppress:`，可补全指令所在源码行尚未抑制的 warning。正在输入指令名时，选中编号会一并补齐指令名。粘贴指令、退格修改编号，或按 Alt+/ 也可打开菜单。菜单显示编号及规则说明，同编号只列一次。[补全回归](../../../../app/features/content/markdown/editor/html-completion.test.ts)
 
-Enter 按换行后的源码选择新标签的位置。连续三个空行时填中间一行。连续两个空行且下一行没有同级内容时填下方一行。文件末尾和父级闭标签都算同级内容的结束。段落、列表、引用和表格按所在容器生成允许的标签，已有段落、列表项或单元格的拆分仍走各自的编辑操作。[Enter 处理](../../../../prototypes/story-html/src/editor.ts)
+Enter 按换行后的源码选择新标签的位置。连续三个空行时填中间一行。连续两个空行且下一行没有同级内容时填下方一行。文件末尾和父级闭标签都算同级内容的结束。段落、列表、引用和表格按所在容器生成允许的标签，已有段落、列表项或单元格的拆分仍走各自的编辑操作。[Enter 处理](../../../../packages/stml/src/editor.ts)
 
 正文输入 `@` 可插入卡片，选中档案时插入空的 `<story-card>`。卡片插入或 `src` 补全后，光标在地址末尾、结束引号前。附件菜单只列当前目录的直属文件和子目录，选项显示单个名称。选择子目录会写入以 `/` 结尾的完整地址，并打开下一层建议。`<story-card>` 的 `src` 只补全档案，已有 `<link-card>` 补全地址时保留标签及内容。
 
@@ -212,9 +230,11 @@ Enter 按换行后的源码选择新标签的位置。连续三个空行时填�
 
 含块级内容的图注四边各留 10px，收掉首尾子块贴外侧的外边距。行内图注上下各留 6px，左右各留 10px。[正文样式](../../../../app/components/MyContent/Markdown/story-body.css)
 
+图片和视频卡可用图注生成备用文字。作者填写的 `alt` 或 `title` 优先。提取时用空格分隔段落、列表项等块级内容及 `<br>`，保留行内文字原有的分隔关系。预览和保存校验共用这套规则，公开视图只提取公开内容。[备用文字](../../../../packages/stml/src/format-layout.ts)
+
 在文件卡片或图片卡片的 `src` 补全中，实际附件类型决定使用 `file-card` 还是 `image-card`。成对标签的两侧同步替换，caption 和其他属性一并保留。目录使用 `file-card`。
 
-开标签和闭标签的名称选项都显示代码图标。全文结构有效时，接受任一侧的名称补全会一起改名，并可一步撤销。位置在标签名中间时，菜单按光标前的字符筛选，接受后替换整个标签名。[菜单来源](../../../../app/features/content/markdown/editor/completions.ts) · [编辑器事务](../../../../prototypes/story-html/src/editor.ts)
+开标签和闭标签的名称选项都显示代码图标。全文结构有效时，接受任一侧的名称补全会一起改名，并可一步撤销。位置在标签名中间时，菜单按光标前的字符筛选，接受后替换整个标签名。[菜单来源](../../../../app/features/content/markdown/editor/completions.ts) · [编辑器事务](../../../../packages/stml/src/editor.ts)
 
 HTML 属性名和 YAML 字段名的补全选项共用滑块图标。
 
@@ -222,11 +242,13 @@ HTML 属性名和 YAML 字段名的补全选项共用滑块图标。
 
 ## 验收标准
 
+[本轮验收及实际验证范围](AGENT.md#本轮验收)记录在人类裁定旁。
+
 | 条目 | 测试 |
 | --- | --- |
-| YAML 摘要、标签与属性、地址、发布规则 | [解析器测试](../../../../prototypes/story-html/src/core.test.ts) · [发布校验测试](../../../../server/shared/content-story-html.test.ts) |
-| 行内间距、裸段落与发布格式化 | [间距测试](../../../../prototypes/story-html/src/card-spacing.test.ts) · [段落测试](../../../../prototypes/story-html/src/paragraph-lint.test.ts) · [格式化测试](../../../../prototypes/story-html/src/format-fixes.test.ts) |
-| 标签、属性及资源补全、编辑器状态 | [补全测试](../../../../app/features/content/markdown/editor/html-completion.test.ts) · [编辑命令测试](../../../../prototypes/story-html/src/editor.test.ts) · [视图状态测试](../../../../app/features/content/markdown/editor/view-state.test.ts) |
+| YAML 摘要、标签与属性、地址、发布规则 | [解析器测试](../../../../packages/stml/src/core.test.ts) · [发布校验测试](../../../../server/shared/content-story-html.test.ts) |
+| 行内间距、裸段落与发布格式化 | [间距测试](../../../../packages/stml/src/card-spacing.test.ts) · [段落测试](../../../../packages/stml/src/paragraph-lint.test.ts) · [格式化测试](../../../../packages/stml/src/format-fixes.test.ts) |
+| 标签、属性及资源补全、编辑器状态 | [补全测试](../../../../app/features/content/markdown/editor/html-completion.test.ts) · [编辑命令测试](../../../../packages/stml/src/editor.test.ts) · [视图状态测试](../../../../app/features/content/markdown/editor/view-state.test.ts) |
 | 机密投影、附件显示范围、缓存回填 | [正文投影测试](../../../../server/shared/content-html-view.test.ts) · [详情服务测试](../../../../server/services/content/story.service.test.ts) |
 | 卡片、媒体、轮播混排和资源失败占位 | [正文组件测试](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts) · [媒体组件测试](../../../../app/components/MyContent/Html/MediaCard.nuxt.test.ts) · [轮播交互测试](../../../../app/features/content/markdown/preview/carousel.test.ts) |
 | 生产样式和首次渲染的水合 | [生产样式测试](../../../../tests/e2e/css-production-html-parity.spec.ts) · [详情水合测试](../../../../tests/e2e/content-html-hydration.spec.ts) |

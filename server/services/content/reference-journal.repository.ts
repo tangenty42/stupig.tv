@@ -3,7 +3,7 @@ import type { Connection, RowDataPacket } from 'mysql2/promise'
 import { ApiError } from '@server/errors/ApiError'
 import { content_reference_key } from '@shared/content-reference'
 import { settings } from '@shared/settings'
-import { parseArchiveReference } from '../../../prototypes/story-html/src/references'
+import { parseArchiveReference } from '@stupig/stml/references'
 
 interface JournalRow extends RowDataPacket {
   revision: number

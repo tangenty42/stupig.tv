@@ -998,7 +998,7 @@
 /** Stupid Kimi, can't even resolve the table-border issue. I ran out
     of my 300 mins quota, and it turns out Kimi wants to work me out. */
 .story-body :deep(table) {
-  @apply my-3 w-full max-w-full table-fixed overflow-hidden text-xs rounded-sm;
+  @apply my-3 w-full max-w-full table-fixed overflow-hidden text-left text-xs rounded-sm;
   background-color: var(--story-page-surface);
   --content-card-surface: var(--story-card-surface);
   /* In the collapsed border model, hidden wins at the table perimeter, including across spans. */
@@ -1073,7 +1073,7 @@
 
 .story-body :deep(th),
 .story-body :deep(td) {
-  @apply border px-2.5 py-1.5 text-left;
+  @apply border px-2.5 py-1.5;
   border-color: var(--table-grid-border);
 }
 

@@ -35,7 +35,7 @@ vi.mock('~/features/content/stories', () => ({
 const wrappers: { unmount: () => void }[] = []
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
-it('pins stories in both sorts and shows the union of the selected labels', async () => {
+it('sorts by rating by default, pins stories in both sorts and shows the union of the selected labels', async () => {
   const page = await mountSuspended(ContentIndex, { global: { stubs: {
     MyHeightSection: { template: '<section><slot /></section>' },
     MyContentStoryCard: { props: ['story'], template: '<article :data-story="story.id" />' },
@@ -48,14 +48,16 @@ it('pins stories in both sorts and shows the union of the selected labels', asyn
   const cards = () => [... page.get('[data-story]').element.parentElement!.children].map(card => card.getAttribute('data-story'))
   const badge = (label: string) => page.findAll('.badge-button').find(button => button.text() === label)!
   const sort = page.get('button[aria-label="排序"]')
-  expect(cards()).toEqual(['1', '3', '2'])
-  expect(sort.text()).toContain('排序：按时间')
-  expect(sort.attributes('aria-pressed')).toBe('false')
-  expect(sort.get('[data-icon]').attributes('data-icon')).toBe('lucide:calendar-days')
-  await sort.trigger('click')
+  expect(cards()).toEqual(['1', '2', '3'])
   expect(sort.text()).toContain('排序：按评分')
   expect(sort.attributes('aria-pressed')).toBe('true')
   expect(sort.get('[data-icon]').attributes('data-icon')).toBe('lucide:star')
+  await sort.trigger('click')
+  expect(sort.text()).toContain('排序：按时间')
+  expect(sort.attributes('aria-pressed')).toBe('false')
+  expect(sort.get('[data-icon]').attributes('data-icon')).toBe('lucide:calendar-days')
+  expect(cards()).toEqual(['1', '3', '2'])
+  await sort.trigger('click')
   expect(cards()).toEqual(['1', '2', '3'])
   await badge('games').trigger('click')
   expect(cards()).toEqual(['2'])
@@ -108,11 +110,11 @@ it('sorts a nonempty list without ordinary labels', async () => {
   } } })
   wrappers.push(page)
   const cards = () => page.findAll('[data-story]').slice(0, 3).map(card => card.attributes('data-story'))
-  expect(cards()).toEqual(['1', '3', '2'])
+  expect(cards()).toEqual(['1', '2', '3'])
   const sort = page.get('button[aria-label="排序"]')
   await sort.trigger('click')
-  expect(sort.attributes('aria-pressed')).toBe('true')
-  expect(cards()).toEqual(['1', '2', '3'])
+  expect(sort.attributes('aria-pressed')).toBe('false')
+  expect(cards()).toEqual(['1', '3', '2'])
 })
 
 it('can clear a selected label after an update removes all ordinary labels', async () => {
@@ -189,10 +191,10 @@ it('shows undated stories first within each pin group in time order and omits th
 
   const cards = () => page.findAll('.story-card').slice(0, 5)
   const card_paths = () => cards().map(card => card.attributes('href'))
+  expect(card_paths()).toEqual(['/content/1', '/content/4', '/content/2', '/content/3', '/content/5'])
+  await page.get('button[aria-label="排序"]').trigger('click')
   expect(card_paths()).toEqual(['/content/4', '/content/1', '/content/5', '/content/3', '/content/2'])
   expect(cards().map(card => card.find('.story-card-date').exists())).toEqual([false, true, false, true, true])
-  await page.get('button[aria-label="排序"]').trigger('click')
-  expect(card_paths()).toEqual(['/content/1', '/content/4', '/content/2', '/content/3', '/content/5'])
 })
 
 const calendar_stories = [... stories, { ... stories[1]!, id: 4, event_dates: [] }]

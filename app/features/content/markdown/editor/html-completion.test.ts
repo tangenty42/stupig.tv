@@ -6,12 +6,12 @@ import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { parse_story_html } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
+import { readArchive, storyHtmlEditor } from '@stupig/stml/editor'
 import { expect, it, onTestFinished } from 'vitest'
-import { readArchive, storyHtmlEditor } from '../../../../../prototypes/story-html/src/editor'
 import { create_story_html_completion } from './completions'
 import { story_lint_config } from './diagnostics'
 
-const header = '---\ntitle: 编辑器验收\n---\n'
+const header = '---\ntitle: 编辑器验收\n---\n\n'
 
 function editor(body: string, front_matter = header, stories: ContentStorySummary[] = []) {
   const sources = {
@@ -228,6 +228,17 @@ it.each([
   expect(view.state.selection.main.head).toBe(source.indexOf('W03') + 'W03'.length)
 })
 
+it.each([
+  ['att://缺失.png', 'W12'],
+  ['att://根.txt', 'W43'],
+])('offers %s cover warnings on the YAML block indicator line', async (url, code) => {
+  const view = editor('<p>正文</p>', `---\ntitle: 编辑器验收\ncover: >- # suppress: |\n  ${url}\n---\n`)
+  expect(startCompletion(view)).toBe(true)
+  await expect.poll(() => labels(view)).toEqual([code])
+  await pick(view, code)
+  expect(view.state.sliceDoc()).toContain(`cover: >- # suppress: ${code}\n  ${url}`)
+})
+
 it('names an unsupported iframe address warning in the suppression menu', async () => {
   const view = editor('<iframe-card src="https://example.com/embed">标题</iframe-card><!-- suppress: | -->')
   expect(startCompletion(view)).toBe(true)
@@ -269,7 +280,7 @@ it('does not offer already suppressed warnings on the current line', async () =>
     '<p><file-card src="att://缺失.txt" /> <link-card src="content://缺失" /><!-- suppress: W12 | --></p>',
   ].join('\n'))
   expect(startCompletion(view)).toBe(true)
-  await expect.poll(() => labels(view)).toEqual(['W11'])
+  await expect.poll(() => labels(view)).toEqual(['W11', 'W46'])
 })
 
 it('looks up warnings on the directive line when completing a multiline comment', async () => {

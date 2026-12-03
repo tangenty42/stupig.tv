@@ -1,11 +1,7 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../../../scripts/tsconfig.json",
   "compilerOptions": {
-    "paths": {
-      "~/*": ["../../../app/*"],
-      "@config/*": ["../../../config/lib/*"],
-      "@shared/*": ["../../../server/shared/*"]
-    }
+    "noEmit": true
   },
   "include": ["./*.ts"]
 }

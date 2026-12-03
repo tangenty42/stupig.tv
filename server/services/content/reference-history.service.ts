@@ -8,7 +8,7 @@ import { attachment_path_is_private, attachment_privacy, rewrite_attachment_path
 import { content_name_key, format_attachment_ref } from '@shared/content-reference'
 import { replay_reference_destination, replay_story_html_references } from '@shared/content-reference-replay'
 import { has_private_story_html } from '@shared/content-story-html'
-import { parseArchiveReference } from '../../../prototypes/story-html/src/references'
+import { parseArchiveReference } from '@stupig/stml/references'
 import { rewrite_cloud_drafts } from './draft.repository'
 import { serializePublicContentHtmlBody } from './public-html-body'
 import { append_reference_journal, reference_journals_since } from './reference-journal.repository'

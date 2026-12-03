@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Compartment } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { storyHtmlEditor } from '@stupig/stml/editor'
 import { expect, it, onTestFinished } from 'vitest'
-import { storyHtmlEditor } from '../../../../../prototypes/story-html/src/editor'
 import { theme_extensions } from './themes'
 
 it('gives YAML and HTML comments the same highlighting when the editor theme changes', () => {

@@ -31,9 +31,14 @@ test('a direct list cover waits for decoding and paints blended pixels through i
   try {
     await page.goto('/markdown-layout?loading=1')
     await ready(page)
-    const frame = page.locator('.story-card-cover .img-frame')
+    const cover_slot = page.locator('.story-card-cover')
+    const frame = cover_slot.locator('.img-frame')
     const image = frame.locator('img')
     const layer = frame.locator('.image-lqip')
+    await expect(cover_slot).not.toHaveCSS('border-top-left-radius', '0px')
+    await expect(cover_slot).not.toHaveCSS('border-top-right-radius', '0px')
+    await expect(cover_slot).toHaveCSS('border-bottom-left-radius', '0px')
+    await expect(cover_slot).toHaveCSS('border-bottom-right-radius', '0px')
     cover.resolve()
     await page.waitForFunction(() => (window as CoverDecodeWindow).__COVER_DECODE__?.native_ready)
     const pending = await frame.evaluate(async (element) => {

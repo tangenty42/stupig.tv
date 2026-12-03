@@ -24,10 +24,11 @@ Service 测试覆盖输入校验、异常状态与提示，以及数据库、对
 | [组件挂载](../../../vitest.component.config.ts) | Nuxt 测试环境、happy-dom，独立构建目录 `.nuxt/component-tests`；不自动加载应用插件，挂载所需边界由测试准备 |
 | 组件替身 | 使用 `mountSuspended` 挂载真实 SFC；自动导入边界可用 `mockNuxtImport`，模块边界用 `vi.mock`；结束后卸载并清理 DOM。示例见 [STML 预览测试](../../../app/components/MyContent/Html/Preview.nuxt.test.ts) |
 
-定向运行选择对应分组；`pnpm test` 是三个脚本的串联，不用于统一传递文件过滤参数：
+定向运行选择对应分组。`pnpm test` 依次跑应用与服务端单测、STML 工作区测试、工具测试和组件测试：
 
 ```sh
 pnpm test:tools scripts/testing/e2e-target.test.ts
+pnpm --filter @stupig/stml test
 pnpm test:component app/components/MyContent/Html/Preview.nuxt.test.ts
 pnpm test:e2e tests/e2e/content-cloud-draft.spec.ts
 ```

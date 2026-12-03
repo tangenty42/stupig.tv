@@ -1,12 +1,14 @@
 import type { ArchiveSnapshot } from './archive-snapshot.ts'
+/* eslint-disable perfectionist/sort-imports -- Frozen cutover bundles depend on this import order. */
 import { rewritePlayerUrls } from '../../../migrations/20261202134000_content_https_player_urls.ts'
 import { map_content_refs } from '../../../server/shared/content-markdown.ts'
-import { parseArchive as parseLegacyTarget } from '../src/core.cutover-20261130.ts'
-import { parseArchive } from '../src/core.ts'
+import { parseArchive as parseLegacyTarget } from '../../../packages/stml/src/core.cutover-20261130.ts'
+import { parseArchive } from '@stupig/stml'
 import { assessSnapshot } from './archive-snapshot.ts'
 import { finalizeLegacyArchive } from './legacy-dry-run.ts'
 import { readLegacyFrontMatter } from './legacy-front-matter.ts'
 import { auditPermissionProjection } from './permission-audit.ts'
+/* eslint-enable perfectionist/sort-imports */
 
 const listEnd = '</li></ul>'
 

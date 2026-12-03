@@ -14,18 +14,19 @@
 
 <script setup lang="ts">
 import type { ContentHtmlNode, ContentHtmlResource, ContentHtmlView } from '@shared/content-html-view'
+import type { ArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import type { FunctionalComponent, VNodeChild } from 'vue'
-import type { ArchiveQuoteVariant } from '../../../../prototypes/story-html/src/quote-variants'
 import type { FlowScrollSpans } from '~/features/content/markdown/preview/flow-scroll-anchors'
+import { layoutCarouselItems } from '@stupig/stml/carousel-items'
+import { mediaCaptionText } from '@stupig/stml/format-layout'
+import { renderNativeAnchor } from '@stupig/stml/native-anchor'
+import { isArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import { createCommentVNode, Fragment, h, toRaw } from 'vue'
 import MyIcon from '~/components/MyIcon.vue'
 import { alert_labels } from '~/features/content/markdown/alerts'
 import { flow_scroll_end, flow_scroll_start } from '~/features/content/markdown/preview/flow-scroll-anchors'
 import { compensate_section_push, layout_heading_offsets, observe_heading_layout, reset_heading_compensation } from '~/features/content/markdown/preview/sticky-headings'
 import { observe_table_widths } from '~/features/content/markdown/preview/table-widths'
-import { layoutCarouselItems } from '../../../../prototypes/story-html/src/carousel-items'
-import { renderNativeAnchor } from '../../../../prototypes/story-html/src/native-anchor'
-import { isArchiveQuoteVariant } from '../../../../prototypes/story-html/src/quote-variants'
 import HtmlCarousel from './Carousel.vue'
 import LinkCard from './LinkCard.vue'
 import MediaCard from './MediaCard.vue'
@@ -90,10 +91,6 @@ function open_image(node: ElementNode) {
     gallery_index.value = entry.index
     gallery_open.value = true
   }
-}
-
-function text_content(nodes: readonly ContentHtmlNode[]): string {
-  return nodes.map(node => node.type === 'text' ? node.text : node.type === 'element' ? text_content(node.children) : '').join('')
 }
 
 function has_caption(nodes: readonly ContentHtmlNode[]) {
@@ -203,7 +200,7 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
         'data-line': line,
         'kind': node.tag === 'image-card' ? 'image' : 'iframe',
         resource,
-        'alt': node.attrs.alt || node.attrs.title || (captioned && text_content(node.children)) || (resource.status === 'ready' ? resource.title : undefined),
+        'alt': node.attrs.alt || node.attrs.title || (captioned && mediaCaptionText(node.children)) || (resource.status === 'ready' ? resource.title : undefined),
         captioned,
         'block': node.block,
         'index': entry?.index,
@@ -267,10 +264,8 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
         h('span', { class: 'code-scroll' }, children()),
       ])
     case 'th':
-    case 'td': {
-      const textAlign = /(?:^|\s)archive-align-(left|center|right)(?:$|\s)/u.exec(node.attrs.class ?? '')?.[1]
-      return h(node.tag, { ... attrs, style: textAlign ? { textAlign } : undefined }, children())
-    }
+    case 'td':
+      return h(node.tag, attrs, children())
     case 'blockquote': {
       const { var: variant, title: customTitle, ... quoteAttrs } = node.attrs
       const alert = isArchiveQuoteVariant(variant) ? quoteStyles[variant] : undefined

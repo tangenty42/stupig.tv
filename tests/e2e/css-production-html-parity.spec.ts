@@ -31,6 +31,16 @@ async function expect_table_widths(body: Locator) {
   await expect_wrapped_text(body.locator('#long-cell'))
 }
 
+async function expect_table_alignment(body: Locator) {
+  const small = body.locator(':scope > table#small')
+  for (const [label, alignment] of [['小组内部座位表', 'center'], ['甲', 'left'], ['乙', 'left'], ['丙', 'right']] as const) {
+    const cell = small.getByText(label, { exact: true })
+    await expect(cell).toHaveCSS('text-align', alignment)
+    await expect(cell).not.toHaveAttribute('style', /text-align/u)
+  }
+  await expect(body.locator(':scope > table#wide').getByRole('columnheader', { name: '时段' })).toHaveCSS('text-align', 'left')
+}
+
 async function expect_borderless_table(table: Locator) {
   await expect(table).toHaveCSS('outline-style', 'none')
   for (const side of ['top', 'right', 'bottom', 'left'])
@@ -149,7 +159,7 @@ test('published HTML sizes tables to their contents and fits players and preform
   await login(page)
   const { id } = await create_story(page, [
     `<iframe id="player" src="${url}" width="640" height="480"></iframe>`,
-    '<table id="small"><thead><tr><th colspan="3">小组内部座位表</th></tr></thead><tbody><tr><td>甲</td><td>乙</td><td>丙</td></tr></tbody></table>',
+    '<table id="small"><thead><tr><th colspan="3" class="text-center">小组内部座位表</th></tr></thead><tbody><tr><td class="text-left">甲</td><td>乙</td><td class="text-right">丙</td></tr></tbody></table>',
     `<table id="wide"><caption class="archive-caption-bottom">表题</caption><thead><tr><th>时段</th><th colspan="2">周一、周二</th></tr></thead><tbody><tr><th rowspan="2">上午</th><td>语文</td><td id="long-cell">数学${line}</td></tr><tr><td>美术</td><td>音乐</td></tr><tr><th>中午</th><td colspan="2">午休</td></tr><tr><th>下午</th><td>体育</td><td>科学</td></tr></tbody></table>`,
     `<table id="many-columns"><tr>${cells}</tr></table>`,
     `<pre id="plain">&#10;${line}</pre>`,
@@ -169,6 +179,7 @@ test('published HTML sizes tables to their contents and fits players and preform
     return pane.scrollWidth - pane.clientWidth
   })).toBeLessThanOrEqual(1)
   await expect(async () => expect_table_widths(split_body)).toPass({ timeout: 5000 })
+  await expect_table_alignment(split_body)
   await page.getByRole('button', { name: '退出全屏', exact: true }).click()
 
   await logout(page)
@@ -193,6 +204,7 @@ test('published HTML sizes tables to their contents and fits players and preform
   expect(mismatches).toEqual([])
   expect(await table.evaluate(element => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius))).toBeGreaterThan(0)
   await expect_borderless_table(table)
+  await expect_table_alignment(body)
   const caption = table.locator('caption')
   await expect(caption).toHaveCSS('caption-side', 'bottom')
   await expect(caption).toBeVisible()

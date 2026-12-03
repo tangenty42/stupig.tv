@@ -53,6 +53,7 @@
 
 ## STML 卡片和档案日期
 
+- [x] **STML 本轮验收**　2026-12-04 人类决定按现状先通过，包含编辑器、预览、卡片和机密占位。[验收记录](2_domains/4_content/2_STML/AGENT.md#本轮验收) · [生产切换与基线待办](2_domains/4_content/2_STML/AGENT.md#待办)
 - [x] **旧版 CommonMark 行内代码验收**　当时的 Markdown 渲染器和预览组件通过以下四个样例。STML 正文的行内代码写作 `<code>code</code>`。
 
   ```markdown

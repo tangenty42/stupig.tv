@@ -8,8 +8,8 @@
 <script setup lang="ts">
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 import { projectAuthoredContentHtml } from '@shared/content-html-view'
+import { parseArchive } from '@stupig/stml'
 import { flow_scroll_spans } from '~/features/content/markdown/preview/flow-scroll-anchors'
-import { parseArchive } from '../../../../prototypes/story-html/src/core'
 
 const props = defineProps<{
   source: string
