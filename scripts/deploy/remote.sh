@@ -45,12 +45,13 @@ if [ ! -f .env.prod ] && [ -f .env ]; then
   previous_env_file=.env
 fi
 active_env_file=$previous_env_file
+# SSH streams this script on stdin. Compose may read it even when running detached.
 compose() {
-  docker compose --env-file "$active_env_file" "$@"
+  docker compose --env-file "$active_env_file" "$@" </dev/null
 }
 
 candidate_compose() {
-  docker compose -p "$compose_project" --project-directory "$candidate_dir" --env-file "$candidate_dir/.env.prod" -f "$candidate_dir/docker-compose.yml" "$@"
+  docker compose -p "$compose_project" --project-directory "$candidate_dir" --env-file "$candidate_dir/.env.prod" -f "$candidate_dir/docker-compose.yml" "$@" </dev/null
 }
 
 release_check() {

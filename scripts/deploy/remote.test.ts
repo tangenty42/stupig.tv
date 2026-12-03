@@ -112,6 +112,10 @@ case "$1" in
     ;;
   compose)
     echo "$*" >> "$STUB_DIR/calls"
+    if IFS= read -r unexpected_input; then
+      echo 'Docker Compose received deployment stdin' >&2
+      exit 1
+    fi
     # "compose ps -q <service>" 是脚本解析容器的方式（不靠固定容器名）。容器 ID
     # 故意取一个与任何名字都不像的值：写死 stupig-tv 的实现在这里就会暴露。
     case "$*" in
@@ -228,6 +232,7 @@ interface Scenario {
   incoming_env_content?: string | null
   registry_username?: string | null
   registry_password?: string | null
+  deployment_input?: string
 }
 
 function run_deploy(scenario: Scenario): RunResult {
@@ -273,6 +278,7 @@ function run_deploy(scenario: Scenario): RunResult {
   const result = spawnSync(shell!, ['-c', 'flock() { :; }; docker() ( . "$STUB_DOCKER" ); . "$DEPLOY_SCRIPT"'], {
     cwd: dir,
     encoding: 'utf-8',
+    input: scenario.deployment_input,
     env: {
       ... process.env,
       // 部署脚本要用 head/cp/mv/sleep 等命令 —— Windows 上这些只在
@@ -451,6 +457,17 @@ needs_shell('registry credential transport', () => {
 })
 
 needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
+  it('keeps the deployment script input separate from Docker Compose', () => {
+    const result = run_deploy({
+      statuses: ['running'],
+      healths: ['healthy'],
+      deployment_input: 'next production shell command\n'.repeat(20),
+    })
+    expect(result.output).not.toContain('Docker Compose received deployment stdin')
+    expect(result.status).toBe(0)
+    expect(result.calls.some(call => call.includes('release.mjs receipt'))).toBe(true)
+  })
+
   it('blocks maintenance before replacing configuration or stopping the old application', () => {
     const result = run_deploy({ statuses: [], healths: [], previous_image: 'sha256:old-app', maintenance_required: true })
     expect(result.status).not.toBe(0)
