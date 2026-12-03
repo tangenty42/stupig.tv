@@ -25,10 +25,13 @@ test('deletion references remain readable in both themes and on narrow screens',
   await expect(reference.locator('.iconify')).toHaveCount(1)
   const link_width = () => reference.evaluate(element => (element as HTMLElement).offsetWidth)
   const initial_width = await link_width()
-  await reference.hover()
+  // The dialog can still move while opening. Reapply hover at the current position.
+  await expect.poll(async () => {
+    await reference.hover()
+    return reference.evaluate(element => getComputedStyle(element).boxShadow)
+  }).toMatch(/ 0px 2px 0px 0px$/)
   await expect(reference).toHaveCSS('text-decoration-line', 'none')
   await expect(reference).toHaveCSS('border-bottom-width', '1px')
-  await expect(reference).toHaveCSS('box-shadow', / 0px 2px 0px 0px$/)
   expect(await link_width()).toBe(initial_width)
   await page.mouse.move(0, 0)
   for (const width of [960, 390]) {

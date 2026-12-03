@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_query, create_story, editor_text, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_query, create_story, editor_text, html_document, login, markdown, ready, test } from '../support/e2e-browser'
 
 test('title changes update saved references and another browser draft, and deletion warns without blocking', async ({ page, context, browser }) => {
   test.setTimeout(180_000)
@@ -26,7 +26,7 @@ test('title changes update saved references and another browser draft, and delet
     await expect(actor.getByRole('button', { name: '发布', exact: true })).toBeVisible()
     await ready(actor)
     await expect(actor.getByRole('heading', { name: original, exact: true })).toBeVisible()
-    await expect.poll(() => editor_text(actor)).toBe(markdown(original, 'target body').trimEnd())
+    await expect.poll(() => editor_text(actor)).toBe(html_document(original, '<p>target body</p>').trimEnd())
     const target_id = Number(/\/content\/(\d+)/.exec(actor.url())![1])
     await page.bringToFront()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -63,7 +63,7 @@ test('title changes update saved references and another browser draft, and delet
     const save = page.getByRole('button', { name: '发布', exact: true })
     const published = page.getByText('档案已发布', { exact: true })
     const changed = page.getByText('云端草稿已变化，请重新核对后操作', { exact: true })
-    const expected = markdown(source.title, `draft survives\n[custom](content://${renamed}?view=card#top)`)
+    const expected = html_document(source.title, `<p>draft survives <link-card src="content://${renamed}?view=card#top">custom</link-card></p>`)
     await save.click()
     await expect(published.or(changed)).toBeVisible()
     if (await changed.isVisible()) {

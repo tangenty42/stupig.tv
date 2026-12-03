@@ -71,7 +71,8 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
 
   // Emulate input captured before the retained history window. The real cloud
   // draft remains current; only this in-flight command has an expired baseline.
-  await page.route('**/api/trpc/**commandDraft**', async (route) => {
+  const command_route = '**/api/trpc/**commandDraft**'
+  await page.route(command_route, async (route) => {
     const input = route.request().postDataJSON()
     if (input.kind === 'sync' && input.markdown !== undefined)
       input.base_namespace_revision = base
@@ -83,7 +84,12 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
   await editor.fill(markdown(story.title, 'draft [old](att://old.txt)'))
   const warning = page.getByRole('dialog', { name: '引用历史不可用' })
   await expect(warning).toBeVisible()
-  await warning.getByRole('button', { name: '继续保存草稿', exact: true }).click()
+  const [confirmed] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('content.commandDraft') && !! response.request().postDataJSON()?.confirm_reference_history),
+    warning.getByRole('button', { name: '继续保存草稿', exact: true }).click(),
+  ])
+  expect((await confirmed.json()).result.data.receipt).toMatchObject({ kind: 'sync', ok: true })
+  await page.unroute(command_route)
   await expect(warning).not.toBeVisible()
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect.poll(async () => JSON.stringify((await content_query<StoryBody>(page, 'getStoryBody', { id })).html), { timeout: draft_timeout }).toContain('old')
