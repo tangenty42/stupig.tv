@@ -68,6 +68,7 @@
         </NuxtLink>
 
         <div class="absolute right-2 top-2 z-30 flex items-center gap-2">
+          <MyAppUpdate v-if="! route.meta.update_in_editor_toolbar" />
           <Button aria-label="切换浅色 / 深色模式" class="aspect-square" text severity="secondary" @click="toggle_color_mode">
             <template #icon>
               <MyIcon :name="my_color_mode === 'dark' ? 'lucide:sun' : 'lucide:moon'" />
@@ -115,7 +116,9 @@
 <script lang="ts" setup>
 import { confirm_popup_transition } from '~/composables/useMyConfirm'
 import { useAccountIdentity } from '~/features/account/auth'
+import { provide_app_update } from '~/features/app-update/browser'
 
+provide_app_update()
 const static_url = useStaticUrl()
 const { clear: clear_toasts } = useMyToast()
 const toast_icons: Record<string, string> = {

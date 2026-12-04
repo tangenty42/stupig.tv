@@ -2,6 +2,7 @@ import type { ContentDraftSnapshot, DraftCommand, DraftCommandKind, DraftLease, 
 import type { ContentReferenceRewriteResult } from '@shared/types/content-reference'
 import { settings } from '@shared/settings'
 import { defineStore } from 'pinia'
+import { register_update_draft } from '../app-update/work'
 
 interface DraftApi {
   get: (input: { id?: string, story_id?: number, lease?: DraftLease }) => Promise<DraftResult>
@@ -532,6 +533,22 @@ export function useContentDraftStore(target: string | number | null) {
         blocked_text = null
       schedule()
     }, { flush: 'sync' })
+    register_update_draft({
+      async flush(signal) {
+        if (alive() && initialized.value && unconfirmed_changes.value)
+          await flush_changes(signal)
+      },
+      blocked() {
+        if (! alive())
+          return
+        if (recovery.value)
+          return '恢复区还有未保存的改动。请先处理恢复区，再刷新'
+        if (action_pending.value || reference_pending.value)
+          return '草稿操作尚未完成。请稍后重试刷新'
+        if (initialized.value && unconfirmed_changes.value)
+          return '草稿保存失败，请确认保存后重试刷新~'
+      },
+    })
     return { markdown, cloud, phase, visible, writable, initialized, dirty, unconfirmed_changes, unpublished_changes, request_pending, action_pending, reference_pending, recovery, message, review, removed,
       configure, clear, open, cycle, flush_changes, action, confirm_review, set_visible, check_writable,
       can_write_now, capture_write_permit,

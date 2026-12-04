@@ -2,9 +2,10 @@ import type { ContentDraftSnapshot, DraftCommand, DraftResult } from '@shared/ty
 import type { ContentReferenceRewriteResult } from '@shared/types/content-reference'
 import { replay_content_references } from '@shared/content-reference-replay'
 import { settings } from '@shared/settings'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { app_update_work } from '../app-update/work'
 import { useContentDraftStore } from './draft.store'
 
 function deferred<T>() {
@@ -73,6 +74,21 @@ afterEach(() => {
 })
 
 describe('shared cloud draft session', () => {
+  it('saves local text before a version refresh and stops if recovery text remains', async () => {
+    const f = await fixture()
+    const reload = vi.fn()
+    const work = app_update_work(getActivePinia()!)
+    f.store.markdown = 'save this draft before refreshing'
+    await expect(work.refresh(1000, reload)).resolves.toBeUndefined()
+    expect(f.store.cloud?.markdown).toBe('save this draft before refreshing')
+    expect(reload).toHaveBeenCalledOnce()
+
+    reload.mockClear()
+    f.store.recovery = 'lost editing access with local text'
+    await expect(work.refresh(1000, reload)).resolves.toContain('恢复区')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
   describe('flush_changes', () => {
     it('joins an in-flight save and immediately sends the newest text without waiting for the throttle', async () => {
       const f = await fixture()

@@ -1,6 +1,5 @@
-import type { RowDataPacket } from 'mysql2/promise'
-import { db } from '@server/lib/db'
 import { error_fields, log_error } from '@server/lib/log'
+import { completed_migrations } from '@server/lib/readiness'
 
 /**
  * Readiness probe for the container healthcheck (Dockerfile / docker-compose.yml)
@@ -18,9 +17,7 @@ import { error_fields, log_error } from '@server/lib/log'
  */
 export default defineEventHandler(async (event) => {
   try {
-    const [rows] = await db.execute<RowDataPacket[]>('SELECT COUNT(*) AS applied FROM migration_runs WHERE status = \'completed\'')
-    const applied = Number((rows[0] as { applied: number } | undefined)?.applied ?? 0)
-    return { status: 'ok', migrations: applied }
+    return { status: 'ok', migrations: await completed_migrations() }
   }
   catch (error) {
     log_error('healthz failed', { ... error_fields(error) })

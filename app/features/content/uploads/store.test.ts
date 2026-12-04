@@ -3,10 +3,11 @@ import type { ContentUploadSession } from '@shared/types/content-upload'
 import type { UploadSessionApi } from './browser-upload'
 import { error_policy_schema } from '@shared/content-workspace'
 import { settings } from '@shared/settings'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import sharp from 'sharp'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { computed, effectScope, reactive, ref, watch } from 'vue'
+import { app_update_work } from '../../app-update/work'
 import { project_workspace_rows } from '../attachments/workspace-model'
 
 const state = vi.hoisted(() => ({
@@ -564,6 +565,29 @@ it('a paused queued upload never starts when a worker becomes available', async 
   await vi.waitFor(() => expect(store.active.size).toBe(0))
   expect(state.run).toHaveBeenCalledTimes(3)
   expect(store.sessions.some(row => row.id === rows[3]!.id)).toBe(true)
+})
+
+it('pauses active and queued transfers on a version refresh while keeping accepted sessions', async () => {
+  const store = useContentUploadsStore(24)
+  const rows = Array.from({ length: 4 }, (_, index) => ({ ... session, id: String(index + 1).repeat(32), path: `${index}.txt`, status: 'queued' }))
+  state.api.begin_upload_batch.mockResolvedValueOnce({ accepted: rows.map((row, index) => ({ index, session_id: row.id, path: row.path })), sessions: rows, succeeded: [], skipped: [], renamed: [] })
+  const finish = deferred<ContentUploadSession>()
+  state.run.mockReturnValue(finish.promise)
+  await store.start(rows.map(row => ({ file: new File(['abc'], row.path), file_name: row.path })))
+  expect(state.run).toHaveBeenCalledTimes(3)
+  expect(store.queued.has(rows[3]!.id)).toBe(true)
+
+  const reload = vi.fn()
+  await expect(app_update_work(getActivePinia()!).refresh(1000, reload)).resolves.toBeUndefined()
+  expect(state.pause).toHaveBeenCalledTimes(3)
+  expect(store.active.size).toBe(0)
+  expect(store.queued.size).toBe(0)
+  expect(store.sessions.map(row => row.id)).toEqual(rows.map(row => row.id))
+  expect(state.api.cancel_upload_session).not.toHaveBeenCalled()
+  expect(reload).toHaveBeenCalledOnce()
+  finish.resolve(session)
+  await Promise.resolve()
+  expect(state.run).toHaveBeenCalledTimes(3)
 })
 
 it('delivers the completed attachment when publication won a cancellation race', async () => {
