@@ -1,0 +1,36 @@
+{
+  "name": "story-markdown-prototype",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/core.ts",
+    "./editor": "./src/editor.ts",
+    "./private": "./src/private.ts",
+    "./vue": "./src/vue.tsx",
+    "./sticky-headings.css": "./src/sticky-headings.css"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.3",
+    "@codemirror/lang-markdown": "6.5.2",
+    "@codemirror/language": "6.12.4",
+    "@codemirror/lint": "6.9.7",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
+    "@lezer/highlight": "1.2.3",
+    "codemirror": "6.0.2",
+    "vue": "3.5.43"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.4",
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3"
+  }
+}
