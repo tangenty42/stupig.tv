@@ -5,6 +5,7 @@ import { parseArchive } from '@stupig/stml'
 import { planArchiveFormat } from '@stupig/stml/format-fixes'
 import { flushPromises } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+import DraftPreview from './DraftPreview.vue'
 import Preview from './Preview.vue'
 
 mockNuxtImport('useMyToast', () => () => ({ info: vi.fn() }))
@@ -18,6 +19,30 @@ const attachments: ContentStoryAttachment[] = [
   { id: 11, file_name: '赛后.png.good', is_private: true, redacted_url: publicUrl, mime_type: 'image/png', file_size: 10, version: 'private', url: originalUrl, is_image: true },
   { id: 12, file_name: '赛后.png', is_redaction: true, mime_type: 'image/png', file_size: 5, version: 'public', url: publicUrl, is_image: true },
 ]
+
+it('distinguishes an empty draft from a rendering failure in the public preview', async () => {
+  const wrapper = await mountSuspended(DraftPreview, {
+    props: { source: '', attachments: [], folders: [], stories: [], publicView: true },
+  })
+  try {
+    expect(wrapper.text()).toBe('暂无可预览内容')
+    await wrapper.setProps({ source: prefix })
+    expect(wrapper.text()).toBe('暂无可预览内容')
+
+    await wrapper.setProps({ source: '---\ntitle: 档案\n' })
+    expect(wrapper.text()).toBe('由于致命错误，渲染失败')
+    await wrapper.setProps({ source: `${prefix}<p>正文</p><good>机密内容` })
+    expect(wrapper.text()).toBe('由于致命错误，渲染失败')
+
+    await wrapper.setProps({ publicView: false })
+    expect(wrapper.text()).toContain('正文')
+    await wrapper.setProps({ publicView: true, source: `${prefix}<p>正文</p>` })
+    expect(wrapper.get('.story-body').text()).toBe('正文')
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
 
 it('renders literal HTML and Markdown in another archive’s description as text', async () => {
   const desc = '1 < 2，<strong>示例</strong>，&lt;，**强调**'
