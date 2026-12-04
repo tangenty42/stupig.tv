@@ -1,4 +1,4 @@
-name: GHCR rehearsal
+name: Clean up GHCR rehearsal
 
 on:
   push:
@@ -6,58 +6,29 @@ on:
       - test/ghcr-acr-rehearsal
 
 permissions:
-  contents: read
+  packages: write
 
 jobs:
-  preview-push:
+  cleanup:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image: ${{ steps.images.outputs.image }}
-      app: ${{ steps.images.outputs.app }}
-      mqtt: ${{ steps.images.outputs.mqtt }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: Publish both rehearsal images
-        id: images
+      - name: Remove the two rehearsal image versions
         env:
-          RELEASE_SHA: ${{ github.sha }}
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          image_path="${GITHUB_REPOSITORY,,}-acr-rehearsal"
-          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:$image_path:pull")
-          [[ "$status" == 401 || "$status" == 403 ]]
-          sed 's|^image=.*|image="ghcr.io/${GITHUB_REPOSITORY,,}-acr-rehearsal"|' scripts/deploy/publish-images.sh | bash
-
-  verify-pull:
-    needs: preview-push
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Verify private images and pull both digests from a clean runner
-        env:
-          IMAGE: ${{ needs.preview-push.outputs.image }}
-          APP_REF: ${{ needs.preview-push.outputs.app }}
-          MQTT_REF: ${{ needs.preview-push.outputs.mqtt }}
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:${IMAGE#ghcr.io/}:pull")
-          [[ "$status" == 401 || "$status" == 403 ]]
-          echo "Anonymous access denied (HTTP $status)"
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USERNAME" --password-stdin
-          for reference in "$APP_REF" "$MQTT_REF"; do
-            [[ "$reference" =~ ^"$IMAGE"@sha256:[a-f0-9]{64}$ ]]
-            if docker image inspect "$reference" >/dev/null 2>&1; then exit 1; fi
-            before=$SECONDS
-            docker pull "$reference"
-            docker image inspect "$reference" >/dev/null
-            printf 'Verified digest %s with cold pull in %ss\n' "$reference" "$((SECONDS-before))"
-          done
+          package=users/tangenty42/packages/container/stupig.tv-acr-rehearsal
+          app=sha256:80185b4cbf59f9b311ebde6ae3d4894305779b7976a9647f1d83602bccc97c79
+          mqtt=sha256:95d5529cb9514384001fff1e101efcd4cbe46ea14fc6b5f2a147550d9d209ea7
+          versions=$(gh api --paginate "$package/versions" | jq -s 'add')
+          count=$(jq 'length' <<<"$versions")
+          matching=$(jq --arg app "$app" --arg mqtt "$mqtt" '[.[] | select(.name == $app or .name == $mqtt)]' <<<"$versions")
+          [[ $(jq 'length' <<<"$matching") == 2 ]]
+          if [[ "$count" == 2 ]]; then
+            gh api --method DELETE "$package" --silent
+          else
+            for id in $(jq -r '.[].id' <<<"$matching"); do
+              gh api --method DELETE "$package/versions/$id" --silent
+            done
+          fi
+          echo 'Removed the rehearsal images'
