@@ -1,4 +1,5 @@
 import type { AuthUser } from '@server/types/auth'
+import { createHash } from 'node:crypto'
 import { content_image_formats } from '@shared/content-image-format'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,31 +27,28 @@ beforeEach(() => {
   state.sign.mockReturnValue('https://esa.test/temporary')
 })
 describe('unified attachment reads', () => {
-  it('serves only redacted pixels to guests and switches normal display with owner privacy', async () => {
-    Object.assign(state.row, { is_private: 1, file_name: 'secret.png.good', display_key: 'secret.webp', fallback_key: 'secret.jpg', original_key: 'raw', image_revision: 1,
-      redacted_display_key: 'redacted.webp', redacted_fallback_key: 'redacted.jpg', redacted_revision: 1 })
-    await attachment_redirect(11, version(), null, 'GET', 'auto', 'image/webp')
-    expect(state.sign.mock.lastCall?.[0]).toBe('redacted.webp')
-    await attachment_redirect(11, version(), null, 'GET', 'auto', 'image/jpeg')
-    expect(state.sign.mock.lastCall?.[0]).toBe('redacted.jpg')
+  it('rejects legacy image roles without signing retained objects or revealing the private owner', async () => {
+    Object.assign(state.row, { is_private: 1, file_name: 'secret.png.good', display_key: 'secret.webp', fallback_key: 'secret.jpg', original_key: 'raw', image_revision: 1, link_version_seed: 1 })
+    await expect(attachment_redirect(11, version(), null, 'GET', 'auto', 'image/webp')).rejects.toMatchObject({ statusCode: 403 })
     await expect(attachment_redirect(11, version(), null, 'GET', 'original')).rejects.toMatchObject({ statusCode: 403 })
+    for (const role of ['redacted', 'redacted_display', 'redacted_fallback'] as const)
+      await expect(attachment_redirect(11, version(), admin, 'GET', role)).rejects.toMatchObject({ statusCode: 404 })
+    await expect(image_editor_source(11, version(), admin, true)).rejects.toMatchObject({ statusCode: 404 })
+    expect(state.sign).not.toHaveBeenCalled()
     await attachment_redirect(11, version(), admin, 'GET', 'display')
     expect(state.sign.mock.lastCall?.[0]).toBe('secret.webp')
-    state.row.is_private = 0
-    await attachment_redirect(11, version(), null, 'GET', 'display')
-    expect(state.sign.mock.lastCall?.[0]).toBe('secret.webp')
-    await attachment_redirect(11, version(), null, 'GET', 'redacted_display')
-    expect(state.sign.mock.lastCall?.[0]).toBe('redacted.webp')
-    state.row.is_private = 1
-    await attachment_redirect(11, version(), null, 'GET', 'display')
-    expect(state.sign.mock.lastCall?.[0]).toBe('redacted.webp')
-    const source = await image_editor_source(11, version(), admin, true)
-    expect(source.display_url).toContain('role=redacted_display')
-    expect(source.original_url).toContain('role=original')
     const old = version()
-    state.row.redacted_display_key = state.row.redacted_fallback_key = null
-    state.row.redacted_revision = 2
+    state.row.version = 'new-etag'
     await expect(attachment_redirect(11, old, null, 'GET', 'redacted_display')).rejects.toMatchObject({ statusCode: 404 })
+  })
+  it.each([0, 3])('preserves the fixed link and an outstanding ESA grant with seed %s', async (link_version_seed) => {
+    Object.assign(state.row, { link_version_seed, display_key: 'photo.webp', fallback_key: 'photo.jpg', original_key: 'raw' })
+    const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+    const previous_version = digest(['etag', 'content/att/key', 'public', 0, 'aliyun', 'v1', ... (link_version_seed ? [String(link_version_seed)] : [])])
+    const previous_grant = digest([[11, '1', previous_version, 'raw', 'photo.webp', 'photo.jpg', null, null, null, link_version_seed]])
+    expect(version()).toBe(previous_version)
+    await attachment_redirect(11, previous_version, null, 'GET', 'display')
+    expect(state.sign).toHaveBeenLastCalledWith('photo.webp', expect.any(Number), 'GET', expect.any(String), 'inline', expect.objectContaining({ revision: previous_grant }))
   })
   it('serves a public image original only to 机密可读 or 完全', async () => {
     Object.assign(state.row, { file_name: 'photo.png', display_key: 'photo.webp', fallback_key: 'photo.jpg', original_key: 'raw', image_revision: 1 })
@@ -64,19 +62,17 @@ describe('unified attachment reads', () => {
     await attachment_redirect(11, version(), null, 'GET', 'display')
     expect(state.sign.mock.lastCall?.[0]).toBe('photo.webp')
   })
-  it.each([true, false])('shares archive authorization with the redaction editor (variant exists: %s)', async (has_redacted) => {
+  it('opens the normal editor with its own original when a historical link seed was retained', async () => {
     Object.assign(state.row, { story_id: 1, file_name: 'photo.png.good', is_private: 1, display_key: 'normal.webp', fallback_key: 'normal.jpg',
-      original_key: 'archive', redacted_display_key: has_redacted ? 'redacted.webp' : null, redacted_fallback_key: has_redacted ? 'redacted.jpg' : null, redacted_revision: has_redacted ? 1 : 0 })
+      original_key: 'archive', link_version_seed: 1 })
     const normal = await image_editor_source(11, version(), admin)
-    const redacted = await image_editor_source(11, version(), admin, true)
-    expect(redacted.original_url).toBe(normal.original_url)
-    expect(redacted.original_url).toContain('role=original')
-    expect(redacted.display_url).toContain(has_redacted ? 'role=redacted_display' : 'role=display')
+    expect(normal.original_url).toContain('role=original')
+    expect(normal.display_url).toContain('role=display')
     state.row.original_key = null
-    const missing = await image_editor_source(11, version(), admin, true)
+    const missing = await image_editor_source(11, version(), admin)
     expect(missing.original_url).toBeNull()
     expect(missing.original_reason).toBeTruthy()
-    expect(missing.display_url).toContain(has_redacted ? 'role=redacted_display' : 'role=display')
+    expect(missing.display_url).toContain('role=display')
   })
   it('never follows an ancestor when the attachment has no original', async () => {
     Object.assign(state.row, { story_id: 1, file_name: 'photo_副本.webp', display_key: 'copy.webp', fallback_key: 'copy.jpg', original_key: null,

@@ -37,7 +37,9 @@ const frozen_migrations: Record<string, string> = {
 
 const migrations_dir = resolve(import.meta.dirname, '../../migrations')
 // Pin the bundled dependency closure, not just the entry file. Add each TS artifact digest here.
-const frozen_scripts: Record<string, string> = {}
+const frozen_scripts: Record<string, string> = {
+  '20261204152700_retire_legacy_redaction.ts': 'b2230531b532c6715a60f5faea7773d9506df877b49786e9e147b573a7bc81a3',
+}
 
 function canonical_sha256(filename: string) {
   const content = readFileSync(resolve(migrations_dir, filename), 'utf-8').replaceAll('\r\n', '\n')

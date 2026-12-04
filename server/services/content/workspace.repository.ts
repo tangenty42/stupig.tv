@@ -1,5 +1,4 @@
 import type { Connection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
-import type { RedactedVariantRow } from './redacted-variant'
 import type { WorkspaceChange } from './workspace-change'
 import { createHash } from 'node:crypto'
 import { ApiError } from '@server/errors/ApiError'
@@ -11,7 +10,7 @@ import { expire_transfer } from './transfer-session.repository'
 import { require_workspace_actor } from './workspace-auth.service'
 import { enqueue_workspace_change } from './workspace-sync.service'
 
-export interface WorkspaceRow extends RowDataPacket, RedactedVariantRow {
+export interface WorkspaceRow extends RowDataPacket {
   original_key?: string | null
   display_key?: string | null
   fallback_key?: string | null

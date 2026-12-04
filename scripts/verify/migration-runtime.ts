@@ -150,7 +150,7 @@ async function verify() {
     await run_migrations(chain_options)
     const [[fresh_legacy]] = await root.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?', [chain_name, 'schema_migrations'])
     assert.equal(fresh_legacy!.n, 0)
-    await root.query(`SELECT display_key, fallback_key, source_display_key, lqip, redacted_display_key, redacted_fallback_key, redacted_lqip
+    await root.query(`SELECT display_key, fallback_key, source_display_key, lqip, link_version_seed
       FROM \`${chain_name}\`.content_story_attachments LIMIT 0`)
     await root.query(`SELECT display_key, fallback_key FROM \`${chain_name}\`.content_image_attempts LIMIT 0`)
     await root.query(`SELECT attachment_id, adopted FROM \`${chain_name}\`.content_webp_migration_objects LIMIT 0`)

@@ -258,7 +258,7 @@ it('explains why a guest cannot open a private image and opens its separate publ
   vi.stubGlobal('useApi', () => ({ content: { execute_workspace_command: mocks.execute, sign_attachment_download: sign } }))
   vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
   const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 20, version: 'v1',
-    url: null, is_image: true, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/read?role=redacted' }
+    url: null, is_image: true, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/read-redaction' }
   const panel = await mount()
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file' as const, version: 'v1', attachment } }
@@ -278,12 +278,10 @@ it('explains why a guest cannot open a private image and opens its separate publ
   panel.open(redaction)
   expect(panel.preview_images.value).toEqual(['/read-redaction'])
   expect(panel.preview_visible.value).toBe(true)
-  await panel.download(row, 'redacted_display')
   await panel.download(row)
   await panel.download(row, 'original')
   await panel.download(redaction)
-  expect(sign.mock.calls).toEqual([[25, attachment.file_name, 'redacted_display'], [25, redaction.path, 'display']])
-  expect(interaction.save_url).toHaveBeenCalledTimes(2)
+  expect(sign).toHaveBeenCalledExactlyOnceWith(25, redaction.path, 'display')
   expect(interaction.save_url).toHaveBeenCalledWith('/signed-redacted-download')
   expect(mocks.toast).not.toHaveBeenCalled()
   expect(mocks.info).toHaveBeenCalledTimes(1)
@@ -327,7 +325,7 @@ it('opens browser media directly and downloads other files through signed URLs',
   expect(mocks.toast).not.toHaveBeenCalled()
 })
 
-it.each([true, false])('downloads the explicitly selected normal, archive, or redacted image without role fallback (private: %s)', async (is_private) => {
+it.each([true, false])('downloads the explicitly selected normal or archive image without role fallback (private: %s)', async (is_private) => {
   const sign = vi.fn().mockResolvedValue({ url: '/download' })
   vi.stubGlobal('useApi', () => ({ content: { execute_workspace_command: mocks.execute, sign_attachment_download: sign } }))
   if (! is_private)
@@ -341,9 +339,8 @@ it.each([true, false])('downloads the explicitly selected normal, archive, or re
   } }
   await panel.download(row)
   await panel.download(row, 'original')
-  await panel.download(row, 'redacted_display')
-  expect(sign.mock.calls).toEqual([[25, row.path, 'display'], [25, row.path, 'original'], [25, row.path, 'redacted_display']])
-  expect(interaction.save_url).toHaveBeenCalledTimes(3)
+  expect(sign.mock.calls).toEqual([[25, row.path, 'display'], [25, row.path, 'original']])
+  expect(interaction.save_url).toHaveBeenCalledTimes(2)
 })
 
 it.each([

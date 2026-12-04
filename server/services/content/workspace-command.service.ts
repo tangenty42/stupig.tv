@@ -8,13 +8,14 @@ import { settings } from '@shared/settings'
 import { attachment_owned_object_keys } from './attachment-objects'
 import { enqueue_object_retirement } from './object-retirement.repository'
 import { privacy_items, require_privacy_confirmation } from './privacy-confirmation'
-import { redacted_object_keys } from './redacted-variant'
 import { begin_namespace_change, finish_namespace_change } from './reference-history.service'
 import { require_workspace_actor } from './workspace-auth.service'
 import { active_reservations, ensure_workspace_root, node_version, subtree, workspace_rows, workspace_transaction } from './workspace.repository'
 
 export async function execute_workspace_command(actor: number, command: WorkspaceCommand) {
   const result = await workspace_transaction(actor, command.request_id, command.scope_id, command, async (connection) => {
+    if (command.operation === 'delete_redacted')
+      throw new ApiError(409, '此删减版删除方式已停用，请刷新页面后重试')
     const before = await begin_namespace_change(connection, command.scope_id)
     await ensure_workspace_root(connection, command.scope_id)
     const rows = await workspace_rows(connection, command.scope_id)
@@ -144,7 +145,7 @@ export async function execute_workspace_command(actor: number, command: Workspac
       // of a private directory must not manufacture a permanent leaf marker.
       const private_marker = command.operation === 'set_private' ? command.private : ! node.is_folder && (attachment_has_private_suffix(node.name) || (Boolean(node.is_private) && ! attachment_inherits_private(node.file_name)))
       const raw = command.operation === 'rename' ? command.name : command.operation === 'set_private' || ! node.is_folder ? attachment_name_without_private_suffix(node.name) : node.name
-      const label = command.operation === 'delete' || command.operation === 'delete_redacted' ? node.file_name : destination_path(destination, raw, private_marker)
+      const label = command.operation === 'delete' ? node.file_name : destination_path(destination, raw, private_marker)
       if (node_version(rows, node) !== target.version) {
         record(target.id, workspace_issue(label, 'other', 'SOURCE_CHANGED', '目标或子树已变化，请重新确认'))
         continue
@@ -160,15 +161,6 @@ export async function execute_workspace_command(actor: number, command: Workspac
         issue = workspace_issue(label, 'other', 'MOVE_INTO_SELF', '不能移动到自身或子目录')
       if (issue) {
         record(target.id, issue)
-        continue
-      }
-      if (command.operation === 'delete_redacted') {
-        if (node.is_folder)
-          throw new ApiError(400, '仅支持图片附件')
-        await require_workspace_actor(actor, true, connection)
-        await connection.execute('UPDATE content_story_attachments SET redacted_display_key = NULL, redacted_fallback_key = NULL, redacted_metadata = NULL, redacted_lqip = NULL, redacted_revision = redacted_revision + 1, read_revision = read_revision + 1, node_revision = node_revision + 1 WHERE id = ?', [node.id])
-        for (const key of redacted_object_keys(node)) await enqueue_object_retirement(connection, key, command.scope_id, 'redacted-delete')
-        report.succeeded.push(node.file_name)
         continue
       }
       if (command.operation === 'delete') {

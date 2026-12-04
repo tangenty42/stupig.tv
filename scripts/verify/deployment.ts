@@ -16,6 +16,7 @@ import { runtime_migration } from '../migration/catalog'
 import { run_migrations } from '../migration/local'
 
 const previous_baseline = '20261112150000_baseline.sql'
+const retire_redaction = '20261204152700_retire_legacy_redaction.ts'
 const story = '---\ntitle: Fixture\n---\n\n<p>公开正文</p>\n\n<good><p>机密正文</p></good>\n'
 const draft = `${story}\n<p>未发布段落</p>\n`
 
@@ -33,11 +34,32 @@ async function schema(connection: Connection) {
   return { definitions, triggers }
 }
 
-async function snapshot(connection: Connection) {
+async function snapshot(connection: Connection, legacy = false) {
   const [stories] = await connection.query('SELECT * FROM content_stories ORDER BY id')
   const [drafts] = await connection.query('SELECT * FROM content_story_drafts ORDER BY id')
-  const [attachments] = await connection.query('SELECT * FROM content_story_attachments ORDER BY id')
-  return { stories, drafts, attachments }
+  const [attachments] = await connection.query<RowDataPacket[]>('SELECT * FROM content_story_attachments ORDER BY id')
+  if (legacy) {
+    for (const row of attachments) {
+      row.link_version_seed = row.redacted_revision
+      for (const key of ['redacted_revision', 'redacted_display_key', 'redacted_fallback_key', 'redacted_metadata', 'redacted_lqip'])
+        delete row[key]
+    }
+  }
+  const [transfers] = await connection.query('SELECT * FROM content_transfer_sessions ORDER BY id')
+  const [image_jobs] = await connection.query('SELECT * FROM content_image_jobs ORDER BY id')
+  return { stories, drafts, attachments, transfers, image_jobs }
+}
+
+async function seed_legacy_redaction_history(connection: Connection) {
+  await connection.query(`INSERT INTO content_story_attachments (id,story_id,parent_id,file_name,object_key,is_private,version,redacted_revision)
+    VALUES (2,1,1,'photo.png.good','private-key',1,'private-etag',5), (3,1,1,'photo.png','public-key',0,'public-etag',0)`)
+  await connection.query(`INSERT INTO content_transfer_sessions
+    (id,actor_id,request_id,fingerprint,scope_id,operation,intent,target_path,target_location,expected_size,status,expires_at,result)
+    VALUES (REPEAT('c',32),1,'00000000-0000-4000-8000-000000000001',REPEAT('a',64),1,'upload',
+      '{"purpose":"redact","image":{"mode":"redacted"}}','photo.png','aliyun',1,'completed',CURRENT_TIMESTAMP,'{"attachment_id":2}')`)
+  await connection.query(`INSERT INTO content_image_jobs (id,scope_id,actor_id,request_id,fingerprint,intent,status,attachment_id)
+    VALUES (REPEAT('d',32),1,1,'00000000-0000-4000-8000-000000000002',REPEAT('b',64),
+      '{"mode":"overwrite","redacted_policy":"keep"}','completed',2)`)
 }
 
 // Recreate the predecessor schema with frozen SQL; post-cutover rows and
@@ -82,13 +104,14 @@ async function verify() {
   try {
     const empty = await create('empty')
     const preflight = (await run_migrations({ ... empty, preflight: true })).preflight!
-    assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]), [[baseline_migration, 'initialize', 'maintenance']])
+    assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]),
+      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance']])
     await assert.rejects(run_migrations(empty), { code: 'maintenance_required' })
     await run_migrations({ ... empty, maintenance: true })
     const initialized = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.equal(initialized.pending.length, 0)
-    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 1)
-    assert(initialized.ledger.every(row => row.finished && row.filename.endsWith('.sql')))
+    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 2)
+    assert(initialized.ledger.every(row => row.finished))
     const initialized_schema = await schema(connection)
     const [[seed]] = await connection.query<RowDataPacket[]>('SELECT id,revision,revision_floor FROM content_title_namespace')
     assert.deepEqual([Number(seed!.id), Number(seed!.revision), Number(seed!.revision_floor)], [1, 0, 0])
@@ -101,10 +124,25 @@ async function verify() {
 
     const frozen = await create('frozen')
     await prepare_predecessor(connection, frozen_archive_cutover)
-    assert.deepEqual(await schema(connection), initialized_schema)
-    const frozen_rows = await snapshot(connection)
+    await seed_legacy_redaction_history(connection)
+    for (const [set_legacy, restore] of [
+      [`UPDATE content_story_attachments SET redacted_display_key='in-use' WHERE id=2`, 'UPDATE content_story_attachments SET redacted_display_key=NULL WHERE id=2'],
+      [`UPDATE content_transfer_sessions SET status='failed'`, `UPDATE content_transfer_sessions SET status='completed'`],
+      [`UPDATE content_image_jobs SET status='ready'`, `UPDATE content_image_jobs SET status='completed'`],
+    ] as const) {
+      await connection.query(set_legacy)
+      await assert.rejects(run_migrations({ ... frozen, maintenance: true }), { code: 'plan_blocked' })
+      await connection.query(restore)
+    }
+    const cleared_frozen_rows = await snapshot(connection, true)
     await run_migrations({ ... frozen, maintenance: true })
-    assert.deepEqual(await snapshot(connection), frozen_rows)
+    assert.deepEqual(await schema(connection), initialized_schema)
+    assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
+    assert.equal(cleared_frozen_rows.attachments[1]!.link_version_seed, 5)
+    // The DDL can commit before the runner saves its receipt.
+    await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_redaction])
+    await run_migrations({ ... frozen, maintenance: true })
+    assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
     const frozen_upgrade = (await run_migrations({ ... frozen, preflight: true })).preflight!
     assert.equal(frozen_upgrade.pending.length, 0)
     assert.equal(frozen_upgrade.ledger.find(row => row.filename === frozen_archive_cutover)?.checksum, retired_migrations.get(frozen_archive_cutover))
@@ -113,10 +151,11 @@ async function verify() {
     const options = await create('revised')
     const name = options.database_config.name
     await prepare_predecessor(connection, revised_stml_cutover)
-    assert.deepEqual(await schema(connection), initialized_schema)
-    const original_rows = await snapshot(connection)
+    await seed_legacy_redaction_history(connection)
+    const original_rows = await snapshot(connection, true)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
-    assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]), [[baseline_migration, 'maintenance', 'record']])
+    assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]),
+      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined]])
     await assert.rejects(run_migrations(options), { code: 'maintenance_required' })
     assert.deepEqual((await run_migrations({ ... options, preflight: true })).preflight!.ledger, before.ledger)
 
@@ -150,9 +189,10 @@ async function verify() {
     await execute(process.execPath, [migrate], { env: bundle_env })
     const after = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.equal(after.pending.length, 0)
-    assert.deepEqual(after.ledger.filter(row => row.filename !== baseline_migration), before.ledger)
+    assert.deepEqual(after.ledger.filter(row => row.filename !== baseline_migration && row.filename !== retire_redaction), before.ledger)
     assert.equal(after.ledger.find(row => row.filename === baseline_migration)?.attempts, 0)
     assert.deepEqual(await snapshot(connection), original_rows)
+    assert.deepEqual(await schema(connection), initialized_schema)
     assert.equal(safe_rollback(before, after), false)
     assert.notEqual(release_plan(after, identity).id, plan.id)
     await assert.rejects(command('plan', packaged_plan.id, 'cloud-v1', hash))
@@ -162,7 +202,7 @@ async function verify() {
     const receipt = JSON.parse(await readFile(resolve(directory, 'result.json'), 'utf8'))
     assert.equal(receipt.plan_id, packaged_plan.id)
     assert.equal(receipt.execution_id, 'integration-1')
-    console.log('STML baseline: fresh schema and trigger, both predecessor receipts, unchanged archived data, admission and rollback fencing passed')
+    console.log('Deployment verified: fresh schema, both predecessor histories, redaction guards and recovery, unchanged receipts, admission and rollback fencing')
   }
   finally {
     try {

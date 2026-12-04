@@ -26,11 +26,7 @@ export type DbExecutor = Connection
 // uploads), so rename/move are pure row updates.
 
 interface AttachmentRow extends RowDataPacket {
-  redacted_display_key?: string | null
-  redacted_fallback_key?: string | null
-  redacted_revision?: number
-  redacted_metadata?: unknown
-  redacted_lqip?: Buffer | null
+  link_version_seed?: number
   original_key?: string | null
   display_key?: string | null
   fallback_key?: string | null
@@ -51,16 +47,16 @@ interface AttachmentRow extends RowDataPacket {
 }
 
 /** Bind reads to object identity even when a replacement has the same ETag. */
-export function attachment_access_version(row: Pick<AttachmentRow, 'version' | 'object_key' | 'storage_bucket' | 'is_private' | 'oss_version_id'> & { redacted_revision?: number }) {
+export function attachment_access_version(row: Pick<AttachmentRow, 'version' | 'object_key' | 'storage_bucket' | 'is_private' | 'oss_version_id' | 'link_version_seed'>) {
   // The provider literal keeps issued URLs and cache keys stable.
   const identity = [row.version, row.object_key, row.storage_bucket, Number(row.is_private), 'aliyun', row.oss_version_id ?? '']
-  if (Number(row.redacted_revision) > 0)
-    identity.push(String(row.redacted_revision))
+  if (Number(row.link_version_seed) > 0)
+    identity.push(String(row.link_version_seed))
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex')
 }
 
 /** Stable same-origin entry; no expiring credentials in payloads or Markdown. */
-export function attachment_object_url(row: Pick<AttachmentRow, 'id' | 'version' | 'object_key' | 'storage_bucket' | 'is_private' | 'oss_version_id'>) {
+export function attachment_object_url(row: Pick<AttachmentRow, 'id' | 'version' | 'object_key' | 'storage_bucket' | 'is_private' | 'oss_version_id' | 'link_version_seed'>) {
   return `/api/links/attachments/${Number(row.id)}?version=${attachment_access_version(row)}`
 }
 
@@ -119,7 +115,7 @@ export async function get_scope_attachment_by_id(story_id: number, id: number) {
 /** Every object key owned by a story (delete_story collects before removing rows). */
 export async function get_story_object_keys(story_id: number, executor: DbExecutor = db) {
   const [rows] = await executor.execute<AttachmentRow[]>(
-    'SELECT object_key, original_key, display_key, fallback_key, redacted_display_key, redacted_fallback_key, storage_bucket FROM content_story_attachments WHERE story_id = ? AND is_folder = 0',
+    'SELECT object_key, original_key, display_key, fallback_key, storage_bucket FROM content_story_attachments WHERE story_id = ? AND is_folder = 0',
     [story_id],
   )
   return rows.flatMap(row => attachment_owned_object_keys(row).map(key => ({ bucket: row.storage_bucket, key, provider: 'aliyun' as const })))
@@ -188,7 +184,7 @@ export async function list_cover_presentations(covers: { story_id: number, file_
   if (! ids.length)
     return urls
   const [rows] = await executor.execute<AttachmentRow[]>(
-    `SELECT id, story_id, file_name, is_folder, object_key, version, storage_bucket, oss_version_id, is_private,
+    `SELECT id, story_id, file_name, is_folder, object_key, version, storage_bucket, oss_version_id, is_private, link_version_seed,
       display_key, fallback_key, image_revision, image_metadata, lqip
       FROM content_story_attachments WHERE is_folder = 0 AND id IN (${ids.map(() => '?').join(', ')})`,
     ids,

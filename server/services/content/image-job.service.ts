@@ -1,7 +1,6 @@
 import type { create_aliyun_oss } from '@server/lib/aliyun-oss'
 import type { Connection, Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { ImageAccessRow } from './attachment-access.service'
-import type { RedactedVariantRow } from './redacted-variant'
 import { createHash, randomUUID } from 'node:crypto'
 import { webp_processing_options_schema } from '@config/schema'
 import { ApiError } from '@server/errors/ApiError'
@@ -16,7 +15,6 @@ import { image_object_identity, image_original_key } from './image-original-obje
 import { require_adoptable_objects } from './object-adoption.service'
 import { enqueue_object_retirement } from './object-retirement.repository'
 import { enqueue_preload } from './preload.repository'
-import { has_redacted_variant, redacted_object_keys } from './redacted-variant'
 import { require_workspace_actor } from './workspace-auth.service'
 import { enqueue_workspace_change } from './workspace-sync.service'
 
@@ -73,6 +71,10 @@ function parse_intent(row: JobRow) {
 }
 function conflict() {
   return new ApiError(409, '图片处理状态、权限或版本已变化')
+}
+function require_current_image_intent(intent: ImageJobIntent) {
+  if (intent.mode === 'redacted' || intent.redacted_policy)
+    throw new ApiError(409, '此删减版处理方式已停用，请刷新页面后重试')
 }
 function jpeg_bytes(base64: string) {
   const bytes = Buffer.from(base64, 'base64')
@@ -164,6 +166,7 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
         throw conflict()
       return { id: previous[0].id, status: previous[0].status }
     }
+    require_current_image_intent(intent)
     await authorize(connection, intent)
     const id = uuid()
     await require_adoptable_objects(connection, [intent.input.key, intent.source?.key])
@@ -181,6 +184,7 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
     const claim = await observe_upload('image_claim', () => with_job(id, actor, async (connection, row, intent) => {
       if (row.status === 'ready' || row.status === 'completed')
         return null
+      require_current_image_intent(intent)
       if (! ['queued', 'processing'].includes(row.status) || row.busy)
         throw conflict()
       const epoch = Number(row.execution_epoch) + 1
@@ -293,6 +297,7 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
       if (row.status !== 'failed')
         throw conflict()
       const intent = parse_intent(row)
+      require_current_image_intent(intent)
       if (budgets) {
         intent.profile = webp_processing_options_schema.parse({ ... intent.profile,
           maxInputBytes: budgets.maxInputBytes, maxPixels: budgets.maxPixels, timeoutSeconds: budgets.timeoutSeconds })
@@ -326,27 +331,14 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
     }
     if (job.status !== 'ready' || ! job.result)
       throw conflict()
+    require_current_image_intent(intent)
     await authorize(connection, intent)
     const result = produced.parse(typeof job.result === 'string' ? JSON.parse(job.result) : job.result)
-    const [rows] = await connection.execute<(RowDataPacket & RedactedVariantRow)[]>('SELECT * FROM content_story_attachments WHERE id = ? AND story_id = ? FOR UPDATE', [attachment_id, intent.scope_id])
+    const [rows] = await connection.execute<RowDataPacket[]>('SELECT * FROM content_story_attachments WHERE id = ? AND story_id = ? FOR UPDATE', [attachment_id, intent.scope_id])
     const row = rows[0]
-    if (! row || row.is_folder || Number(row.node_revision) !== node_revision || Boolean(row.is_private) !== (intent.mode === 'redacted' ? intent.source?.is_private : intent.is_private)
-      || (intent.mode === 'overwrite' || intent.mode === 'redacted' ? Number(row.id) !== intent.source?.id : row.object_key !== intent.input.key)) {
+    if (! row || row.is_folder || Number(row.node_revision) !== node_revision || Boolean(row.is_private) !== intent.is_private
+      || (intent.mode === 'overwrite' ? Number(row.id) !== intent.source?.id : row.object_key !== intent.input.key)) {
       throw conflict()
-    }
-    if (intent.mode === 'redacted') {
-      await require_adoptable_objects(connection, [result.display.key, result.fallback.key])
-      await connection.execute(`UPDATE content_story_attachments SET redacted_display_key = ?, redacted_fallback_key = ?,
-        redacted_revision = redacted_revision + 1, redacted_metadata = CAST(? AS JSON), redacted_lqip = ?,
-        read_revision = read_revision + 1, node_revision = node_revision + 1 WHERE id = ?`,
-      [result.display.key, result.fallback.key, JSON.stringify({ display: result.display, fallback: result.fallback, width: result.width, height: result.height }), jpeg_bytes(result.lqip), attachment_id])
-      for (const key of redacted_object_keys(row))
-        await enqueue_object_retirement(connection, key, intent.scope_id, 'redacted-overwrite')
-      await enqueue_object_retirement(connection, intent.input.key, intent.scope_id, 'image-input')
-      await connection.execute('UPDATE content_image_attempts SET adopted = 1, cleanup_required = 0 WHERE id = ? AND job_id = ?', [job.active_attempt_id, id])
-      await connection.execute('UPDATE content_image_jobs SET status = \'completed\', attachment_id = ? WHERE id = ?', [attachment_id, id])
-      await enqueue_preload(connection, intent.scope_id, attachment_id, [result.display, result.fallback])
-      return
     }
     const previous = typeof row.image_metadata === 'string' ? JSON.parse(row.image_metadata) : row.image_metadata
     const archive = intent.mode === 'upload' ? intent.input : intent.mode === 'copy' ? result.display : null
@@ -367,13 +359,6 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
     [original, result.display.key, result.fallback.key, intent.mode === 'copy' ? null : intent.source?.key ?? null, intent.mode === 'upload' ? 0 : 1, JSON.stringify(metadata), jpeg_bytes(result.lqip),
       result.display.key, result.display.etag, result.display.version_id, result.display.size, attachment_id])
     if (intent.mode === 'overwrite') {
-      if (has_redacted_variant(row) && ! intent.redacted_policy)
-        throw new ApiError(409, '已有删减版，请重新选择保留或删除')
-      if (intent.redacted_policy === 'discard') {
-        await connection.execute('UPDATE content_story_attachments SET redacted_display_key = NULL, redacted_fallback_key = NULL, redacted_metadata = NULL, redacted_lqip = NULL, redacted_revision = redacted_revision + 1, read_revision = read_revision + 1 WHERE id = ?', [attachment_id])
-        for (const key of redacted_object_keys(row))
-          await enqueue_object_retirement(connection, key, intent.scope_id, 'redacted-discard')
-      }
       for (const key of [row.display_key, row.fallback_key].filter(Boolean))
         await enqueue_object_retirement(connection, key, intent.scope_id, 'image-overwrite')
     }
