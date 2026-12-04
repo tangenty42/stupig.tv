@@ -89,7 +89,7 @@ flowchart TB
   Repo["GitHub 仓库"] -->|提供源码与仓库配置| Actions["GitHub Actions"]
   Credentials["GitHub Actions<br />Secrets / Variables"] -->|提供密钥、参数| Actions
 
-  Actions -->|构建、推送镜像| Registry["阿里云 ACR 镜像仓库"]
+  Actions -->|构建、推送镜像| Registry["GHCR 私有镜像仓库"]
   Registry -->|拉取镜像| Server["生产服务器<br/>Docker 容器"]
   Actions -->|SCP / SSH<br />传输配置 / 执行部署| Server
   Actions -->|发布边缘函数| ESA["阿里云 ESA 边缘函数"]

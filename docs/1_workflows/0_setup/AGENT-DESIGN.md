@@ -1,7 +1,7 @@
 # AGENT-DESIGN：初次配置工作流
 
 - 本文档状态：DONE
-- 覆盖范围：本机、阿里云、开发回调隧道、生产服务器、GitHub 和 ACR
+- 覆盖范围：本机、阿里云、开发回调隧道、生产服务器、GitHub 和 GHCR
 - 被权威文档引用：[SID#1.0.DESIGN](DESIGN.md)（初次配置完整说明）
 - 编写依据：仓库配置及 [2026-11-09 云端复核](AGENT.md#2026-11-09-复核与待办)
 - 初配示例整理：2026-11-11 20:55:43 +08:00（Asia/Shanghai），提交 722c1cd3392cb4cdb5c8b051f3354c8e3905e355 及工作区
@@ -67,7 +67,7 @@
 
 3. 核对权限范围。OSS 对象读写限于本环境的业务前缀，列举对象和未完成上传的元数据则覆盖本桶；策略拒绝非 HTTPS 请求，并对 `content/att/*` 拒绝公共 ACL 和永久删除历史版本。ESA 缓存用户只能刷新、预热及查询配额，不能改 DNS、规则或函数；发布用户能上传代码、设置变量和发布，不能新建函数或修改路由；短信用户只负责验证码发送和核验。具体动作以各 JSON 为准。
 4. 两套 ESA 缓存凭据都能操作整个共用站点的缓存，两套发布凭据都能操作账号内相应的函数发布接口。独立用户用于区分使用方和轮换密钥；发布时由工具核对实际站点、域名和函数。
-5. **盘点与 ACR 策略。** 专项盘点需要查询历史版本、生命周期及额外的分片元数据时，单独建 `stupig-oss-inventory-{dev,prod}` 用户并绑定 [开发盘点策略](../../../config/ram/stupig-oss-inventory-dev-readonly.json) 或 [生产盘点策略](../../../config/ram/stupig-oss-inventory-prod-readonly.json)，不绑到应用用户上。接手时如果发现应用用户挂了盘点策略，解绑后确认业务不受影响。ACR 的两个 RAM 策略用于备用，现行交付采用第 8 节的 Registry 凭据。[RAM 权限和绑定核对](../../../config/ram/CLOUD-AUDIT-2026-11-09.md)
+5. **盘点策略。** 专项盘点需要查询历史版本、生命周期及额外的分片元数据时，单独建 `stupig-oss-inventory-{dev,prod}` 用户并绑定 [开发盘点策略](../../../config/ram/stupig-oss-inventory-dev-readonly.json) 或 [生产盘点策略](../../../config/ram/stupig-oss-inventory-prod-readonly.json)，不绑到应用用户上。接手时如果发现应用用户挂了盘点策略，解绑后确认业务不受影响。旧 ACR 的备用 RAM 策略和用户见 [历史盘点](../../../config/ram/CLOUD-AUDIT-2026-11-09.md)。现行镜像交付凭据见第 8 节。
 
 ## 5. 开通短信和图形验证
 
@@ -95,7 +95,9 @@
 
 ## 8. 接上 GitHub、GHCR 和生产发布
 
-1. 先以仓库所有者的 GitHub classic PAT 将空的 bootstrap 镜像推到 `ghcr.io/tangenty42/stupig.tv`，在 Packages 核对包为私有。给两个 PAT 分别授予 `write:packages` 和 `read:packages`，保存为项目 Secret。发布 job 在构建前读回包所有者及可见性，经验证后推送应用与 EMQX。普通与维护部署使用只读 PAT，通过服务器的临时 Docker 配置拉取，完成后清理该配置。
+1. 用仓库所有者的 GitHub 账号创建两个 classic PAT，分别授予 `write:packages` 和 `read:packages`，按下表保存为仓库 Secret。创建写入令牌时核对只选择 Packages 所需权限。[GHCR 登录与令牌权限](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+   - 首次建包时，用写入 PAT 通过 `docker login ghcr.io --username tangenty42 --password-stdin` 登录。在临时构建目录准备一个标记文件，用 `FROM scratch` 和 `COPY` 构建仅含标记文件的镜像，打标签并推送 `ghcr.io/tangenty42/stupig.tv:bootstrap`。包已存在时可跳过这一步。[建包与私有镜像推拉演练](https://github.com/tangenty42/stupig.tv/actions/runs/47292770560)
+   - 在 GitHub Packages 确认包所有者为 `tangenty42`，可见性为 `Private`。发布 job 在构建前核对包所有者和可见性，再推送应用与 EMQX。普通和维护部署使用只读 PAT，通过服务器的临时 Docker 配置拉取，完成后清理该配置。
 2. 在仓库 Settings → Secrets and variables → Actions 中添加下列项目。用服务器控制台或其他可信渠道核实 SSH 主机公钥后再填入 `SSH_KNOWN_HOSTS`。
 
    | 放在哪 | 填什么 |
@@ -105,7 +107,7 @@
 
 3. 给 `main` 的 GitHub Actions 状态检查选 `check`，并启用合并前分支须为最新。核对仓库允许工作流使用的 GitHub 官方 Actions 和 `pnpm/action-setup`。工作流入口见 [Check](../../../.github/workflows/check.yml) 和 [Deploy](../../../.github/workflows/deploy.yml)。
 4. 把 `.env.prod` 的占位符补齐。在本机设置与 GitHub Secret 相同的 `ENV_PASSPHRASE`，执行 `pnpm env:encrypt`、`pnpm env:check`，提交生成的 `.env.prod.gpg`。CI 使用解密后的完整配置做 ESA 预检和发布，交给服务器的运行 env 会移除 ESA 发布凭据。缓存维护凭据和应用签名密钥仍由服务器使用。
-5. 首次空库先用待部署镜像和同一套 env、网络执行完整维护迁移，再启动应用。接管已有库时先备份并在副本预演，按维护发布流程做。应用通过健康门后，使用同一版本发布生产 ESA 函数。空库首次注册站点所有者账号后，由获授权的数据库维护人员设置首个管理员并验收登录：
+5. 首次空库先让 Deploy 生成 `action: initialize` 的预检计划。按[维护发布流程](../3_deliver/AGENT-DESIGN.md#授权维护计划)核对库和计划，再运行 Maintenance Deploy。空库基线包含正文版本触发器，需同时确认 `confirm_maintenance` 和 `confirm_temporary_trigger_creation`。[空库备份与触发器权限](../4_maintain/AGENT-DESIGN.md#备份与恢复) 接管已有库时先备份并在副本预演，按实际计划授权。应用通过健康门后，使用同一版本发布生产 ESA 函数。空库首次注册站点所有者账号后，由获授权的数据库维护人员设置首个管理员并验收登录：
    - 迁移只建结构，不建管理员或开发账号，也没有管理员初始化命令；
    - 站点所有者用可接收验证码的受控号码走正常注册，生产不能开启验证码调试；
    - 核对该用户的 ID、用户名和手机号，只把这一行的 `is_admin` 改为 1、`permissions` 改为 `NULL`（与控制台「设为管理员」相同），再读回确认。管理员拥有全部权限，不用拼权限列表；
