@@ -4,6 +4,7 @@ import type { LoginUser } from '~/composables/useAuth'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
 import { defineStore } from 'pinia'
+import { register_update_uploads } from '../../app-update/work'
 import { accept_attachment_snapshot } from '../attachments/model'
 import { createContentUploadAdmission } from './admission'
 import { createContentUploadResource } from './resource'
@@ -74,6 +75,18 @@ export function useContentUploadsStore(scope: number) {
     }
     // Pinia's own effect scope survives the component that first created it.
     watch(identity_key, reset, { flush: 'sync' })
+    register_update_uploads({
+      blocked() {
+        if (admitting.value || finalizing.size)
+          return '附件正在受理或收尾。请稍后重试刷新'
+        if (admission_error.value && preparations.value.length)
+          return '上传结果尚未确认。请先在附件列表处理，再刷新'
+      },
+      pause() {
+        for (const id of new Set([... active, ... queued]))
+          pause(id)
+      },
+    })
     return { identity_key, snapshot_epoch, enabled, loaded, sessions, reservations, progress, errors, active, queued, finalizing, preparations, can_cancel_preparation, cancel_preparation, busy, resolution, privacy_confirmation, admission_error, admitting, submit, dismiss_resolution, confirm_privacy, dismiss_privacy, has_file, apply_list, start, resume, pause, cancel, reset }
   })()
 }

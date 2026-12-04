@@ -59,7 +59,7 @@
             >
               <template #toolbar-start>
                 <div
-                  class="flex text-xs items-center gap-1"
+                  class="flex flex-wrap items-center gap-1 text-xs"
                   :class="draft_storage_error ? 'text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'"
                 >
                   <MyIcon
@@ -78,6 +78,7 @@
                     :disabled="! tab_writable"
                     @click="confirm_abandon_draft"
                   />
+                  <MyAppUpdateButton @refresh="refresh_version" />
                 </div>
               </template>
               <template #attachments>
@@ -116,6 +117,8 @@
       </div>
     </Transition>
 
+    <MyAppUpdateButton v-if="private_blocked || ! cloud" class="justify-center" @refresh="refresh_version" />
+
     <MyContentDeleteImpact
       v-model:visible="delete_visible" :impact="delete_impact"
       :pending="delete_pending" :disabled="! tab_writable" @confirm="delete_story_confirmed"
@@ -134,13 +137,19 @@
       </template>
     </MyDialog>
 
-    <MyDialog v-model:visible="draft_leave_visible" header="草稿尚未保存">
+    <MyDialog
+      :visible="draft_leave_visible || !! update_failure"
+      :header="draft_leave_visible ? '草稿尚未保存' : '更新版本失败'"
+      :pending="! draft_leave_visible && update_pending"
+      @update:visible="visible => ! visible && stay_on_edit_page()"
+    >
       <p class="text-sm text-slate-600 dark:text-slate-300">
-        有修改还未保存到云端草稿！离开后，这些修改可能丢失！
+        {{ draft_leave_visible ? '有修改还未保存到云端草稿！离开后，这些修改可能丢失！' : update_failure }}
       </p>
       <template #footer>
-        <Button label="离开" severity="danger" text @click="finish_draft_leave(true)" />
-        <Button label="留下" autofocus @click="finish_draft_leave(false)">
+        <Button v-if="draft_leave_visible" label="离开" severity="danger" text @click="finish_draft_leave(true)" />
+        <Button v-else label="重试更新" severity="secondary" text :loading="update_pending" @click="refresh_version" />
+        <Button label="留下" autofocus :disabled="! draft_leave_visible && update_pending" @click="stay_on_edit_page">
           <template #icon>
             <MyIcon name="lucide:check" />
           </template>
@@ -180,6 +189,7 @@ import { attachment_name_illegal_chars, split_attachment_editable_name } from '@
 import { content_name_key } from '@shared/content-reference'
 import { parse_story_html } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
+import { use_app_update } from '~/features/app-update/browser'
 import { content_attachment_drag_file_names } from '~/features/content/attachments/drag'
 import { get_content_attachment_drag_data, get_content_folder_drag_data } from '~/features/content/attachments/drag-transfer'
 import { content_browser_navigation } from '~/features/content/browser-navigation'
@@ -188,6 +198,7 @@ import { format_event_range } from '~/features/content/event'
 
 definePageMeta({
   middleware: 'require-content-draft-auth',
+  update_in_editor_toolbar: true,
   // Remount per story id: setup (story fetch, draft-store init/restore, sync
   // subscriptions) assumes a fresh instance — a reused one would carry the
   // previous story's draft into the create page (and vice versa).
@@ -216,6 +227,23 @@ const editing = useStoryEditing({
   attachment_interaction: content_browser_navigation,
 })
 const { draft_leave_visible, finish_draft_leave } = editing
+const app_update = use_app_update()
+const update_pending = app_update?.pending
+const update_failure = ref('')
+async function refresh_version() {
+  if (! app_update || app_update.pending.value)
+    return
+  if (! app_update.available.value) {
+    update_failure.value = ''
+    return
+  }
+  await app_update.refresh()
+  update_failure.value = app_update.error.value
+}
+function stay_on_edit_page() {
+  update_failure.value = ''
+  finish_draft_leave(false)
+}
 if (import.meta.client) {
   // Match the page key, including transitions to a different draft on the same route record.
   const editing_path = route.path

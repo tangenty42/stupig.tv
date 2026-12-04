@@ -149,6 +149,12 @@ export default defineNuxtConfig({
     public: public_config_defaults,
   },
 
+  experimental: {
+    // Let the update prompt protect drafts and uploads before a full reload.
+    checkOutdatedBuildInterval: false,
+    emitRouteChunkError: 'manual',
+  },
+
   devtools: { enabled: false },
   build: {
     transpile: ['primevue'],

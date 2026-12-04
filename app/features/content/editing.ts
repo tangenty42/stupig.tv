@@ -12,7 +12,7 @@ import { storeToRefs } from 'pinia'
 import { get_error_status } from '~/composables/useApi'
 import { content_attachment_html } from './attachments/drag'
 import { useAttachmentPanel } from './attachments/panel'
-import { watch_draft_beforeunload } from './draft-leave'
+import { flush_draft_before_leaving, watch_draft_beforeunload } from './draft-leave'
 import { draft_random_id, useContentDraftStore } from './draft.store'
 import { useContentStories } from './stories'
 
@@ -196,24 +196,7 @@ export function useStoryEditSession(options: StoryEditSessionOptions) {
     if (! has_unconfirmed_changes())
       return true
     leave_attempt = (async () => {
-      const controller = new AbortController()
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        await Promise.race([
-          store.flush_changes(controller.signal),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, settings.app.content.draft.requestTimeoutMs)
-          }),
-        ])
-      }
-      catch {
-        // The guard uses the current draft state even when a request fails.
-      }
-      finally {
-        clearTimeout(timer)
-        // Stop sending later snapshots. An in-flight receipt can still confirm its own text.
-        controller.abort()
-      }
+      await flush_draft_before_leaving(store.flush_changes, settings.app.content.draft.requestTimeoutMs)
       if (! has_unconfirmed_changes())
         return true
       return new Promise<boolean>((resolve) => {
