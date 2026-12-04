@@ -11,8 +11,8 @@
 
 1. 提交所需 YAML、模板及更新后的 `.env.prod.gpg`，合并到 `main`。Check 通过后自动触发 Deploy；纯文档 main 推送不触发。普通 Deploy 没有手动运行入口。
 2. 在 Deploy 中核对 checkout SHA。它只接收本仓库 `main` 的成功 push Check；若当前 main 已有更新的运行时代码，会拒绝这个旧候选，只有文档差异可继续。回到旧行为按 DESIGN 提交回退改动，保留既有迁移。
-3. runner 解密 env，检查 ESA 目标后构建应用及 EMQX 镜像。应用 tag 为提交 SHA，EMQX 为 `mqtt-<SHA>`；运行配置的 `APP_IMAGE`／`MQTT_IMAGE` 固定到推送后的 digest，`latest`／`mqtt` 只是兼容别名。
-4. 服务器接收候选 env／Compose，拉取镜像并预检完整迁移链。需要维护发布时，旧配置和服务尚未切换，日志会给出计划 ID；可能部分执行的 SQL 会直接要求人工恢复，不能用维护确认绕过。
+3. 发布 job 构建应用及 EMQX 镜像并推送到私有 GHCR 包。应用 tag 为提交 SHA，EMQX 为 `mqtt-<SHA>`。部署 job 重新检查提交、解密 env 并检查 ESA 目标，将运行配置的 `APP_IMAGE`／`MQTT_IMAGE` 固定到推送后的 digest。`latest`／`mqtt` 为兼容别名。
+4. 服务器接收候选 env／Compose，用部署 job 的只读 GHCR token 拉取镜像，清理临时 Docker 配置后预检完整迁移链。需要维护发布时，旧配置和服务尚未切换，日志会给出计划 ID；可能部分执行的 SQL 会直接要求人工恢复，不能用维护确认绕过。
 5. 普通预检通过后切换配置、启动容器，依次检查 broker、应用、公网 HTTP/WSS 和迁移完成回执。全部通过后，runner 才发布同一提交的 ESA 函数。
 
 Deploy 与 Maintenance Deploy 共用串行队列，服务器另有发布锁。不要在它们运行期间手工切换 Compose、镜像或同一 ESA 函数。服务器 Compose 以仓库版本为准，手工改动会被下次发布覆盖。
@@ -37,6 +37,8 @@ gh workflow run maintenance-deploy.yml --ref main -f plan_id='<完整计划 ID>'
 ```
 
 计划绑定候选提交、两个镜像 digest、env／Compose 摘要、原运行版本和配置、数据库身份、完整迁移清单及账本。任一变化导致重新计算的计划不同，就须重新预检并确认新计划；不编辑 `plan.json` 或 `decision.env` 来消除差异。维护工作流不重新构建镜像，也不自动扩大原计划范围。
+
+切换 GHCR 后，使用 ACR digest 的旧维护计划需重新预检。数据库状态允许自动回退时，服务器使用已有的旧镜像和旧 Compose 恢复应用。历史 ACR 镜像和恢复配置至少保留到 GHCR 发布及回退验收完成。
 
 备份适配器的前提、文件和恢复操作见 [SID#1.4 备份与恢复](../4_maintain/AGENT-DESIGN.md#备份与恢复)。执行依据：[Maintenance Deploy](../../../.github/workflows/maintenance-deploy.yml)、[计划与回执校验](../../../scripts/deploy/release.ts)。
 

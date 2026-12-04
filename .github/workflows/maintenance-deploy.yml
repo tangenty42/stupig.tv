@@ -24,6 +24,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   maintenance:
@@ -84,6 +85,12 @@ jobs:
           import { readFileSync, appendFileSync } from 'node:fs'
           const plan = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/approved-plan.json`, 'utf8'))
           if (plan.id !== process.env.PLAN_ID || !/^[a-f\d]{40}$/.test(plan.identity.commit)) process.exit(1)
+          const image = `ghcr.io/${process.env.GITHUB_REPOSITORY.toLowerCase()}`
+          const prefix = `${image}@sha256:`
+          if (![plan.identity.app, plan.identity.mqtt].every(ref => ref?.startsWith(prefix) && /^[a-f\d]{64}$/.test(ref.slice(prefix.length)))) {
+            console.error('Run a fresh Deploy preflight for the GHCR release before approving maintenance.')
+            process.exit(1)
+          }
           appendFileSync(process.env.GITHUB_OUTPUT, `commit=${plan.identity.commit}\n`)
           NODE
 
@@ -123,17 +130,17 @@ jobs:
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_USER: ${{ vars.SSH_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
-          IMAGE: ${{ vars.ACR_IMAGE }}
           MYSQL_BACKUP_CONTAINER: ${{ vars.MYSQL_BACKUP_CONTAINER }}
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           {
             printf 'DEPLOY_EXECUTION_ID=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
             printf 'export CONFIRM_TEMPORARY_TRIGGER_CREATION=%s\n' "$CONFIRM_TEMPORARY_TRIGGER_CREATION"
-            printf 'ACR_USERNAME=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$ACR_USERNAME" | base64 -w0)"
-            printf 'ACR_PASSWORD=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$ACR_PASSWORD" | base64 -w0)"
+            printf 'REGISTRY_USERNAME=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$REGISTRY_USERNAME" | base64 -w0)"
+            printf 'REGISTRY_TOKEN=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$REGISTRY_TOKEN" | base64 -w0)"
             printf 'MYSQL_BACKUP_CONTAINER=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$MYSQL_BACKUP_CONTAINER" | base64 -w0)"
             cat scripts/deploy/remote.sh
           } | ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \

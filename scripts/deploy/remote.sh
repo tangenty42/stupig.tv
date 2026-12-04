@@ -9,8 +9,8 @@
 #
 # 输入（公开参数由远端命令行传入，凭据由 SSH stdin 中的赋值传入）：
 #   DEPLOY_DIR        服务器上 compose 文件与 .env.prod 所在目录
-#   IMAGE             Registry 仓库地址，兼容旧回退时使用默认 latest；运行 env 固定实际 digest
-#   ACR_USERNAME / ACR_PASSWORD                 CI 与主机共用的 Registry 凭据
+#   IMAGE             候选 Registry 仓库地址；运行 env 固定实际 digest
+#   REGISTRY_USERNAME / REGISTRY_TOKEN         本次 workflow 的只读拉取身份
 #   HEALTH_ATTEMPTS / HEALTH_INTERVAL_SECONDS   可选，健康门窗口（默认 72 × 5s = 6 分钟）
 #   SERVICE                                     可选，compose 里的服务名（默认 app），
 #                                               容器用它来解析，不靠容器的实际名字
@@ -23,8 +23,8 @@ set -eu
 
 : "${DEPLOY_DIR:?DEPLOY_DIR 未设置}"
 : "${IMAGE:?IMAGE 未设置}"
-: "${ACR_USERNAME:?ACR_USERNAME 未设置}"
-: "${ACR_PASSWORD:?ACR_PASSWORD 未设置}"
+: "${REGISTRY_USERNAME:?REGISTRY_USERNAME 未设置}"
+: "${REGISTRY_TOKEN:?REGISTRY_TOKEN 未设置}"
 
 ATTEMPTS=${HEALTH_ATTEMPTS:-72}
 INTERVAL=${HEALTH_INTERVAL_SECONDS:-5}
@@ -292,6 +292,7 @@ wait_until_ready() {
 
 previous_container=$(resolve_container)
 previous_image=$(docker inspect --format '{{.Image}}' "$previous_container" 2>/dev/null || true)
+previous_app_ref=$(docker inspect --format '{{.Config.Image}}' "$previous_container" 2>/dev/null || true)
 previous_running=$(docker inspect --format '{{.State.Running}}' "$previous_container" 2>/dev/null || true)
 compose_project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$previous_container" 2>/dev/null || true)
 compose_project=${compose_project:-$(basename "$DEPLOY_DIR")}
@@ -320,10 +321,18 @@ had_compose=0
 writers_stopped=0
 data_started=0
 trigger_restore_pending=0
+registry_config=
+
+clear_registry_auth() {
+  [ -z "$registry_config" ] || {
+    rm -f -- "$registry_config/config.json" && rmdir -- "$registry_config" && registry_config=
+  }
+}
 
 rollback_on_exit() {
   exit_status=$?
   trap - EXIT
+  clear_registry_auth || exit_status=1
   if [ "$trigger_restore_pending" = 1 ]; then
     trap '' HUP INT TERM
     if ! restore_trigger_creation; then
@@ -380,9 +389,12 @@ rollback_on_exit() {
       esac
     fi
     if [ "$rollback_ok" -eq 1 ] && [ "$pull_started" -eq 1 ] && [ -n "$previous_image" ]; then
-      docker tag "$previous_image" "$IMAGE" || rollback_ok=0
+      case "$previous_app_ref" in
+        *@sha256:*) : ;; # The old Compose still references the local digest, possibly in another registry.
+        *) docker tag "$previous_image" "$previous_app_ref" || rollback_ok=0 ;;
+      esac
       if [ "$rollback_ok" -eq 1 ] && { [ "$up_started" -eq 1 ] || { [ "$writers_stopped" -eq 1 ] && [ "$previous_running" = true ]; }; }; then
-        compose up -d --force-recreate || rollback_ok=0
+        compose up -d --force-recreate --pull never || rollback_ok=0
         if [ "$rollback_ok" -eq 1 ] && [ -n "$previous_mqtt_container" ]; then
           wait_until_ready emqx || rollback_ok=0
         fi
@@ -408,8 +420,6 @@ rollback_on_exit() {
   exit "$exit_status"
 }
 trap rollback_on_exit EXIT
-
-printf '%s' "$ACR_PASSWORD" | docker login "${IMAGE%%/*}" -u "$ACR_USERNAME" --password-stdin
 
 # CD 只上传 incoming 文件；切换前先验证候选 .env.prod，并保存完整回滚点。
 umask 077
@@ -442,8 +452,14 @@ if ! candidate_compose config -q; then
   echo '候选配置校验失败，旧配置与容器未切换。' >&2
   exit 1
 fi
+registry_config=$(mktemp -d "$DEPLOY_DIR/.registry-auth-XXXXXXXX")
+# A populated auths map keeps Docker from selecting the host's default credential store.
+printf '{"auths":{"%s":{}}}\n' "${IMAGE%%/*}" > "$registry_config/config.json"
+printf '%s' "$REGISTRY_TOKEN" | DOCKER_CONFIG="$registry_config" docker login "${IMAGE%%/*}" -u "$REGISTRY_USERNAME" --password-stdin
+unset REGISTRY_TOKEN
 pull_started=1
-candidate_compose pull
+DOCKER_CONFIG="$registry_config" candidate_compose pull
+clear_registry_auth
 previous_protocol=legacy
 if [ -f "$previous_env_file" ] && grep -q '^CONTENT_DRAFT_PROTOCOL=cloud-v1$' "$previous_env_file"; then previous_protocol=cloud-v1; fi
 if [ "$DEPLOY_MODE" = maintenance ]; then

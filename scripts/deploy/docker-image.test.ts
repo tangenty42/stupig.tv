@@ -34,7 +34,9 @@ describe('镜像自带的运行期配置注入', () => {
     const compose = parse(read('docker-compose.yml'))
     const broker = compose.services.emqx
     // eslint-disable-next-line no-template-curly-in-string -- Compose expands this literal placeholder, not JavaScript.
-    expect(broker.image).toBe('${MQTT_IMAGE:-${ACR_IMAGE}:mqtt}')
+    expect(compose.services.app.image).toBe('${APP_IMAGE:?APP_IMAGE is required}')
+    // eslint-disable-next-line no-template-curly-in-string -- Compose expands this literal parameter expression.
+    expect(broker.image).toBe('${MQTT_IMAGE:?MQTT_IMAGE is required}')
     // eslint-disable-next-line no-template-curly-in-string -- Preserve Compose's literal default-value expression.
     expect(broker.ports).toEqual(['127.0.0.1:${MQTT_WS_PORT:-8085}:8083', '127.0.0.1:${MQTT_DRAFT_WS_PORT:-8086}:8086'])
     expect(broker.networks).toEqual(['mqtt'])
@@ -168,18 +170,18 @@ describe('部署的健康检查与自愈接线', () => {
     expect(workflow.on.workflow_run).toEqual({ workflows: ['Check'], types: ['completed'], branches: ['main'] })
     // fork 的默认分支也叫 main，仅靠 branches 过滤挡不住 fork PR 的成功 Check；
     // 部署只接受本仓库 push 触发的 Check run。
-    expect(workflow.jobs['build-and-deploy'].if).toBe(
+    expect(workflow.jobs.publish.if).toBe(
       'github.event.workflow_run.conclusion == \'success\''
       + ' && github.event.workflow_run.event == \'push\''
       + ' && github.event.workflow_run.head_repository.full_name == github.repository',
     )
-    expect(workflow.jobs['build-and-deploy'].steps[0].with.ref).toBe('$' + '{{ github.event.workflow_run.head_sha }}')
+    expect(workflow.jobs.publish.steps[0].with.ref).toBe('$' + '{{ github.event.workflow_run.head_sha }}')
   })
 
   it('.env.prod 由 CD 解密推送，服务器上不构建它', () => {
     const workflow = parse(read('.github/workflows/deploy.yml'))
-    const deploy_step = workflow.jobs['build-and-deploy'].steps.find((step: { name?: string }) => step.name === 'Deploy to server')
-    const decrypt_step = workflow.jobs['build-and-deploy'].steps.find((step: { name?: string }) => step.name === 'Decrypt production environment')
+    const deploy_step = workflow.jobs.deploy.steps.find((step: { name?: string }) => step.name === 'Deploy to server')
+    const decrypt_step = workflow.jobs.deploy.steps.find((step: { name?: string }) => step.name === 'Decrypt production environment')
 
     expect(decrypt_step.env.ENV_PASSPHRASE).toBe('$' + '{{ secrets.ENV_PASSPHRASE }}')
     expect(decrypt_step.run).toContain('gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt')

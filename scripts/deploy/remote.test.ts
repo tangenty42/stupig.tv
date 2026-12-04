@@ -22,11 +22,16 @@ const repo_root = join(import.meta.dirname, '../..')
 const script_path = join(repo_root, 'scripts/deploy/remote.sh')
 const mysql_container_id = '1'.repeat(64)
 const trigger_migration = baseline_migration
-const workflow_steps = parse(readFileSync(join(repo_root, '.github/workflows/deploy.yml'), 'utf8')).jobs['build-and-deploy'].steps as {
+interface WorkflowStep {
   name?: string
   env?: Record<string, string>
   run?: string
-}[]
+}
+const workflow = parse(readFileSync(join(repo_root, '.github/workflows/deploy.yml'), 'utf8'))
+const maintenance_workflow = parse(readFileSync(join(repo_root, '.github/workflows/maintenance-deploy.yml'), 'utf8'))
+const publish_steps: WorkflowStep[] = workflow.jobs.publish.steps
+const workflow_steps: WorkflowStep[] = workflow.jobs.deploy.steps
+const maintenance_steps: WorkflowStep[] = maintenance_workflow.jobs.maintenance.steps
 
 /** `sh` is not on PATH on Windows, but Git for Windows ships one. */
 function find_shell(program = 'sh'): string | null {
@@ -103,6 +108,7 @@ case "$1" in
     ;;
   login)
     echo "$*" >> "$STUB_DIR/calls"
+    [ -f "$DOCKER_CONFIG/config.json" ] || exit 1
     cat > "$STUB_DIR/login-password"
     exit 0
     ;;
@@ -147,7 +153,7 @@ case "$1" in
       *" up -d") : > "$STUB_DIR/mqtt-created" ;;
       # 校验送来的 compose：默认通过，STUB_COMPOSE_CONFIG_FAILS 非空则失败
       *"config -q"*) [ -n "\${STUB_COMPOSE_CONFIG_FAILS:-}" ] && exit 1 ;;
-      *" pull"*) [ -n "\${STUB_COMPOSE_PULL_FAILS:-}" ] && exit 1 ;;
+      *" pull"*) [ -f "$DOCKER_CONFIG/config.json" ] && [ -z "\${STUB_COMPOSE_PULL_FAILS:-}" ] || exit 1 ;;
     esac
     exit 0
     ;;
@@ -178,6 +184,7 @@ case "$1" in
       case "$arg" in
         *State.Health*) pop "$STUB_DIR/health_queue"; exit 0 ;;
         *State.Status*) pop "$STUB_DIR/status_queue"; exit 0 ;;
+        *Config.Image*) echo "$STUB_PREVIOUS_APP_REF"; exit 0 ;;
         *.Image*) echo "$STUB_PREVIOUS_IMAGE"; exit 0 ;;
       esac
     done
@@ -197,6 +204,7 @@ interface RunResult {
   output: string
   calls: string[]
   login_password: string | null
+  registry_auth_removed: boolean
   trigger_trust: string
   /** 部署目录里留下什么（compose 换位/备份的断言要看它） */
   files: Record<string, string>
@@ -240,6 +248,7 @@ interface Scenario {
   incoming_env_content?: string | null
   registry_username?: string | null
   registry_password?: string | null
+  previous_app_ref?: string
   deployment_input?: string
 }
 
@@ -293,9 +302,9 @@ function run_deploy(scenario: Scenario): RunResult {
       // Git 的 usr/bin 里，所以连 shell 自己的目录一起挂上（Linux 上就是 /bin）
       PATH: [fakebin, shell_dir, process.env.PATH ?? ''].join(process.platform === 'win32' ? ';' : ':'),
       DEPLOY_DIR: dir,
-      IMAGE: 'registry.example.com/ns/app:latest',
-      ACR_USERNAME: scenario.registry_username === null ? undefined : scenario.registry_username ?? 'registry-user',
-      ACR_PASSWORD: scenario.registry_password === null ? undefined : scenario.registry_password ?? 'registry-secret',
+      IMAGE: 'ghcr.io/fixture/app',
+      REGISTRY_USERNAME: scenario.registry_username === null ? undefined : scenario.registry_username ?? 'registry-user',
+      REGISTRY_TOKEN: scenario.registry_password === null ? undefined : scenario.registry_password ?? 'registry-secret',
       // 采样窗口要短：这里测的是分支，不是真实等待
       HEALTH_ATTEMPTS: '3',
       HEALTH_INTERVAL_SECONDS: '0',
@@ -321,6 +330,7 @@ function run_deploy(scenario: Scenario): RunResult {
       STUB_DOCKER: join(fakebin, 'docker'),
       DEPLOY_SCRIPT: script_path,
       STUB_PREVIOUS_IMAGE: scenario.previous_image ?? '',
+      STUB_PREVIOUS_APP_REF: scenario.previous_app_ref ?? 'registry.example.com/ns/app:latest',
       STUB_PREVIOUS_MQTT_IMAGE: scenario.previous_mqtt_image ?? '',
       STUB_PREVIOUS_MQTT_REF: scenario.previous_mqtt_ref ?? '',
       STUB_CONTAINER_ID: scenario.container_id ?? 'a1b2c3d4e5f6',
@@ -340,9 +350,10 @@ function run_deploy(scenario: Scenario): RunResult {
   }
   const password_path = join(dir, 'login-password')
   const login_password = existsSync(password_path) ? readFileSync(password_path, 'utf8') : null
+  const registry_auth_removed = ! readdirSync(dir).some(name => name.startsWith('.registry-auth-'))
   const trigger_trust = readFileSync(join(dir, 'trigger-trust'), 'utf8').trim()
   rmSync(dir, { recursive: true, force: true })
-  return { status: result.status, output: `${result.stdout}${result.stderr}`, calls, files, login_password, trigger_trust }
+  return { status: result.status, output: `${result.stdout}${result.stderr}`, calls, files, login_password, registry_auth_removed, trigger_trust }
 }
 
 const needs_shell = shell ? describe : describe.skip
@@ -373,7 +384,7 @@ describe('registry identity workflow wiring', () => {
       writeFileSync(join(origin, 'docs', 'notes.txt'), 'notes\n')
       git(['add', '.'])
       git(['commit', '-m', 'docs(deploy): update fixture notes'])
-      const script = workflow_steps.find(step => step.name === 'Reject superseded release sources')!.run!
+      const script = readFileSync(join(repo_root, 'scripts/deploy/check-release-source.sh'), 'utf8')
       const probe = () => spawnSync(workflow_shell!, ['-c', script], { cwd: checkout, encoding: 'utf8', env: { ... process.env, RELEASE_SHA: source } })
       const same_runtime = probe()
       expect(same_runtime.status, same_runtime.stderr).toBe(0)
@@ -390,38 +401,40 @@ describe('registry identity workflow wiring', () => {
   }, 20000)
 
   it.skipIf(! workflow_shell)('parses every ordinary and maintenance shell step', () => {
-    const maintenance = parse(readFileSync(join(repo_root, '.github/workflows/maintenance-deploy.yml'), 'utf8')).jobs.maintenance.steps as typeof workflow_steps
-    for (const step of [... workflow_steps, ... maintenance].filter(step => step.run)) {
+    for (const step of [... publish_steps, ... workflow_steps, ... maintenance_steps].filter(step => step.run)) {
       const result = spawnSync(workflow_shell!, ['-n'], { input: step.run, encoding: 'utf8' })
       expect(result.status, `${step.name}: ${result.stderr}`).toBe(0)
     }
   })
 
   it('builds and publishes the dedicated MQTT target alongside the application', () => {
-    const build = workflow_steps.find(step => step.name === 'Build and push image')!
-    expect(build.run).toContain('docker build --target mqtt -t "$IMAGE:mqtt" -t "$IMAGE:mqtt-$RELEASE_SHA" .')
-    expect(build.run).toContain('docker push "$IMAGE:mqtt"')
-    expect(build.run).toContain('docker push "$IMAGE:mqtt-$RELEASE_SHA"')
-    expect(build.run).toContain('docker image inspect "$IMAGE:$RELEASE_SHA"')
-    expect(build.run).toContain('APP_IMAGE=%s')
-    expect(build.run).toContain('"draft_protocol":"cloud-v1"')
-    expect(build.run).toContain('CONTENT_DRAFT_PROTOCOL=cloud-v1')
+    const publish = readFileSync(join(repo_root, 'scripts/deploy/publish-images.sh'), 'utf8')
+    const prepare = workflow_steps.find(step => step.name === 'Prepare server environment')!
+    expect(publish).toContain('docker build --target mqtt --label "$source" -t "$image:mqtt" -t "$image:mqtt-$RELEASE_SHA" .')
+    expect(publish).toContain('docker push "$image:mqtt-$RELEASE_SHA"')
+    expect(publish).toContain('docker push "$image:$RELEASE_SHA"')
+    expect(publish).toContain('docker image inspect "$image:$RELEASE_SHA"')
+    expect(prepare.run).toContain('APP_IMAGE=%s\\nMQTT_IMAGE=%s')
+    expect(prepare.run).toContain('"draft_protocol":"cloud-v1"')
+    expect(prepare.run).toContain('CONTENT_DRAFT_PROTOCOL=cloud-v1')
   })
 
-  it('uses the same Registry secrets for CI and the host and checks them before building', () => {
-    const check = workflow_steps.find(step => step.name === 'Check registry credentials')!
-    const build = workflow_steps.find(step => step.name === 'Build and push image')!
+  it('isolates GHCR publishing from the jobs that pull to the production host', () => {
+    const build = publish_steps.find(step => step.name === 'Build and push image')!
     const deploy = workflow_steps.find(step => step.name === 'Deploy to server')!
-    expect(workflow_steps.indexOf(check)).toBeGreaterThanOrEqual(0)
-    expect(workflow_steps.indexOf(check)).toBeLessThan(workflow_steps.indexOf(build))
-    expect(workflow_steps.indexOf(check)).toBeLessThan(workflow_steps.indexOf(deploy))
-    expect(build.env).toMatchObject({ ACR_USERNAME: '$' + '{{ secrets.ACR_USERNAME }}', ACR_PASSWORD: '$' + '{{ secrets.ACR_PASSWORD }}' })
+    const maintenance = maintenance_steps.find(step => step.name === 'Execute the approved maintenance plan')!
+    const token = '$' + '{{ github.token }}'
+    expect(workflow.jobs.publish.permissions.packages).toBe('write')
+    expect(workflow.jobs.deploy.permissions.packages).toBe('read')
+    expect(maintenance_workflow.permissions.packages).toBe('read')
+    expect(build.env?.REGISTRY_TOKEN).toBe(token)
+    expect(deploy.env?.REGISTRY_TOKEN).toBe(token)
+    expect(maintenance.env?.REGISTRY_TOKEN).toBe(token)
     expect(build.env!.RELEASE_SHA).toBe('$' + '{{ github.event.workflow_run.head_sha }}')
-    expect(build.env).toMatchObject(check.env!)
-    expect(deploy.env).toMatchObject(check.env!)
-    expect(deploy.env).not.toHaveProperty('ACR_PULL_USERNAME')
-    expect(deploy.env).not.toHaveProperty('ACR_PULL_PASSWORD')
-    expect(deploy.run).not.toMatch(/secrets\.ACR_(?:USERNAME|PASSWORD)/)
+    expect(workflow.jobs.deploy.needs).toBe('publish')
+    for (const steps of [publish_steps, workflow_steps]) {
+      expect(steps.find(step => step.name === 'Reject superseded release sources')?.run).toBe('bash scripts/deploy/check-release-source.sh')
+    }
     expect(deploy.run).toContain('cat scripts/deploy/remote.sh')
     expect(deploy.run).toContain('} | ssh')
   })
@@ -432,36 +445,22 @@ needs_shell('registry credential transport', () => {
     PATH: [shell?.replace(/[/\\][^/\\]+$/, '') ?? '', process.env.PATH ?? ''].join(process.platform === 'win32' ? ';' : ':'),
     SystemRoot: process.env.SystemRoot,
   }
-  const credentials = { ACR_USERNAME: 'registry-user', ACR_PASSWORD: 'registry-password' }
-  const check_script = workflow_steps.find(step => step.name === 'Check registry credentials')!.run!
-
-  it('accepts one complete Registry identity without separate pull credentials', () => {
-    const result = spawnSync(shell!, ['-c', check_script], { env: { ... shell_environment, ... credentials }, encoding: 'utf8' })
-    expect(result.status).toBe(0)
-    expect(result.stdout).toBe('')
-  })
-
-  it.each(Object.keys(credentials))('rejects an empty %s before deployment', (key) => {
-    const result = spawnSync(shell!, ['-c', check_script], { env: { ... shell_environment, ... credentials, [key]: '' }, encoding: 'utf8' })
-    expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain(`Missing ${key}`)
-    expect(result.stdout).toBe('')
-  })
-
-  it('preserves quotes, spaces and shell metacharacters through the actual SSH stdin prefix', () => {
-    const run = workflow_steps.find(step => step.name === 'Deploy to server')!.run!
-    const stream = run.match(/^\{\n[\s\S]*?^\} \| ssh/m)?.[0]
+  const username = 'registry-user'
+  const deploy = workflow_steps.find(step => step.name === 'Deploy to server')!
+  const maintenance = maintenance_steps.find(step => step.name === 'Execute the approved maintenance plan')!
+  it.each([deploy, maintenance])('preserves credentials through SSH stdin in $name', ({ run }) => {
+    const stream = run!.match(/^\{\n[\s\S]*?^\} \| ssh/m)?.[0]
     expect(stream).toBeDefined()
     const password = 'pull \' " $HOME $(printf injected) `printf injected` \\ !'
     // Replace only script output/SSH with a receiver probe; execute the workflow's
     // actual encoding and shell assignment, without touching a host or Docker.
-    const probe = 'printf %s "$ACR_USERNAME" | base64 -w0; printf "\\n"; printf %s "$ACR_PASSWORD" | base64 -w0; printf "\\n"'
+    const probe = 'printf %s "$REGISTRY_USERNAME" | base64 -w0; printf "\\n"; printf %s "$REGISTRY_TOKEN" | base64 -w0; printf "\\n"'
     const command = `cat() { printf '%s' "$REMOTE_PROBE"; }\n${stream!.replace(/\| ssh$/, '| sh')}`
     const result = spawnSync(shell!, ['-c', command], {
-      env: { ... shell_environment, ACR_USERNAME: credentials.ACR_USERNAME, ACR_PASSWORD: password, REMOTE_PROBE: probe }, encoding: 'utf8',
+      env: { ... shell_environment, REGISTRY_USERNAME: username, REGISTRY_TOKEN: password, REMOTE_PROBE: probe }, encoding: 'utf8',
     })
     expect(result.status).toBe(0)
-    expect(result.stdout).toBe(`${Buffer.from(credentials.ACR_USERNAME).toString('base64')}\n${Buffer.from(password).toString('base64')}\n`)
+    expect(result.stdout).toBe(`${Buffer.from(username).toString('base64')}\n${Buffer.from(password).toString('base64')}\n`)
     expect(result.stderr).toBe('')
   })
 })
@@ -696,15 +695,16 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.output).toContain('已完整回滚')
   })
 
-  it('restores a compatible cloud release by digest without trying to tag a digest destination', () => {
+  it('restores a compatible release from the old registry using its local digests', () => {
     const pinned = `registry.example.com/ns/app@sha256:${'a'.repeat(64)}`
-    const result = run_deploy({ statuses: ['exited', 'running'], healths: ['unhealthy', 'healthy'], previous_image: 'sha256:old-app',
+    const result = run_deploy({ statuses: ['exited', 'running'], healths: ['unhealthy', 'healthy'], previous_image: 'sha256:old-app', previous_app_ref: pinned,
       previous_mqtt_image: 'sha256:old-mqtt', previous_mqtt_ref: pinned,
       env_content: `APP_IMAGE=${pinned}\nMQTT_IMAGE=${pinned}\nCONTENT_DRAFT_PROTOCOL=cloud-v1\n`,
       incoming_env_content: 'APP_PORT=3042\nCONTENT_DRAFT_PROTOCOL=cloud-v1\n' })
     expect(result.status).not.toBe(0)
     expect(result.output).toContain('已完整回滚')
-    expect(result.calls).not.toContain(`tag sha256:old-mqtt ${pinned}`)
+    expect(result.calls.filter(call => call.startsWith('tag '))).toEqual([])
+    expect(result.calls).toContain('compose --env-file .env.prod up -d --force-recreate --pull never')
     expect(result.files['.env.prod']).toContain(`MQTT_IMAGE=${pinned}`)
   })
 
@@ -733,13 +733,14 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.calls.some(call => call.startsWith('image prune'))).toBe(false)
   })
 
-  it('logs Docker in with the shared Registry identity and sends the exact password through stdin', () => {
+  it('logs Docker in for the candidate pull and removes the temporary registry config', () => {
     const password = 'pull \' " $HOME $(printf injected) `printf injected` \\ !'
     const result = run_deploy({ statuses: ['running'], healths: ['healthy'], registry_password: password })
     expect(result.status).toBe(0)
-    expect(result.calls).toContain('login registry.example.com -u registry-user --password-stdin')
+    expect(result.calls).toContain('login ghcr.io -u registry-user --password-stdin')
     expect(result.login_password).toBe(password)
     expect(result.output).not.toContain(password)
+    expect(result.registry_auth_removed).toBe(true)
   }, 15_000)
 
   it.each(['registry_username', 'registry_password'] as const)('rejects missing %s before Docker/config changes', (field) => {
@@ -776,7 +777,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.files['.env']).toBe(old)
     expect(result.files['.env.prod']).toBeUndefined()
     expect(result.files['docker-compose.yml']).toBe('old-compose\n')
-    expect(result.calls).toContain('compose --env-file .env up -d --force-recreate')
+    expect(result.calls).toContain('compose --env-file .env up -d --force-recreate --pull never')
     expect(result.output).toContain('已完整回滚')
   }, 15_000)
 
@@ -872,7 +873,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
 
     expect(result.status).not.toBe(0)
     expect(result.calls).toContain('tag sha256:old registry.example.com/ns/app:latest')
-    expect(result.calls).toContain('compose --env-file .env.prod up -d --force-recreate')
+    expect(result.calls).toContain('compose --env-file .env.prod up -d --force-recreate --pull never')
     expect(result.output).toContain('已完整回滚')
     expect(result.files['.env.prod']).toContain('DEPLOYMENT_ENV=old')
     expect(result.files['.env.prod.bak']).toBe('APP_PORT=3042\nDEPLOYMENT_ENV=old\n')
@@ -936,7 +937,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
 
     expect(result.status).not.toBe(0)
     expect(result.calls).toContain('tag sha256:old registry.example.com/ns/app:latest')
-    expect(result.calls).toContain('compose --env-file .env.prod up -d --force-recreate')
+    expect(result.calls).toContain('compose --env-file .env.prod up -d --force-recreate --pull never')
     expect(result.output).toContain('已完整回滚')
     expect(result.files['.env.prod']).toContain('DEPLOYMENT_ENV=old')
     expect(result.files['docker-compose.yml']).toBe('old-compose\n')

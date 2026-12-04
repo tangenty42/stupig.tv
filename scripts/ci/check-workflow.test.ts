@@ -44,7 +44,7 @@ describe('documentation-only CI and deployment', () => {
     expect(deploy.on.workflow_run).toEqual({ workflows: ['Check'], types: ['completed'], branches: ['main'] })
     // branches: [main] 过滤的是触发 run 的 head 分支名，fork 的默认分支也叫 main；
     // 只有 push 事件且来源为本仓库的成功 Check 才能触发部署。
-    expect(deploy.jobs['build-and-deploy'].if).toBe(
+    expect(deploy.jobs.publish.if).toBe(
       'github.event.workflow_run.conclusion == \'success\''
       + ' && github.event.workflow_run.event == \'push\''
       + ' && github.event.workflow_run.head_repository.full_name == github.repository',
@@ -59,7 +59,7 @@ describe('documentation-only CI and deployment', () => {
     { event: 'push', owner: 'owner/repo', conclusion: 'failure', allow: false },
   ])('rejects untrusted workflow events %#', ({ event, owner, conclusion, allow }) => {
     const github = { repository: 'owner/repo', event: { workflow_run: { event, conclusion, head_repository: { full_name: owner } } } }
-    expect(runInNewContext(deploy.jobs['build-and-deploy'].if, { github })).toBe(allow)
+    expect(runInNewContext(deploy.jobs.publish.if, { github })).toBe(allow)
   })
 
   const gate = check.jobs.check
