@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { runtime_environment } from './runtime-env'
 
 describe('server runtime environment', () => {
-  it('removes all publisher assignments while preserving every other value', () => {
+  it('removes publisher assignments and the old ACR address while preserving application values', () => {
     const source = [
       'MYSQL_PASSWORD="a # b"',
       'ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID=publisher',
       'export ALIYUN_ESA_PUBLISH_ACCESS_KEY_SECRET="secret\nsecond line"',
       'ALIYUN_ESA_PUBLISH_FUTURE_KEY=another',
       'ALIYUN_ESA_AUTH_KEY=application-auth',
+      'ACR_IMAGE=legacy.example.com/ns/app',
       'CUSTOM="first\nALIYUN_ESA_PUBLISH_NOT_AN_ASSIGNMENT=value\nlast"',
       '',
     ].join('\r\n')

@@ -8,17 +8,17 @@ import { parse } from 'yaml'
 describe('production publication workflow', () => {
   it('pins actions and limits the workflow token to repository reads', () => {
     const workflow = parse(readFileSync('.github/workflows/deploy.yml', 'utf8'))
-    const steps = workflow.jobs['build-and-deploy'].steps as { uses?: string }[]
+    const steps = [... workflow.jobs.publish.steps, ... workflow.jobs.deploy.steps] as { uses?: string }[]
     expect(workflow.permissions).toEqual({ contents: 'read' })
     for (const step of steps.filter(step => step.uses))
       expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[a-f\d]{40}$/)
   })
 
-  it('rejects missing and mismatched SSH host entries before building', () => {
+  it('rejects missing and mismatched SSH host entries before opening a deployment SSH session', () => {
     const workflow = parse(readFileSync('.github/workflows/deploy.yml', 'utf8'))
-    const steps = workflow.jobs['build-and-deploy'].steps as { name?: string, run?: string, env?: Record<string, string> }[]
+    const steps = workflow.jobs.deploy.steps as { name?: string, run?: string, env?: Record<string, string> }[]
     const preflight = steps.find(step => step.name === 'Check SSH host identity')!
-    expect(steps.indexOf(preflight)).toBeLessThan(steps.findIndex(step => step.name === 'Build and push image'))
+    expect(steps.indexOf(preflight)).toBeLessThan(steps.findIndex(step => step.name === 'Deploy to server'))
     expect(preflight.env?.SSH_KNOWN_HOSTS).toBe('$' + '{{ secrets.SSH_KNOWN_HOSTS }}')
     const deploy = steps.find(step => step.name === 'Deploy to server')!
     expect(deploy.run).toContain('StrictHostKeyChecking yes')
@@ -46,7 +46,7 @@ describe('production publication workflow', () => {
 
   it('preflights before deploying the app, publishes after its health gate, and always cleans plaintext', () => {
     const workflow = parse(readFileSync('.github/workflows/deploy.yml', 'utf8'))
-    const steps = workflow.jobs['build-and-deploy'].steps as { name?: string, run?: string, if?: string, with?: Record<string, unknown> }[]
+    const steps = workflow.jobs.deploy.steps as { name?: string, run?: string, if?: string, with?: Record<string, unknown> }[]
     const index = (name: string) => steps.findIndex(step => step.name === name)
     expect(workflow.concurrency['cancel-in-progress']).toBe(false)
     expect(index('Decrypt production environment')).toBeLessThan(index('Check production ESA target'))
@@ -54,7 +54,7 @@ describe('production publication workflow', () => {
     expect(index('Check production ESA target')).toBeLessThan(index('Deploy to server'))
     expect(index('Prepare server environment')).toBeGreaterThan(index('Check production ESA target'))
     expect(index('Prepare server environment')).toBeLessThan(index('Deploy to server'))
-    expect(steps[index('Prepare server environment')]?.run).toBe('pnpm exec tsx scripts/deploy/runtime-env.ts')
+    expect(steps[index('Prepare server environment')]?.run).toContain('pnpm exec tsx scripts/deploy/runtime-env.ts')
     expect(steps[index('Check production ESA target')]?.run).toBe('pnpm esa:deploy:prod --check')
     expect(steps[index('Deploy to server')]?.run).toContain('cat scripts/deploy/remote.sh')
     expect(steps[index('Deploy to server')]?.run).toContain('sh scripts/deploy/stage-env.sh .env.prod.runtime')

@@ -9,7 +9,7 @@
 
 services:
   app:
-    image: ${APP_IMAGE:-${ACR_IMAGE}:latest}
+    image: ${APP_IMAGE:?APP_IMAGE is required}
     # 固定容器名：1panel 定时任务靠它 docker exec 跑维护脚本
     container_name: stupig-tv
     restart: unless-stopped
@@ -46,7 +46,7 @@ services:
       start_period: 120s
 
   emqx:
-    image: ${MQTT_IMAGE:-${ACR_IMAGE}:mqtt}
+    image: ${MQTT_IMAGE:?MQTT_IMAGE is required}
     restart: unless-stopped
     environment:
       EMQX_NODE__NAME: stupig@127.0.0.1

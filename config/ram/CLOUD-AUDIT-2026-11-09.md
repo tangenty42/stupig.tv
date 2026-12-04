@@ -82,9 +82,9 @@ OSS 策略按桶隔离，对象读写限于本环境的业务前缀，允许列�
 ## 生产首次上线
 
 1. 准备 Linux、Docker、Compose、部署账号可写的 `DEPLOY_DIR` 和现存的 `EXTERNAL_DOCKER_NETWORK`。准备 MySQL 8.4 专用库和账号（CRUD 与迁移所需 DDL，`utf8mb4`／`utf8mb4_unicode_ci`，连接用 UTC）及受限网络上的带密码 Redis。EMQX 由生产 Compose 启动。主站 HTTPS 反代至应用回环端口（`APP_PORT` 默认 3042），保留 Cookie、POST 和转发头，API 与授权回调禁用缓存。`/mqtt` 和 `/mqtt-drafts` 分别反代到两个 WebSocket listener，两者上游路径均为 `/mqtt`。生产 ESA 直接回调主站的 `/api/hooks/esa/authorize`。[生产服务器与数据库](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#7-准备生产服务器) · [MQTT WSS 反代](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#mqtt-wss-反代)
-2. 在 ACR 个人版准备命名空间和私有镜像仓库，CI 推送应用及 EMQX 镜像。GitHub 仓库 Variables 配置 `ACR_IMAGE`（无 tag）、`SSH_HOST`、`SSH_PORT`、`SSH_USER`、`DEPLOY_DIR`，维护备份可按需填 `MYSQL_BACKUP_CONTAINER`。仓库 Secrets 配置 `ACR_USERNAME`、`ACR_PASSWORD`（CI 和主机共用 Registry 凭据）、`SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`（经独立渠道核实的主机公钥）和 `ENV_PASSPHRASE`。给 `main` 配置 GitHub Actions 的必需状态 `check`，要求分支为最新。[GitHub 与 ACR](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#8-接上-githubacr-和生产发布)
+2. 在 ACR 个人版准备命名空间和私有镜像仓库，CI 推送应用及 EMQX 镜像。GitHub 仓库 Variables 配置 `ACR_IMAGE`（无 tag）、`SSH_HOST`、`SSH_PORT`、`SSH_USER`、`DEPLOY_DIR`，维护备份可按需填 `MYSQL_BACKUP_CONTAINER`。仓库 Secrets 配置 `ACR_USERNAME`、`ACR_PASSWORD`（CI 和主机共用 Registry 凭据）、`SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`（经独立渠道核实的主机公钥）和 `ENV_PASSPHRASE`。给 `main` 配置 GitHub Actions 的必需状态 `check`，要求分支为最新。[现行镜像仓库初配](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#8-接上-githubghcr-和生产发布)
 3. 用 `pnpm env:build:prod` 生成并填好 `.env.prod`，两个调试开关设为 `false`，`ACR_IMAGE` 与仓库 Variable 一致。执行 `pnpm env:encrypt` 和 `pnpm env:check`，交付 `.env.prod.gpg`。加密口令与 GitHub Secret 相同。CI 解密后做 ESA 预检，发往服务器的运行配置会移除 `ALIYUN_ESA_PUBLISH_*`，仍保留应用所需的缓存维护凭据和链接鉴权密钥。[生产密文](../../docs/1_workflows/1_develop/AGENT-DESIGN.md#生产密文与提交钩子) · [部署工作流](../../.github/workflows/deploy.yml)
-4. 首次空库先按维护流程执行完整迁移；已有数据先备份并在副本预演。应用启动并通过健康门后发布生产 ESA 函数。空库通过正常注册建立站点所有者，由获授权的数据库维护人员按清单设置首个管理员，重新登录验收后开放流量。[迁移流程](../../docs/1_workflows/4_maintain/AGENT-DESIGN.md#迁移查询与失败恢复) · [首个管理员](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#8-接上-githubacr-和生产发布)
+4. 首次空库先按维护流程执行完整迁移；已有数据先备份并在副本预演。应用启动并通过健康门后发布生产 ESA 函数。空库通过正常注册建立站点所有者，由获授权的数据库维护人员按清单设置首个管理员，重新登录验收后开放流量。[迁移流程](../../docs/1_workflows/4_maintain/AGENT-DESIGN.md#迁移查询与失败恢复) · [首个管理员](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#8-接上-githubghcr-和生产发布)
 
 ## 首次验收
 

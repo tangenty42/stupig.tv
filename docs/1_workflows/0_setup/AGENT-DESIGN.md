@@ -93,15 +93,15 @@
 
 应用容器中的回环地址指向应用自身。宿主机或 host 网络反代使用宿主机回环端口，bridge 反代接入应用外部网络后可用 `stupig-tv:<APP_PORT>`。保留其他项目的网络与服务。禁用旧 `cleanup --delete` cron，后台任务随应用运行时停用旧任务执行器。
 
-## 8. 接上 GitHub、ACR 和生产发布
+## 8. 接上 GitHub、GHCR 和生产发布
 
-1. 在 ACR 个人版建命名空间和私有仓库。把完整镜像地址（`Registry 域名/命名空间/仓库名`，无 tag）填进 `.env.prod` 和 GitHub 仓库 Variable `ACR_IMAGE`。当前使用广州 `tangenty42/stupig-tv`。CI 用同一 Registry 凭据推送应用和 EMQX 镜像，生产主机用它拉取镜像。Registry 固定密码从 ACR 取得。
+1. 先以仓库所有者的 GitHub classic PAT 将空的 bootstrap 镜像推到 `ghcr.io/tangenty42/stupig.tv`，在 Packages 核对包为私有。给两个 PAT 分别授予 `write:packages` 和 `read:packages`，保存为项目 Secret。发布 job 在构建前读回包所有者及可见性，经验证后推送应用与 EMQX。普通与维护部署使用只读 PAT，通过服务器的临时 Docker 配置拉取，完成后清理该配置。
 2. 在仓库 Settings → Secrets and variables → Actions 中添加下列项目。用服务器控制台或其他可信渠道核实 SSH 主机公钥后再填入 `SSH_KNOWN_HOSTS`。
 
    | 放在哪 | 填什么 |
    | --- | --- |
-   | Repository Secrets | `ACR_USERNAME`、`ACR_PASSWORD`、`SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`、`ENV_PASSPHRASE` |
-   | Repository Variables | `ACR_IMAGE`、`SSH_HOST`、`SSH_PORT`、`SSH_USER`、`DEPLOY_DIR`，维护备份按需填 `MYSQL_BACKUP_CONTAINER` |
+   | Repository Secrets | `GHCR_PUSH_TOKEN`、`GHCR_PULL_TOKEN`、`SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`、`ENV_PASSPHRASE` |
+   | Repository Variables | `SSH_HOST`、`SSH_PORT`、`SSH_USER`、`DEPLOY_DIR`，维护备份按需填 `MYSQL_BACKUP_CONTAINER` |
 
 3. 给 `main` 的 GitHub Actions 状态检查选 `check`，并启用合并前分支须为最新。核对仓库允许工作流使用的 GitHub 官方 Actions 和 `pnpm/action-setup`。工作流入口见 [Check](../../../.github/workflows/check.yml) 和 [Deploy](../../../.github/workflows/deploy.yml)。
 4. 把 `.env.prod` 的占位符补齐。在本机设置与 GitHub Secret 相同的 `ENV_PASSPHRASE`，执行 `pnpm env:encrypt`、`pnpm env:check`，提交生成的 `.env.prod.gpg`。CI 使用解密后的完整配置做 ESA 预检和发布，交给服务器的运行 env 会移除 ESA 发布凭据。缓存维护凭据和应用签名密钥仍由服务器使用。
@@ -116,7 +116,7 @@
 1. 用两个环境各自的 OSS 身份检查本桶可访问、跨环境拒绝。从该环境的页面上传一个测试附件，在浏览器『网络』面板检查发往 OSS 的请求。首次 `OPTIONS` 预检应成功，`Access-Control-Allow-Origin` 与页面来源一致，`Access-Control-Allow-Methods` 包含 `PUT`。随后分片 `PUT` 应成功，前端能读到 `ETag` 并完成上传。再验证图片保存和可恢复删除。
 2. 跑两边的 `pnpm esa:deploy:dev --check` 和 `pnpm esa:deploy:prod --check`，确认函数和路由指向对的目标。还要看输出中的 `variables`：当前工具会报告回调地址等明文变量的差异，即使显示 `check: passed`，也要处理 `value-mismatch`；加密变量只能确认存在和类型。
 3. 用测试附件验证冷读、缓存命中、HEAD、Range、不同文件名和图片跨域读取。再试无签名、会话撤销以及回调不可用，确认即使已缓存也拒绝交付。生产预热在这些检查通过后单独启用。
-4. 验证生产首页与当前代码的 `/api/hooks/healthz`、两条 WSS 连接及各自的订阅权限、受控号码的短信和图形验证、ACR 推拉、首个管理员登录。生产验收前先确认应用、反代和 ESA 回调使用同一套路由。
+4. 验证生产首页与当前代码的 `/api/hooks/healthz`、两条 WSS 连接及各自的订阅权限、受控号码的短信和图形验证、GHCR 推拉、首个管理员登录。生产验收前先确认应用、反代和 ESA 回调使用同一套路由。
 
 ## 初配字段与反代示例
 
@@ -141,7 +141,7 @@
 | aliyun.captcha.appKey | ALIYUN_DYPNS_CAPTCHA_APP_KEY | 图形验证产品密钥，非 RAM key |
 | app.auth.jwt.secret | JWT_SECRET | 至少 32 字符，轮换影响既有令牌 |
 | app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发默认 true；生产必须 false，loader 会拒绝生产 debug |
-| Compose | ACR_IMAGE、EXTERNAL_DOCKER_NETWORK | 镜像地址不带 tag；外部网络须存在 |
+| Compose | EXTERNAL_DOCKER_NETWORK | 外部网络须存在 |
 | Compose / 发布回执 | APP_IMAGE、MQTT_IMAGE、CONTENT_DRAFT_PROTOCOL | Deploy 推送提交 SHA tag 并固定到实际 RepoDigest；cloud-v1 阻止跨回旧正文协议的自动恢复 |
 | 开发依赖 | MYSQL_DEV_ROOT_PASSWORD、PHPMYADMIN_DEV_PORT、EMQX_DEV_DASHBOARD_PORT | 本地容器和诊断 |
 | devAuthTunnel | DEV_FRP_TOKEN | 仅开发 launcher，不下发浏览器 |
@@ -281,11 +281,10 @@ location /mqtt-drafts {
 
 | 类型 | 名称 | 内容 |
 | --- | --- | --- |
-| Variable | `ACR_IMAGE` | 完整 `registry/namespace/repository`，不带 tag；与生产 env 中同名项一致 |
 | Variable | `SSH_HOST`、`SSH_PORT`、`SSH_USER` | 可从 GitHub runner 访问的服务器及部署账号 |
 | Variable | `DEPLOY_DIR` | 服务器上已经创建、部署账号可写的绝对目录 |
 | Variable | `MYSQL_BACKUP_CONTAINER` | 可选，维护备份使用的同主机 MySQL 容器名；省略时取应用 DB host |
-| Secret | `ACR_USERNAME`、`ACR_PASSWORD` | CI 推送与服务器拉取共用的 Registry 登录凭据；当前沿用 Tangenty 的 ACR 固定密码 |
+| Secret | `GHCR_PUSH_TOKEN`、`GHCR_PULL_TOKEN` | 仓库所有者的 classic PAT，分别授予 `write:packages` 和 `read:packages` |
 | Secret | `SSH_PRIVATE_KEY` | 部署账号对应私钥 |
 | Secret | `SSH_KNOWN_HOSTS` | 经独立渠道核实的 SSH 主机公钥，采用 OpenSSH known_hosts 格式，含主机名和端口 |
 | Secret | `ENV_PASSPHRASE` | 解密已提交 `.env.prod.gpg` 的口令 |

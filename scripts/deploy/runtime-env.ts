@@ -5,14 +5,15 @@ import { parse } from 'dotenv'
 import { collect_assignments } from '../env/build'
 
 const publisher_prefix = 'ALIYUN_ESA_PUBLISH_'
+const runner_only = (key: string) => key.startsWith(publisher_prefix) || key === 'ACR_IMAGE'
 
-/** Preserve application settings verbatim while keeping publisher credentials on the runner. */
+/** Preserve application settings while excluding publisher credentials and legacy registry configuration. */
 export function runtime_environment(source: string) {
   const lines = source.split(/\r?\n/)
   const assignments = collect_assignments(source, 'production environment')
   const removed = new Set<number>()
   for (const assignment of assignments) {
-    if (assignment.key.startsWith(publisher_prefix)) {
+    if (runner_only(assignment.key)) {
       for (let index = assignment.start_line; index <= assignment.end_line; index ++)
         removed.add(index)
     }
@@ -21,11 +22,11 @@ export function runtime_environment(source: string) {
   const original = parse(source)
   const runtime = parse(result)
   for (const [key, value] of Object.entries(original)) {
-    if (key.startsWith(publisher_prefix) ? Object.hasOwn(runtime, key) : runtime[key] !== value)
+    if (runner_only(key) ? Object.hasOwn(runtime, key) : runtime[key] !== value)
       throw new Error('Cannot safely separate the production environment')
   }
   for (const [key, value] of Object.entries(runtime)) {
-    if (key.startsWith(publisher_prefix) || original[key] !== value)
+    if (runner_only(key) || original[key] !== value)
       throw new Error('Cannot safely separate the production environment')
   }
   return result
