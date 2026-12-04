@@ -94,7 +94,7 @@
 | --- | --- |
 | `name_conflict`、`reserved` | 只重试 / 跳过 / 自动编号 |
 | `invalid_name` | 只重试 / 跳过 / 清洗 |
-| `redacted` | 旧删减版机制专用，LAW 已删去，待第二步移除（见 `5_images` 的 AGENT） |
+| `redacted` | 历史请求字段，用于保持旧请求指纹并回放回执。新受理不产生此冲突 |
 | `source_busy`、`other` | 只重试 / 跳过 |
 
 - 有冲突则整批不处理，抛 `BATCH_REJECTED`；

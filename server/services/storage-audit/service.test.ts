@@ -150,14 +150,25 @@ function fixture(override = {}) {
 describe('bucket reconciliation', () => {
   it('checks every attachment role, avatars and configured static assets, without downloading bodies', async () => {
     const f = fixture({ staticKeys: ['imgs/logo.svg'] })
-    f.state.files.push({ id: 1, object_key: 'content/att/a', original_key: 'content/att/original', display_key: 'content/att/webp', fallback_key: null, redacted_display_key: 'content/att/redacted', redacted_fallback_key: null, file_size: 3 })
+    f.state.files.push({ id: 1, object_key: 'content/att/a', original_key: 'content/att/original', display_key: 'content/att/webp', fallback_key: 'content/att/jpeg', file_size: 3 })
     f.state.users.push({ id: 1, avatar_file: '1.png' })
-    for (const key of ['content/att/a', 'content/att/original', 'content/att/webp', 'content/att/redacted', 'avatar/1.png', 'imgs/logo.svg']) f.add(key)
+    for (const key of ['content/att/a', 'content/att/original', 'content/att/webp', 'content/att/jpeg', 'avatar/1.png', 'imgs/logo.svg']) f.add(key)
     await f.auditor.sweep()
     expect(f.state.target.phase).toBe('completed')
     expect(f.state.target.references_checked).toBe(6)
     expect(f.state.target.objects_checked).toBe(6)
     expect(f.open()).toEqual([])
+  })
+
+  it.each([4, 5])('resumes from retired role cursor %s and reaches the next attachment', async (role_cursor) => {
+    const f = fixture()
+    Object.assign(f.state.target, { phase: 'attachments', row_cursor: 1, role_cursor, cycle_id: 'previous' })
+    f.state.files.push({ id: 1, object_key: 'content/att/previous' }, { id: 2, object_key: 'content/att/next' })
+    f.add('content/att/previous')
+    f.add('content/att/next')
+    await f.auditor.sweep()
+    expect(f.state.target.phase).toBe('completed')
+    expect(f.storage.head_object).toHaveBeenCalledWith('content/att/next')
   })
 
   it('reports missing, wrong-size and public objects while retaining error distinctions', async () => {

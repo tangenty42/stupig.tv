@@ -17,7 +17,7 @@ export type AuditPool = Pick<Pool, 'execute' | 'getConnection'>
 export function audit_destination(bucket: string, endpoint: string) {
   return createHash('sha256').update(JSON.stringify([bucket, new URL(endpoint).origin])).digest('hex')
 }
-export const audit_roles = ['object_key', 'original_key', 'display_key', 'fallback_key', 'redacted_display_key', 'redacted_fallback_key'] as const
+export const audit_roles = ['object_key', 'original_key', 'display_key', 'fallback_key'] as const
 export const audit_key = (key: Buffer | string | null) => key === null ? '' : key.toString()
 
 export function create_audit_repository(pool: AuditPool, destination: { bucket: string, endpoint: string }, lease_seconds: number) {
@@ -103,7 +103,7 @@ export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: {
         return { size: null }
       const [files] = await pool.execute<RowDataPacket[]>(`SELECT IF(object_key=?,file_size,NULL) AS expected_size FROM content_story_attachments
         WHERE storage_provider='aliyun' AND is_folder=0 AND story_id IS NOT NULL
-        AND (object_key=? OR original_key=? OR display_key=? OR fallback_key=? OR redacted_display_key=? OR redacted_fallback_key=?) LIMIT 1`, [key, key, key, key, key, key, key])
+        AND (object_key=? OR original_key=? OR display_key=? OR fallback_key=?) LIMIT 1`, [key, key, key, key, key])
       if (files.length)
         return { size: files[0]!.expected_size === null ? null : Number(files[0]!.expected_size) }
       if (key.startsWith('avatar/')) {
@@ -152,8 +152,10 @@ export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: {
       if (! row)
         return null
       const slot = Number(row.id) === Number(state.row_cursor) ? Number(state.role_cursor) : 0
-      const last = slot === audit_roles.length - 1
-      return { key: row[audit_roles[slot]!] as string | null,
+      // Older audit cycles can resume at one of the two retired role slots.
+      const last = slot >= audit_roles.length - 1
+      const role = audit_roles[slot]
+      return { key: role === undefined ? null : row[role] as string | null,
         next: { ... state, row_cursor: Number(row.id) + (last ? 1 : 0), role_cursor: last ? 0 : slot + 1 } as AuditState }
     },
     async next_finding(state: AuditState) {

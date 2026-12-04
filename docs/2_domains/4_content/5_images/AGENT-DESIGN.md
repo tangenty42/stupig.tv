@@ -11,9 +11,9 @@
 | `server/shared/content-markdown.ts` 的 `processable_image_mime` | 上传受理时哪些格式进图片处理 |
 | `server/shared/content-image-upload.ts`、`app/features/content/uploads/image-upload.ts` | 大小和尺寸上限；只读文件头取尺寸 |
 | `server/lib/oss-image-processing.ts` | 生产唯一的图片处理，在阿里云 OSS 上转换 |
-| `server/services/content/image-job.service.ts` | 图片任务：认领、处理、采用；`upload`、`copy`、`overwrite`、`redacted` 四种模式 |
+| `server/services/content/image-job.service.ts` | 图片任务认领、处理、采用，执行 `upload`、`copy`、`overwrite` 三种模式 |
 | `server/services/content/upload-image.service.ts` | 上传后的图片任务扫描；多帧图片退回普通文件 |
-| `server/services/content/{image-scheduler.service,image-attempt-cleanup.service,image-presentation,image-original-object,redacted-variant}.ts` | 调度、失败尝试清理、展示数据、原图对象、删减版字段 |
+| `server/services/content/{image-scheduler.service,image-attempt-cleanup.service,image-presentation,image-original-object}.ts` | 调度、失败尝试清理、展示数据、原图对象 |
 | `server/services/content/attachment-access.service.ts` | 原图和删减版的读取规则 |
 | `app/features/content/image-editor/`、`app/components/MyContent/Attachment/ImageEditor.vue` | 图片编辑器 |
 | `server/lib/webp-image-processing.ts` | 只供离线脚本 `scripts/verify/image-performance.ts`，生产不走 |
@@ -64,8 +64,8 @@
 - 读取时按 `redaction_rows` 找到它：附件列表把机密行的 `redacted_url`、`redacted_image` 指向删减版文件，封面也换成它；前端 `redacted_version_of` 据此渲染，正文里标「机密附件·删减版」；
 - 编辑器「作为删减版」走 `copy` 模式，目标名就是删减版的名字（保留原扩展名，不强制 `.webp`）；受理时 `access` 为公开，图片任务的意图带 `redaction: true`，允许机密来源生成公开副本；重名按冲突处理；
 - 编辑器保存时先确认该删减版将公开。上传受理通过 `save_as_redaction` 识别该选择，最终落点仍是源图的同名公开删减版时，从附件状态变更确认列表中省略这张新图。其它影响和冲突处理仍单独检查；
-- 旧的删减版字段 `redacted_*`、`redacted` 任务模式、`delete_redacted` 命令和冲突类别 `redacted` 还在代码里，前端已不再使用，见 AGENT 待办；
-- 迁移 `20261117220000_redaction_files.sql` 把旧字段里的删减版搬成同名公开文件，原图为空。
+- 冻结历史迁移 `20261117220000_redaction_files.sql` 把旧字段里的删减版搬成同名公开文件，原图为空。后续维护迁移删去旧对象列，原版本值保存在 `link_version_seed`；
+- 旧上传和删除协议停止写入，历史意图与已完成回执可继续读取。 [退役记录](AGENT.md#旧删减版的在线入口和退役条件)
 
 ## 图片编辑器
 

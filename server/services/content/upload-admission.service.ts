@@ -4,12 +4,11 @@ import type { PrivacyReservation } from './privacy-confirmation'
 import { randomUUID } from 'node:crypto'
 import { ApiError } from '@server/errors/ApiError'
 import { image_upload_error } from '@shared/content-image-upload'
-import { attachment_base_name, attachment_folder_of, attachment_mime_type, attachment_name_without_private_suffix, attachment_path_is_private, attachment_redaction_path, link_file_name_byte_length, normalized_attachment_extension, processable_image_mime, redactable_attachment_mime, split_attachment_editable_name } from '@shared/content-markdown'
+import { attachment_base_name, attachment_folder_of, attachment_name_without_private_suffix, attachment_path_is_private, attachment_redaction_path, link_file_name_byte_length, normalized_attachment_extension, processable_image_mime, split_attachment_editable_name } from '@shared/content-markdown'
 import { upload_content_mime } from '@shared/content-upload'
 import { attachment_name_key, choices_for_item, resolve_workspace_name, workspace_issue } from '@shared/content-workspace'
 import { settings } from '@shared/settings'
 import { privacy_items, require_privacy_confirmation } from './privacy-confirmation'
-import { has_redacted_variant } from './redacted-variant'
 import { begin_namespace_change, finish_namespace_change } from './reference-history.service'
 import { accept_transfer } from './transfer-session.repository'
 import { require_workspace_actor } from './workspace-auth.service'
@@ -18,6 +17,8 @@ import { active_reservations, ensure_workspace_folders, ensure_workspace_root, n
 /** One admission transaction for the whole selection; never starts storage IO. */
 export async function admit_upload_batch(actor: number, input: UploadBatch) {
   return workspace_transaction(actor, input.request_id, input.scope_id, input, async (connection) => {
+    if (input.entries.some(entry => entry.purpose === 'redact' || entry.image_mode === 'redacted'))
+      throw new ApiError(409, '此删减版上传方式已停用，请刷新页面后重试')
     const before = await begin_namespace_change(connection, input.scope_id)
     await ensure_workspace_root(connection, input.scope_id)
     const rows = await workspace_rows(connection, input.scope_id)
@@ -70,7 +71,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
         let issue: WorkspaceIssue | null = null
         const choices = choices_for_item(input.on_error, index)
         const source = entry.source && rows.find(row => Number(row.id) === entry.source!.id && ! row.is_folder)
-        const replacement = entry.purpose === 'replace' || entry.image_mode === 'redacted' ? source : entry.replacement && rows.find(row => Number(row.id) === entry.replacement!.id && ! row.is_folder)
+        const replacement = entry.purpose === 'replace' ? source : entry.replacement && rows.find(row => Number(row.id) === entry.replacement!.id && ! row.is_folder)
         const requested_path = normalized_attachment_extension(root ? root_path! + entry.path.slice(root.length) : entry.path)
         const overwrite_source = entry.image_mode === 'overwrite' ? source : undefined
         // Overwrite edits the source's display objects, never its namespace or
@@ -78,10 +79,6 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
         const target = overwrite_source?.file_name ?? requested_path
         if ((entry.source && (! source || node_version(rows, source) !== entry.source.version)) || (entry.purpose !== 'create' && ! source) || (entry.replacement && (! replacement || node_version(rows, replacement) !== entry.replacement.version)))
           issue = workspace_issue(target, 'other', 'SOURCE_CHANGED', '原附件已变化，请刷新后重试')
-        if (entry.purpose === 'redact' && entry.image_mode !== 'redacted')
-          issue = workspace_issue(target, 'other', 'INVALID_REDACTION', '请从图片菜单编辑当前附件的删减版本')
-        if (entry.purpose === 'redact' && source && (! source.is_private || (! entry.image_mode && (! processable_image_mime(source.mime_type ?? attachment_mime_type(attachment_name_without_private_suffix(source.file_name))) || ! redactable_attachment_mime(source.file_name) || attachment_name_key(entry.path) !== attachment_name_key(attachment_name_without_private_suffix(source.file_name))))))
-          issue = workspace_issue(target, 'other', 'INVALID_REDACTION', '删减版必须对应机密原图及相同格式')
         if (entry.image_mode && (! source?.display_key || ! source.image_revision || (entry.image_mode === 'overwrite' && ! [source.file_name, attachment_name_without_private_suffix(source.file_name)].some(path => attachment_name_key(requested_path) === attachment_name_key(path)))))
           issue = workspace_issue(target, 'other', 'INVALID_IMAGE_EDIT', '图片尚未处理就绪或覆盖目标名称已变化')
         const source_redaction = entry.image_mode === 'copy' && source ? attachment_redaction_path(source.file_name) : null
@@ -91,8 +88,6 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
           issue = workspace_issue(target, 'other', 'INVALID_IMAGE_COPY_NAME', '图片副本的后缀固定为 .webp')
         if (entry.save_as_redaction && (! source?.is_private || ! names_source_redaction))
           issue = workspace_issue(target, 'other', 'INVALID_REDACTION', '删减版必须对应机密原图的同名路径')
-        if (replacement && entry.image_mode !== 'redacted' && has_redacted_variant(replacement) && ! ['keep', 'discard'].includes(choices.redacted))
-          issue = workspace_issue(target, 'redacted', 'REDACTED_EXISTS', '已有删减版，请选择保留或删除；关闭可取消此次覆盖')
         const requested_private = source && (entry.purpose === 'replace' || entry.image_mode) ? Boolean(source.is_private) : entry.access === 'private'
         // A replaced row no longer provides its old `<name>.good` twin. Other
         // existing private rows still make their matching target a public 删减版.
@@ -102,7 +97,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
           if (overwrite_source)
             return overwrite_source.is_private ? 'private' : 'public'
           const key = attachment_name_key(path)
-          if (entry.purpose === 'redact' || (key !== replaced_redaction_key && redaction_names.has(key)))
+          if (key !== replaced_redaction_key && redaction_names.has(key))
             return 'public'
           return attachment_path_is_private(path) || requested_private ? 'private' : 'public'
         }
@@ -122,7 +117,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
         })) {
           issue = workspace_issue(target, 'other', 'SOURCE_BUSY', '原附件已有未完成传输')
         }
-        const stored_path = (path: string) => overwrite_source?.file_name ?? (entry.image_mode === 'redacted' && source ? source.file_name : access_for(path) === 'private' && ! attachment_path_is_private(path) ? `${path}.good` : path)
+        const stored_path = (path: string) => overwrite_source?.file_name ?? (access_for(path) === 'private' && ! attachment_path_is_private(path) ? `${path}.good` : path)
         // Folder members resolve like ordinary items: a colliding member is
         // renumbered on its own, leaving the folder structure and its
         // siblings' relative names intact.
@@ -180,8 +175,6 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
     const confirmed_redactions = new Set<string>()
     for (const plan of plans) {
       const entry = input.entries[plan.index]!
-      const redacted = choices_for_item(input.on_error, plan.index).redacted
-      const redacted_policy = redacted === 'keep' || redacted === 'discard' ? redacted : undefined
       const parent = await ensure_workspace_folders(connection, input.scope_id, attachment_folder_of(plan.path) ?? '')
       const source = entry.source && rows.find(row => Number(row.id) === entry.source!.id)
       const mime = upload_content_mime(entry)
@@ -191,7 +184,6 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
             source: entry.image_mode && source ? { id: Number(source.id), revision: Number(source.image_revision), node_revision: Number(source.node_revision), key: source.display_key!, is_private: Boolean(source.is_private) } : null,
             original_name: attachment_base_name(entry.original_name ?? entry.path), original_mime: entry.image_mode ? 'image/png' : mime ?? 'application/octet-stream',
             input_basis: entry.image_mode ? entry.image_input_basis ?? 'display' : undefined,
-            redacted_policy,
             // A public copy of a private image is only admitted as its 删减版.
             ... (entry.image_mode === 'copy' && source?.is_private && plan.access === 'public' ? { redaction: true as const } : {}),
           }
@@ -199,7 +191,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
       const row = await accept_transfer(connection, actor, randomUUID(), {
         operation: 'upload', scope_id: input.scope_id, target_location: 'aliyun', target_path: plan.path,
         target_parent_id: parent, target_name: attachment_base_name(plan.path), target_access: plan.access,
-        expected_size: entry.size, mime_type: mime ?? undefined, purpose: entry.purpose, redacted_policy, source: entry.source, replacement: entry.replacement, image,
+        expected_size: entry.size, mime_type: mime ?? undefined, purpose: entry.purpose, source: entry.source, replacement: entry.replacement, image,
       }, settings.app.content.workspace.sessionHours * 3600)
       await connection.execute('UPDATE content_transfer_sessions SET target_parent_id = ?, target_name_key = ?, source_attachment_id = ?, replacement_attachment_id = ? WHERE id = ?',
         [parent, attachment_name_key(attachment_base_name(plan.path)), entry.source?.id ?? null, entry.replacement?.id ?? null, row.id])

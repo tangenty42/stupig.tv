@@ -1,5 +1,6 @@
 import type { WorkspaceCommand } from '@shared/content-workspace'
 import type { WorkspaceRow } from './workspace.repository'
+import { createHash } from 'node:crypto'
 import { ApiError } from '@server/errors/ApiError'
 import { wire_resource } from '@server/lib/sync-channel'
 import { apply_resolution_choices, error_policy_schema, workspace_command_schema } from '@shared/content-workspace'
@@ -96,11 +97,6 @@ beforeEach(() => {
     if (sql.startsWith('UPDATE content_story_attachments SET is_private')) {
       const row = rows.find(row => row.id === args[1])!
       Object.assign(row, { is_private: args[0], read_revision: Number(row.read_revision) + 1, node_revision: Number(row.node_revision) + 1 })
-    }
-    if (sql.startsWith('UPDATE content_story_attachments SET redacted_display_key')) {
-      const row = rows.find(row => row.id === args[0])!
-      Object.assign(row, { redacted_display_key: null, redacted_fallback_key: null, redacted_metadata: null, redacted_lqip: null,
-        redacted_revision: Number(row.redacted_revision) + 1, read_revision: Number(row.read_revision) + 1, node_revision: Number(row.node_revision) + 1 })
     }
     return [{ affectedRows: 1 }]
   })
@@ -379,21 +375,14 @@ function redacted_command() {
     target: { id: 4, version: node_version(rows, rows[3]!) } })
 }
 
-it('deletes only the redacted pair, preserves the owner and archive, and replays without retiring twice', async () => {
+it('replays an existing legacy deletion receipt without changing attachment data', async () => {
   const input = redacted_command()
-  const owner = structuredClone(rows[3]!)
-  const report = await execute_workspace_command(7, input)
-  expect(report.succeeded).toEqual(['b.txt'])
-  expect(rows[3]).toMatchObject({ id: owner.id, file_name: owner.file_name, object_key: owner.object_key,
-    original_key: 'archive', display_key: 'normal-webp', fallback_key: 'normal-jpeg', redacted_display_key: null, redacted_fallback_key: null,
-    redacted_metadata: null, redacted_lqip: null, redacted_revision: 3, read_revision: 2, node_revision: 2 })
-  const retired = () => mocks.execute.mock.calls.filter(([sql]) => String(sql).startsWith('INSERT IGNORE INTO content_object_retirements'))
-  expect(retired().map(([, args]) => args[0]).sort()).toEqual(['redacted-jpeg', 'redacted-webp'])
-  expect(mocks.execute.mock.calls.some(([sql]) => String(sql).startsWith('DELETE FROM content_story_attachments'))).toBe(false)
-  expect(resources()).toEqual(['content_attachments:1'])
+  const owner = JSON.stringify(rows[3])
+  const report = { succeeded: ['b.txt'], skipped: [], renamed: [] }
+  receipts.set(input.request_id, { fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex'), result: JSON.stringify({ value: report }) })
   await expect(execute_workspace_command(7, input)).resolves.toEqual(report)
-  expect(retired()).toHaveLength(2)
-  expect(rows[3]!.redacted_revision).toBe(3)
+  expect(JSON.stringify(rows[3])).toBe(owner)
+  expect(mocks.execute.mock.calls.some(([sql]) => String(sql).startsWith('INSERT IGNORE INTO content_object_retirements'))).toBe(false)
 })
 
 it('rejects a read-only holder removing a retained variant even when its owner is public', async () => {
@@ -405,13 +394,10 @@ it('rejects a read-only holder removing a retained variant even when its owner i
   expect(resources()).toEqual([])
 })
 
-it('rejects an outdated variant deletion decision before changing pixels or retiring objects', async () => {
+it('rejects a fresh legacy variant deletion without changing or retiring objects', async () => {
   const input = redacted_command()
-  rows[3]!.node_revision ++
-  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ statusCode: 409,
-    public_data: { details: { items: [expect.objectContaining({ code: 'SOURCE_CHANGED' })] } } })
+  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ statusCode: 409, message: '此删减版删除方式已停用，请刷新页面后重试' })
   expect(rows[3]!.redacted_display_key).toBe('redacted-webp')
-  // Rejected commands persist their error receipt, but no attachment mutation.
   expect(mocks.execute.mock.calls.some(([sql]) => String(sql).startsWith('UPDATE content_story_attachments'))).toBe(false)
   expect(mocks.execute.mock.calls.some(([sql]) => String(sql).startsWith('INSERT IGNORE INTO content_object_retirements'))).toBe(false)
   expect(resources()).toEqual([])

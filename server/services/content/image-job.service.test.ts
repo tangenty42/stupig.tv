@@ -84,7 +84,7 @@ async function pipeline() {
     if (sql.startsWith('SELECT * FROM content_image_attempts'))
       return [state.attempts.filter(a => a.id === values[0] && a.job_id === values[1])]
     if (sql.includes('FROM content_story_attachments')) {
-      const live = ['object_key', 'original_key', 'display_key', 'fallback_key', 'redacted_display_key', 'redacted_fallback_key'].some(key => state.attachment[key] === values[0])
+      const live = ['object_key', 'original_key', 'display_key', 'fallback_key'].some(key => state.attachment[key] === values[0])
       return [sql.includes('WHERE object_key') ? live ? [state.attachment] : [] : [structuredClone(state.attachment)]]
     }
     if (sql.startsWith('INSERT INTO content_image_attempts')) {
@@ -113,15 +113,6 @@ async function pipeline() {
     }
     else if (sql.includes('SET status = \'completed\'')) {
       Object.assign(state.job, { status: 'completed', attachment_id: values[0] })
-    }
-    else if (sql.startsWith('UPDATE content_story_attachments SET redacted_display_key = NULL')) {
-      Object.assign(state.attachment, { redacted_display_key: null, redacted_fallback_key: null, redacted_metadata: null,
-        redacted_revision: Number(state.attachment.redacted_revision ?? 0) + 1 })
-    }
-    else if (sql.startsWith('UPDATE content_story_attachments SET redacted_display_key')) {
-      Object.assign(state.attachment, { redacted_display_key: values[0], redacted_fallback_key: values[1], redacted_metadata: JSON.parse(String(values[2])),
-        redacted_lqip: values[3], redacted_revision: Number(state.attachment.redacted_revision ?? 0) + 1,
-        node_revision: Number(state.attachment.node_revision) + 1 })
     }
     else if (sql.startsWith('UPDATE content_story_attachments SET original_key')) {
       Object.assign(state.attachment, { original_key: values[0], display_key: values[1], fallback_key: values[2], source_display_key: values[3], image_metadata: JSON.parse(String(values[5])), object_key: values[7],
@@ -364,33 +355,29 @@ it('fences cancellation while both cloud branches are in flight and retains clea
   await expect(f.adopt()).rejects.toMatchObject({ statusCode: 409 })
 })
 
-it('publishes a redacted pair on its private owner without changing its normal pixels or archive', async () => {
+it('refuses to process a legacy same-row redaction and keeps the completed result replayable', async () => {
   const f = await pipeline()
   Object.assign(f.state.attachment, { display_key: 'private.webp', fallback_key: 'private.jpg', object_key: 'private.webp', original_key: 'raw', is_private: 1,
-    image_revision: 1, redacted_display_key: 'old-redacted.webp', redacted_fallback_key: 'old-redacted.jpg', redacted_revision: 1 })
+    image_revision: 1, link_version_seed: 1 })
   Object.assign(f.state.job.intent, { mode: 'redacted', source: { id: 2, revision: 1, node_revision: 1, key: 'private.webp', is_private: true } })
-  await f.jobs.run(f.state.job.id, 1)
-  const result = f.state.job.result as { display: { key: string }, fallback: { key: string } }
-  await f.adopt()
-  expect(f.state.attachment).toMatchObject({ id: 2, object_key: 'private.webp', display_key: 'private.webp', fallback_key: 'private.jpg', original_key: 'raw',
-    is_private: 1, image_revision: 1, redacted_display_key: result.display.key, redacted_fallback_key: result.fallback.key, redacted_revision: 2 })
-  expect(f.state.preloads).toEqual([result.display.key, result.fallback.key])
-  expect(f.connection.execute.mock.calls.some(([sql]) => sql.startsWith('INSERT INTO content_story_attachments'))).toBe(false)
-  expect(f.state.retired).toEqual(['old-redacted.webp', 'old-redacted.jpg', f.input.key])
-  await f.adopt()
-  expect(f.state.attachment.redacted_revision).toBe(2)
+  await expect(f.jobs.run(f.state.job.id, 1)).rejects.toMatchObject({ statusCode: 409 })
+  Object.assign(f.state.job, { status: 'completed', attachment_id: 2 })
+  await expect(f.adopt()).resolves.toBeUndefined()
+  expect(f.state.attachment).toMatchObject({ object_key: 'private.webp', original_key: 'raw', image_revision: 1, link_version_seed: 1 })
+  expect(f.state.retired).toEqual([])
+  expect(f.state.preloads).toEqual([])
 })
 
-it.each(['keep', 'discard'] as const)('honors the %s decision when overwriting normal pixels', async (policy) => {
+it('retains the original and historical link seed when overwriting normal pixels', async () => {
   const f = await pipeline()
   Object.assign(f.state.attachment, { display_key: 'normal.webp', fallback_key: 'normal.jpg', object_key: 'normal.webp', original_key: 'raw', image_revision: 1,
-    redacted_display_key: 'redacted.webp', redacted_fallback_key: 'redacted.jpg', redacted_revision: 1 })
-  Object.assign(f.state.job.intent, { mode: 'overwrite', source: { id: 2, revision: 1, node_revision: 1, key: 'normal.webp', is_private: false }, redacted_policy: policy })
+    link_version_seed: 1 })
+  Object.assign(f.state.job.intent, { mode: 'overwrite', source: { id: 2, revision: 1, node_revision: 1, key: 'normal.webp', is_private: false } })
   await f.jobs.run(f.state.job.id, 1)
   await f.adopt()
   expect(f.state.attachment.original_key).toBe('raw')
-  expect(f.state.attachment.redacted_display_key).toBe(policy === 'keep' ? 'redacted.webp' : null)
-  expect(f.state.retired.includes('redacted.webp')).toBe(policy === 'discard')
+  expect(f.state.attachment.link_version_seed).toBe(1)
+  expect(f.state.retired).toEqual(['normal.webp', 'normal.jpg', f.input.key])
 })
 
 async function copy_pipeline(is_private = false) {

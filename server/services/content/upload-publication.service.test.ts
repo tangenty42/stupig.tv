@@ -298,17 +298,14 @@ it('refuses publication if a parent acquired private access after admission', as
   expect(rows.some(row => row.object_key === 'new-key')).toBe(false)
 })
 
-it.each(['keep', 'discard'] as const)('requires explicit %s resolution before admitting an overwrite with a redacted version', async (choice) => {
-  Object.assign(rows[1]!, { display_key: 'source.webp', fallback_key: 'source.jpg', image_revision: 1,
-    redacted_display_key: 'redacted.webp', redacted_fallback_key: 'redacted.jpg', redacted_revision: 1 })
+it.each(['keep', 'discard'] as const)('omits obsolete %s choices from a new replacement intent', async (choice) => {
+  Object.assign(rows[1]!, { display_key: 'source.webp', fallback_key: 'source.jpg', image_revision: 1, link_version_seed: 1 })
   const input = upload_batch_schema.parse({ scope_id: 1, request_id: crypto.randomUUID(), entries: [{
     path: 'existing.txt', purpose: 'replace', source: { id: 2, version: node_version(rows, rows[1]!) },
     original_name: 'replacement.gif', content_type: 'image/gif', size: 10,
   }] })
-  await expect(begin_upload_batch(7, input)).rejects.toMatchObject({ statusCode: 409, public_data: { details: { items: [expect.objectContaining({ category: 'redacted', code: 'REDACTED_EXISTS' })] } } })
-  expect(boundary.execute.mock.calls.some(([sql]) => sql.startsWith('INSERT INTO content_transfer_sessions'))).toBe(false)
-  await begin_upload_batch(7, { ... input, request_id: crypto.randomUUID(), on_error: { ... input.on_error, redacted: choice } })
-  expect(session.intent.redacted_policy).toBe(choice)
+  await begin_upload_batch(7, { ... input, on_error: { ... input.on_error, redacted: choice } })
+  expect(session.intent).not.toHaveProperty('redacted_policy')
 })
 
 it.each([
@@ -563,12 +560,12 @@ it('normalizes the selected MIME and falls back to its original extension for in
   expect(upload_content_mime({ path: 'kept.jpg', original_name: 'new.GIF', content_type: 'image/png\r\nX-Fake: yes' })).toBe('image/gif')
 })
 
-it('refuses legacy redaction of an original GIF even when replacement retained a JPEG logical name', async () => {
-  Object.assign(rows[1]!, { name: 'Kept.jpg.good', file_name: 'Kept.jpg.good', name_key: 'kept.jpg.good', is_private: 1, mime_type: 'image/gif' })
+it.each([undefined, 'redacted'] as const)('refuses fresh legacy redaction admission with image mode %s', async (image_mode) => {
+  Object.assign(rows[1]!, { name: 'Kept.jpg.good', file_name: 'Kept.jpg.good', name_key: 'kept.jpg.good', is_private: 1, mime_type: 'image/jpeg', image_revision: 1, display_key: 'private-webp' })
   const source = { id: 2, version: node_version(rows, rows[1]!) }
   await expect(begin_upload_batch(7, upload_batch_schema.parse({ scope_id: 1, request_id: crypto.randomUUID(),
-    entries: [{ path: 'Kept.jpg', original_name: 'edited.png', content_type: 'image/png', purpose: 'redact', source, size: 10 }] })))
-    .rejects.toMatchObject({ statusCode: 409, public_data: { code: 'BATCH_REJECTED', details: { items: [expect.objectContaining({ code: 'INVALID_REDACTION' })] } } })
+    entries: [{ path: 'Kept.jpg', original_name: 'edited.png', content_type: 'image/png', purpose: 'redact', image_mode, source, size: 10 }] })))
+    .rejects.toMatchObject({ statusCode: 409, message: '此删减版上传方式已停用，请刷新页面后重试' })
   expect(boundary.execute.mock.calls.some(([sql]) => sql.startsWith('INSERT INTO content_transfer_sessions'))).toBe(false)
 })
 
@@ -645,6 +642,8 @@ it('returns authorized reservation summaries through the real list API without f
 
 it('handles completed legacy receipts without leaking metadata or running publication again', async () => {
   session.status = 'completed'
+  session.intent.purpose = 'redact'
+  session.intent.redacted_policy = 'keep'
   session.result = { attachment_id: 2, object_key: 'old-key', version: 'v1' }
   await adopt_upload_session(session_id, 7)
   expect(resources()).toEqual(['content_attachments:1', 'content_stories:all', 'content_story:1', `content_upload_session:${session_id}`, 'content_uploads:1'])

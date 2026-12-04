@@ -70,8 +70,8 @@ export async function inventory_aliyun_content(client: Pick<OSS, 'listV2' | 'lis
   return objects
 }
 
-export function reset_attachment_objects(row: { object_key?: string | null, original_key?: string | null, display_key?: string | null, fallback_key?: string | null, redacted_display_key?: string | null, redacted_fallback_key?: string | null }) {
-  return [... new Set([row.object_key, row.original_key, row.display_key, row.fallback_key, row.redacted_display_key, row.redacted_fallback_key].filter((key): key is string => !! key))].map(key => ({ key, location: 'aliyun' as const }))
+export function reset_attachment_objects(row: { object_key?: string | null, original_key?: string | null, display_key?: string | null, fallback_key?: string | null }) {
+  return [... new Set([row.object_key, row.original_key, row.display_key, row.fallback_key].filter((key): key is string => !! key))].map(key => ({ key, location: 'aliyun' as const }))
 }
 
 export function reset_image_attempt_objects(row: { id: string, job_id: string, display_key: string, fallback_key: string }) {
@@ -95,7 +95,7 @@ export async function reset_development_content(apply: boolean, all_content_obje
       const [rows] = await connection.query<RowDataPacket[]>(`SELECT COUNT(*) AS count FROM \`${name}\``)
       counts[name] = Number(rows[0]!.count)
     }
-    const [attachments] = await connection.execute<(RowDataPacket & Parameters<typeof reset_attachment_objects>[0])[]>('SELECT object_key, original_key, display_key, fallback_key, redacted_display_key, redacted_fallback_key FROM content_story_attachments WHERE object_key IS NOT NULL')
+    const [attachments] = await connection.execute<(RowDataPacket & Parameters<typeof reset_attachment_objects>[0])[]>('SELECT object_key, original_key, display_key, fallback_key FROM content_story_attachments WHERE object_key IS NOT NULL')
     const [attempts] = await connection.execute<RowDataPacket[]>('SELECT a.target_key, a.upload_id FROM content_transfer_attempts a JOIN content_transfer_sessions s ON s.id = a.session_id')
     const objects: ResetObject[] = [
       ... attachments.flatMap(reset_attachment_objects),

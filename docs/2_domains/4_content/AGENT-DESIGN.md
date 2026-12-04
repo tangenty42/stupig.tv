@@ -10,7 +10,7 @@
 | --- | --- |
 | `server/trpc/routers/content.ts` | 档案板块全部 tRPC 接口 |
 | `server/services/content.service.ts` | 列表、正文、下载签名的对外出口 |
-| `server/services/content/` | 各子目录的服务和仓储，按文件名前缀归属：`story`→`0_stories`，`draft`→`1_drafts`，`reference`→`3_references`，`workspace`、`attachment-workspace`、`command-receipts`、`upload`、`transfer-session`→`4_attachments`，`image`、`redacted-variant`→`5_images`，`attachment-access`、`edge-read`→`6_access`，`object`、`preload`、`background`→`7_storage` |
+| `server/services/content/` | 各子目录的服务和仓储，按文件名前缀归属：`story`→`0_stories`，`draft`→`1_drafts`，`reference`→`3_references`，`workspace`、`attachment-workspace`、`command-receipts`、`upload`、`transfer-session`→`4_attachments`，`image`→`5_images`，`attachment-access`、`edge-read`→`6_access`，`object`、`preload`、`background`→`7_storage` |
 | `server/shared/content-*.ts` | 前后端共用的解析和校验 |
 | `packages/stml/src/`、`server/shared/content-story-html.ts`、`server/shared/content-html-view.ts` | STML 解析与编辑诊断、业务校验、按查看权限投影正文 |
 | `app/pages/content/` | 列表、详情、编辑三类页面 |

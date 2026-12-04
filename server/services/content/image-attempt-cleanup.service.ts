@@ -58,7 +58,7 @@ export function create_image_attempt_cleanup(pool: Pick<Pool, 'getConnection'>, 
         }
         const keys: string[] = []
         for (const key of [attempt.display_key, attempt.fallback_key, image_original_key(job.id, attempt.id)]) {
-          const [live] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_story_attachments WHERE object_key = ? OR original_key = ? OR display_key = ? OR fallback_key = ? OR redacted_display_key = ? OR redacted_fallback_key = ? LIMIT 1 FOR UPDATE', [key, key, key, key, key, key])
+          const [live] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_story_attachments WHERE object_key = ? OR original_key = ? OR display_key = ? OR fallback_key = ? LIMIT 1 FOR UPDATE', [key, key, key, key])
           if (live.length) {
             pending ++
             continue

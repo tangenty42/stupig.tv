@@ -11,7 +11,6 @@ import { content_image_formats } from '@shared/content-image-format'
 import { attachment_download_name } from '@shared/content-markdown'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
-import { has_redacted_variant } from './redacted-variant'
 
 export interface ImageAccessRow {
   id?: number
@@ -26,11 +25,8 @@ export interface ImageAccessRow {
   display_key?: string | null
   fallback_key?: string | null
   image_metadata?: unknown
-  redacted_display_key?: string | null
-  redacted_fallback_key?: string | null
-  redacted_revision?: number
-  redacted_metadata?: unknown
   read_revision?: number | string
+  link_version_seed?: number
 }
 export type ImageReadRole = 'auto' | 'display' | 'fallback' | 'original' | 'redacted_display' | 'redacted_fallback' | 'redacted'
 export function require_attachment_read(row: ImageAccessRow, viewer: AuthUser | null) {
@@ -46,17 +42,8 @@ export function image_download_name(name: string, role: ContentImageRole) {
   return `${attachment_download_name(name).replace(/\.[^.]+$/, '')}.${content_image_formats[role].extension}`
 }
 export async function resolve_attachment_role(row: ImageAccessRow, role: ImageReadRole, viewer: AuthUser | null, authorize?: (row: ImageAccessRow) => Promise<void>) {
-  const redacted = (role === 'redacted' || role.startsWith('redacted_')) || (row.is_private && ! has_permission(viewer, 'content_access', 'private_read') && role !== 'original')
-  if (redacted) {
-    if (! has_redacted_variant(row))
-      throw new ApiError(404, '删减版尚未创建或已删除')
-    // Explicit redaction reads are public. The owner remains confidential.
-    const public_row = { ... row, is_private: 0 }
-    require_attachment_read(public_row, viewer)
-    await authorize?.(public_row)
-    const fallback = role === 'fallback' || role === 'redacted_fallback'
-    return { key: (fallback ? row.redacted_fallback_key : row.redacted_display_key)!, name: image_download_name(row.file_name, fallback ? 'fallback' : 'display') }
-  }
+  if (role === 'redacted' || role === 'redacted_display' || role === 'redacted_fallback')
+    throw new ApiError(404, '删减版尚未创建或已删除')
   async function check(current: ImageAccessRow) {
     if (authorize)
       await authorize(current)
@@ -94,9 +81,10 @@ export async function resolve_attachment_delivery(row: ImageAccessRow, role: Ima
     require_attachment_read(current, viewer)
     if (! Number.isSafeInteger(Number(current.id)) || Number(current.id) <= 0 || ! /^[1-9]\d*$/.test(String(current.read_revision)))
       throw new ApiError(503, '附件读取身份不完整')
+    // Keep the two vacant positions so grants issued before column removal still verify.
     dependencies.set(Number(current.id), [current.id, String(current.read_revision), attachment_access_version(current),
       current.original_key ?? null, current.display_key ?? null, current.fallback_key ?? null, current.image_metadata ?? null,
-      current.redacted_display_key ?? null, current.redacted_fallback_key ?? null, current.redacted_revision ?? 0])
+      null, null, current.link_version_seed ?? 0])
   })
   const revision = createHash('sha256').update(JSON.stringify([... dependencies.values()])).digest('hex')
   return { ... object, grant: { id: Number(row.id), revision, role, session: viewer?.session_id ?? 0, generation: viewer?.token_generation_id ?? 0 } }
@@ -113,9 +101,9 @@ export async function attachment_redirect(id: number, version: string, viewer: A
   // public apart without a version only readers of the current state receive.
   if (! row?.object_key || ! version || attachment_access_version(row) !== version)
     throw new ApiError(404, '附件不存在或已变化，请刷新后重试')
-  if (row.is_private && ! has_permission(viewer, 'content_access', 'private_read') && ! has_redacted_variant(row))
+  if (row.is_private && ! has_permission(viewer, 'content_access', 'private_read'))
     throw new ApiError(403, '你没有机密附件的读取权限')
-  const selected = role === 'redacted' ? accept.includes(content_image_formats.display.mime) ? 'redacted_display' : 'redacted_fallback' : role === 'auto' && row.display_key && ! accept.includes(content_image_formats.display.mime) ? 'fallback' : role
+  const selected = role === 'auto' && row.display_key && ! accept.includes(content_image_formats.display.mime) ? 'fallback' : role
   const object = await resolve_attachment_delivery(row, selected, viewer)
   return create_esa().signed_read_url(object.key, settings.app.content.read.urlTtlSeconds, method, object.name, 'inline', object.grant)
 }
@@ -128,8 +116,10 @@ export async function image_editor_source(id: number, version: string, viewer: A
   require_attachment_read(row, viewer)
   if (attachment_access_version(row) !== version || ! row.display_key || ! row.fallback_key)
     throw new ApiError(409, '图片尚未处理就绪或版本已变化')
+  if (redacted)
+    throw new ApiError(404, '删减版尚未创建或已删除')
   const base = `/api/links/attachments/${id}?version=${version}`
-  const display_url = `${base}&role=${redacted && has_redacted_variant(row) ? 'redacted_display' : 'display'}`
+  const display_url = `${base}&role=display`
   try {
     require_original_read(viewer)
     await resolve_attachment_role(row, 'original', viewer)

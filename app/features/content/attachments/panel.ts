@@ -272,9 +272,9 @@ export function useAttachmentPanel(options: AttachmentPanelOptions) {
       }
     }
   }
-  async function download(row: WorkspaceListRow, role: 'display' | 'original' | 'redacted_display' = 'display') {
+  async function download(row: WorkspaceListRow, role: 'display' | 'original' = 'display') {
     const file = row.node?.attachment
-    if (! file || (role === 'redacted_display' ? ! file.has_redacted : ! capabilities(row).download))
+    if (! file || ! capabilities(row).download)
       return
     try {
       interaction.save_url((await content.sign_attachment_download(scope, row.path, role)).url)
