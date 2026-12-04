@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { baseline_migration } from '../migration/baseline'
 
 /**
  * `scripts/deploy/remote.sh` runs on the production server and decides whether a
@@ -20,8 +21,7 @@ import { parse } from 'yaml'
 const repo_root = join(import.meta.dirname, '../..')
 const script_path = join(repo_root, 'scripts/deploy/remote.sh')
 const mysql_container_id = '1'.repeat(64)
-const revision_migration = '20261201111308_content_body_revision.sql'
-const trigger_migration = '20261201111309_content_body_revision_trigger.sql'
+const trigger_migration = baseline_migration
 const workflow_steps = parse(readFileSync(join(repo_root, '.github/workflows/deploy.yml'), 'utf8')).jobs['build-and-deploy'].steps as {
   name?: string
   env?: Record<string, string>
@@ -88,7 +88,13 @@ case "$1" in
           printf '0\\n' > "$STUB_DIR/trigger-trust"
         fi ;;
       *"SELECT @@server_uuid"*) echo '11111111-1111-1111-1111-111111111111' ;;
-      *"information_schema.processlist"*|*"information_schema.triggers"*) echo 0 ;;
+      *"information_schema.processlist"*) echo 0 ;;
+      *"information_schema.schemata"*) echo 'utf8mb4:utf8mb4_unicode_ci' ;;
+      *"SELECT trigger_name,event_object_table"*)
+        if [ -n "$STUB_RESTORED_TRIGGER_DRIFT" ]; then
+          case "$*" in *"trigger_schema='qa'"*) echo 'original trigger' ;; *) echo 'different restored trigger' ;; esac
+        fi ;;
+      *"information_schema.triggers"*) echo "$STUB_UNSUPPORTED_SCHEMA" ;;
       *mysqldump*)
         [ -z "$STUB_BACKUP_FAILS" ] || exit 1
         echo 'INSERT INTO backup_ok VALUES (1);' ;;
@@ -212,6 +218,8 @@ interface Scenario {
   trigger_already_trusted?: boolean
   trigger_enable_reply_lost?: boolean
   trigger_restore_ignored?: boolean
+  unsupported_schema?: boolean
+  restored_trigger_drift?: boolean
   statuses: string[]
   healths: string[]
   previous_image?: string
@@ -265,7 +273,7 @@ function run_deploy(scenario: Scenario): RunResult {
     writeFileSync(join(pending, '.env.prod'), incoming_env_content ?? '')
     writeFileSync(join(pending, 'docker-compose.yml'), 'new-compose\n')
     writeFileSync(join(pending, 'plan.json'), '{}')
-    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nCLOUD_BACKFILL=0\nTEMPORARY_TRIGGER_CREATION_REQUIRED=${scenario.trigger_creation_required ? '1' : '0'}\n`)
+    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nCLOUD_BACKFILL=0\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${scenario.trigger_creation_required ? trigger_migration : ''}\n`)
   }
   for (const [name, content] of Object.entries(scenario.files ?? {}))
     writeFileSync(join(dir, name), content)
@@ -307,6 +315,8 @@ function run_deploy(scenario: Scenario): RunResult {
       STUB_TRIGGER_UUID: scenario.trigger_uuid_mismatch ? '22222222-2222-2222-2222-222222222222' : '11111111-1111-1111-1111-111111111111',
       STUB_TRIGGER_ENABLE_REPLY_LOST: scenario.trigger_enable_reply_lost ? '1' : '',
       STUB_TRIGGER_RESTORE_IGNORED: scenario.trigger_restore_ignored ? '1' : '',
+      STUB_UNSUPPORTED_SCHEMA: scenario.unsupported_schema ? '1' : '0',
+      STUB_RESTORED_TRIGGER_DRIFT: scenario.restored_trigger_drift ? '1' : '',
       STUB_DIR: dir,
       STUB_DOCKER: join(fakebin, 'docker'),
       DEPLOY_SCRIPT: script_path,
@@ -497,7 +507,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(migrated).toBeLessThan(started)
     expect(result.calls.some(call => call.includes('DROP DATABASE'))).toBe(true)
     expect(result.calls.some(call => call.includes('verify-public'))).toBe(true)
-    expect(Object.values(result.files)).toContain('all-table-restored-data=byte-identical\n')
+    expect(Object.values(result.files)).toContain('all-table-restored-data=byte-identical\nrestored-triggers=identical\n')
   }, 20000)
 
   it('resumes the old service if backup fails before production migration starts', () => {
@@ -514,6 +524,13 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.output).toContain('维护恢复状态')
     expect(result.calls.some(call => call.includes('up -d'))).toBe(false)
     expect(Object.keys(result.files).some(name => name.endsWith('/database.sql'))).toBe(true)
+  }, 20000)
+
+  it.each([{ unsupported_schema: true }, { restored_trigger_drift: true }])('blocks maintenance when the trigger backup cannot be verified (%o)', (failure) => {
+    const result = run_deploy({ statuses: [], healths: [], previous_image: 'sha256:old-app', mode: 'maintenance', ... failure })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('备份或隔离恢复验证失败')
+    expect(result.calls.some(call => call.includes('migrate.mjs --maintenance'))).toBe(false)
   }, 20000)
 
   describe('temporary revision trigger creation', () => {
@@ -535,11 +552,10 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
       expect(result.trigger_trust).toBe('0')
     }, 20000)
 
-    it('opens the setting on the pinned MySQL container only for the trigger migration', () => {
+    it('opens the setting on the pinned MySQL container only for baseline initialization', () => {
       const result = run_deploy(approved_window)
       expect(result.status, result.output).toBe(0)
       const backup = result.calls.findIndex(call => call.includes('mysqldump'))
-      const predecessor = result.calls.findIndex(call => call.includes(`--through ${revision_migration}`))
       const opened = result.calls.findIndex(call => call.includes(`${setting_change}1`))
       const trigger = result.calls.findIndex(call => call.includes(`--through ${trigger_migration}`))
       const restored = result.calls.findIndex((call, index) => index > trigger && call.includes(`${setting_change}0`))
@@ -547,8 +563,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
       const tail = result.calls.findIndex(call => call.endsWith('migrate.mjs --maintenance'))
       const started = result.calls.findIndex(call => call.endsWith('up -d'))
       expect(backup).toBeGreaterThanOrEqual(0)
-      expect(predecessor).toBeGreaterThan(backup)
-      expect(opened).toBeGreaterThan(predecessor)
+      expect(opened).toBeGreaterThan(backup)
       expect(trigger).toBeGreaterThan(opened)
       expect(restored).toBeGreaterThan(trigger)
       expect(verified).toBeGreaterThan(restored)

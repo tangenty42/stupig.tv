@@ -1,8 +1,0 @@
-{
-  // Keep the TypeScript settings used by esbuild for the frozen tag-layout module.
-  "compilerOptions": {
-    "target": "ES2024",
-    "module": "ESNext",
-    "strict": true
-  }
-}

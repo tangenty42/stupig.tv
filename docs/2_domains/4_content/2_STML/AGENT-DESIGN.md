@@ -6,7 +6,7 @@
 
 ## 入口
 
-应用通过 workspace 私有包 `@stupig/stml` 使用下表的解析与编辑功能。`prototypes/story-html/` 保留旧迁移及其冻结构建依赖，随对应 TS 迁移定新基线后退役。
+应用通过 workspace 私有包 `@stupig/stml` 使用下表的解析与编辑功能。旧 Markdown 转换、播放器地址迁移及冻结产物的恢复入口见 [生产切换与基线](AGENT.md#生产切换与基线)。
 
 | 位置 | 内容 |
 | --- | --- |

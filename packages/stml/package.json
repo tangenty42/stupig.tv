@@ -15,7 +15,6 @@
     "./labels": "./src/labels.ts",
     "./lint-codes": "./src/lint-codes.ts",
     "./lint-suppressions": "./src/lint-suppressions.ts",
-    "./markdown-migration-audit": "./src/markdown-migration-audit.ts",
     "./native-anchor": "./src/native-anchor.ts",
     "./quote-variants": "./src/quote-variants.ts",
     "./references": "./src/references.ts",

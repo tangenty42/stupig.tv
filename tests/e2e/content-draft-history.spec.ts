@@ -1,6 +1,6 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, create_story, login, markdown, test } from '../support/e2e-browser'
+import { content_mutation, create_story, html_document, login, test } from '../support/e2e-browser'
 
 test('an automatic save with unavailable history waits for snapshot-bound review', async ({ page }) => {
   await login(page)
@@ -21,7 +21,7 @@ test('an automatic save with unavailable history waits for snapshot-bound review
     await route.continue({ postData: JSON.stringify(body) })
   })
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  await editor.fill(markdown(story.title, 'reviewed cloud text'))
+  await editor.fill(html_document(story.title, '<p>reviewed cloud text</p>'))
   const warning = page.getByRole('dialog', { name: /history|引用历史/ })
   await expect(warning).toBeVisible()
   expect(drafts).toHaveLength(1)

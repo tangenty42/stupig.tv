@@ -43,7 +43,7 @@
 
 只读入口仍会连接数据库并获取 `stupig_tv_migrate` 命名锁。目录包含 TS 迁移时，源码入口也会构建、校验产物。只读不会初始化账本或执行 apply。查询参数互斥，且不能与 `--maintenance`、`--retry-sql` 混用。
 
-`migration_runs` 中 `status=completed` 且 `finished_at` 非空才构成完成回执。空库执行 [基线 SQL](../../../migrations/20261112150000_baseline.sql)（预检显示 `action: initialize`），基线和它覆盖的 SQL 回执一起提交，再执行基线之后的迁移。存量库首次升级时，预检逐项核对基线所需的历史回执，包含已退役迁移的原摘要，并把登记基线列为维护操作（`action: record`）。已有业务表但没有账本、仍有旧账本或缺少所需回执的库，须先用定基线前的发布版本完成迁移并核对数据。
+`migration_runs` 中 `status=completed` 且 `finished_at` 非空才构成完成回执。空库执行 [基线 SQL](../../../migrations/20261204051200_baseline.sql)（预检显示 `action: initialize`），基线和它覆盖的 SQL 回执一起提交，再执行基线之后的迁移。存量库首次升级时，预检逐项核对基线所需的历史回执，包括上一基线、两版 STML 切换中恰好一个的原摘要和播放器 HTTPS 迁移回执，再将登记列为维护操作（`action: record`）。空库初始化包含创建正文版本触发器，也属于维护操作。已有业务表但没有账本、仍有旧账本或缺少所需回执的库，须先用定基线前的发布版本完成迁移并核对数据。
 
 `legacy_ledger` 表示发现旧账本 `schema_migrations`。`baseline_prerequisites` 表示存量库尚未达到基线要求，日志中的 `missing_receipts` 列出缺失版本。`baseline_catalog` 表示基线前的 SQL 与冻结清单不同，按下文核对摘要。`--baseline` 已废弃，历史目标须用匹配的旧版本执行，当前版本的 `--through` 和 `--retry-sql` 均从当前基线起算。
 
@@ -205,9 +205,9 @@ pnpm content:reset:dev '--manifest=.nuxt/content-reset/替换为记录文件名.
 
 按 `SID#1.3.DESIGN` 停止外部 worker、cron，并授权具体的 Maintenance Deploy 计划。记录已经发出的云端任务，停写不会撤销这些请求，未知结果按回执核对。工作流会停止受控应用，导出数据库，再导入同一 MySQL 实例中新建的临时 QA 库，比对全部表的数据导出。验证结束后删除 QA 库；通过验证后才执行生产迁移。
 
-当前自动备份适配同主机的 Docker MySQL。默认容器名取应用 DB host；若它是网络别名，通过仓库 Variable `MYSQL_BACKUP_CONTAINER` 指定真实容器名。容器须提供 `MYSQL_ROOT_PASSWORD`，实际 MySQL UUID 须与计划一致，目标库须没有其他连接。当前适配器只接受 InnoDB 基表，且没有视图、触发器、存储程序、事件或跨库外键；远程数据库或其他结构需要专用方案。
+当前自动备份适配同主机的 Docker MySQL。默认容器名取应用 DB host；若它是网络别名，通过仓库 Variable `MYSQL_BACKUP_CONTAINER` 指定真实容器名。容器须提供 `MYSQL_ROOT_PASSWORD`，实际 MySQL UUID 须与计划一致，目标库须没有其他连接。当前适配器支持 InnoDB 基表和定义与冻结 SQL 完全一致的正文版本触发器。它会以目标库的默认字符集和校对规则建立 QA 库，核对恢复后的触发器定义及元数据。视图、其他触发器、存储程序、事件、跨库外键或远程 MySQL 需要专用方案。
 
-计划包含正文版本触发器 `20261201111309_content_body_revision_trigger.sql` 时，Maintenance Deploy 另需确认 `confirm_temporary_trigger_creation`。验证备份并完成前置迁移后，部署脚本核对批准计划中的 MySQL UUID。若实例开启 binlog 且限制创建触发器，脚本只在执行该条迁移期间临时打开 `log_bin_trust_function_creators`。迁移退出后先恢复并核对原值，再继续后续迁移或启动服务。设置的原值和复核结果见本次恢复目录的 `temporary-trigger-creation.txt`。异常退出后若缺少恢复记录，保持停写并在同一 MySQL 实例核对原值。
+空库初始化会创建正文版本触发器，Maintenance Deploy 另需确认 `confirm_temporary_trigger_creation`。备份通过后，部署脚本核对批准计划中的 MySQL UUID。若实例开启 binlog 且限制创建触发器，脚本只在执行基线期间临时打开 `log_bin_trust_function_creators`。存量库只登记基线，沿用现有触发器。迁移退出后先恢复并核对原值，再继续后续迁移或启动服务。设置的原值和复核结果见本次恢复目录的 `temporary-trigger-creation.txt`。异常退出后若缺少恢复记录，保持停写并在同一 MySQL 实例核对原值。
 
 备份位于服务器部署目录的 `.release-plans/<plan_id>/recovery-*`：
 

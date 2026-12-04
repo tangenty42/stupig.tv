@@ -1,9 +1,8 @@
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { transform } from 'esbuild'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { baseline_migration, baseline_sql_checksums } from './baseline'
+import { baseline_migration, baseline_sql_checksums, frozen_archive_cutover, https_player_migration, retired_migrations, revised_stml_cutover } from './baseline'
 
 const filename = '20261024030000_fixture.ts'
 
@@ -102,7 +101,7 @@ vi.mock('@config/loader', () => ({ load_database_config: () => ({ host: 'db', po
 vi.mock('@server/lib/log', () => ({ log_info: () => {}, log_warn: () => {}, log_error: (... args: unknown[]) => state.errors.push(args) }))
 
 const { run_migrations } = await import('./local')
-const { frozen_archive_cutover, revised_stml_cutover, runtime_migration, sha256 } = await import('./catalog')
+const { runtime_migration, sha256 } = await import('./catalog')
 const baseline_sql = 'CREATE TABLE IF NOT EXISTS baseline_fixture (id INT);'
 const script = `export default {
   execution: 'maintenance',
@@ -133,6 +132,13 @@ async function use_baseline() {
   await writeFile(resolve(dir, baseline_migration), baseline_sql)
 }
 
+function record_predecessor(cutover: string) {
+  state.runtime = true
+  const receipts = new Map([... Object.entries(baseline_sql_checksums), [cutover, retired_migrations.get(cutover)!], [https_player_migration, retired_migrations.get(https_player_migration)!]])
+  for (const [filename, checksum] of receipts)
+    state.runs.set(filename, { filename, checksum, status: 'completed', phase: 'verify', checkpoint: null, attempts: 1, finished_at: '2026-12-04' })
+}
+
 describe('mixed migration runtime', () => {
   it('rejects a later maintenance script before any preceding SQL or metadata writes', async () => {
     await expect(run_migrations({ dir })).rejects.toThrow(/maintenance|维护/)
@@ -153,37 +159,6 @@ describe('mixed migration runtime', () => {
     expect(state.queries.some(sql => /CREATE|INSERT|UPDATE|ALTER|DELETE|DROP/.test(sql))).toBe(false)
     const again = await run_migrations({ dir, preflight: true })
     expect(again.preflight?.fingerprint).toBe(result.preflight?.fingerprint)
-  })
-
-  it.each([false, true])('uses one consistent archive cutover in preflight and maintenance (explicit frozen target=%s)', async (pin_frozen) => {
-    const frozen = frozen_archive_cutover
-    const revised = revised_stml_cutover
-    const after = '20261201104609_content_public_html_body.sql'
-    await rm(resolve(dir, filename))
-    // Use the same packaged entry point as production with deliberately synthetic handlers.
-    const scripts = await Promise.all(([[frozen, 'frozen'], [revised, 'revised']] as const).map(async ([filename, kind]) => {
-      const source = script.replace('SELECT apply_called', `SELECT apply_${kind}`)
-      const artifact = `${kind}.mjs`
-      const { code } = await transform(source, { format: 'esm', target: 'node24' })
-      await writeFile(resolve(dir, filename), source)
-      await writeFile(resolve(dir, artifact), code)
-      return { filename, checksum: sha256(code), source_checksum: sha256(source), artifact }
-    }))
-    const manifest = resolve(dir, 'manifest.json')
-    await writeFile(manifest, JSON.stringify({ version: 1, scripts }))
-    await writeFile(resolve(dir, after), 'SELECT after_cutover')
-    await run_migrations({ dir, manifest, through: runtime_migration })
-
-    const options = { dir, manifest, through: pin_frozen ? frozen : undefined }
-    const plan = (await run_migrations({ ... options, preflight: true })).preflight!
-    expect(plan.pending.map(item => item.filename)).toEqual(pin_frozen ? [frozen] : [revised, after])
-    await run_migrations({ ... options, maintenance: true })
-    const selected = pin_frozen ? frozen : revised
-    expect(completed().get(selected)).toBe(plan.pending[0]!.checksum)
-
-    await run_migrations({ dir, manifest, maintenance: true })
-    expect([... completed().keys()]).toEqual([runtime_migration, selected, after])
-    expect(state.queries.filter(sql => /^SELECT apply_(?:frozen|revised)$/.test(sql))).toEqual([pin_frozen ? 'SELECT apply_frozen' : 'SELECT apply_revised'])
   })
 
   it('allows new SQL online only when its exact digest is declared', async () => {
@@ -309,9 +284,32 @@ describe('mixed migration runtime', () => {
     expect(state.queries).not.toContain(baseline_sql)
   })
 
+  it.each([frozen_archive_cutover, revised_stml_cutover])('只登记新基线并保留 %s 的原回执', async (cutover) => {
+    await use_baseline()
+    record_predecessor(cutover)
+    const before = structuredClone(state.runs)
+    const { preflight } = await run_migrations({ dir, preflight: true })
+    expect(preflight?.pending).toMatchObject([{ filename: baseline_migration, execution: 'maintenance', action: 'record' }])
+    await expect(run_migrations({ dir })).rejects.toMatchObject({ code: 'maintenance_required' })
+    expect(state.runs).toEqual(before)
+    await run_migrations({ dir, maintenance: true })
+    expect(state.runs.get(baseline_migration)).toMatchObject({ status: 'completed', attempts: 0 })
+    expect(new Map([... state.runs].filter(([filename]) => filename !== baseline_migration))).toEqual(before)
+    expect(state.queries).not.toContain(baseline_sql)
+    expect((await run_migrations({ dir, check_only: true })).pending).toEqual([])
+  })
+
+  it.each([revised_stml_cutover, https_player_migration, '20261112150000_baseline.sql'])('缺少 %s 的回执时要求用前版完成迁移', async (missing) => {
+    await use_baseline()
+    record_predecessor(revised_stml_cutover)
+    state.runs.delete(missing)
+    await expect(run_migrations({ dir, maintenance: true })).rejects.toMatchObject({ code: 'baseline_prerequisites' })
+    expect(state.runs.has(baseline_migration)).toBe(false)
+  })
+
   it('空库先完成基线与覆盖版本的回执，后续 SQL 失败后仍可恢复', async () => {
     await use_baseline()
-    const next = '20261113000000_next.sql'
+    const next = '20261204051300_next.sql'
     await writeFile(resolve(dir, next), 'SELECT next_sql;')
     state.fail_sql = 'next_sql'
     await expect(run_migrations({ dir, maintenance: true })).rejects.toMatchObject({ code: 'execution_failed' })
@@ -330,7 +328,7 @@ describe('mixed migration runtime', () => {
   it('基线自身失败时保留未完成回执，显式重试才继续', async () => {
     await use_baseline()
     state.fail_sql = 'baseline_fixture'
-    await expect(run_migrations({ dir })).rejects.toMatchObject({ code: 'execution_failed' })
+    await expect(run_migrations({ dir, maintenance: true })).rejects.toMatchObject({ code: 'execution_failed' })
     expect(completed().size).toBe(0)
     expect(state.runs.get(baseline_migration)?.status).toBe('failed')
     state.business_tables = 1
@@ -338,8 +336,8 @@ describe('mixed migration runtime', () => {
     const { preflight } = await run_migrations({ dir, preflight: true })
     expect(preflight?.sql_recovery_required).toEqual([baseline_migration])
     expect(preflight?.pending).toMatchObject([{ filename: baseline_migration, action: 'initialize' }])
-    await expect(run_migrations({ dir })).rejects.toMatchObject({ code: 'sql_recovery_required' })
-    await run_migrations({ dir, retry_sql: baseline_migration })
+    await expect(run_migrations({ dir, maintenance: true })).rejects.toMatchObject({ code: 'sql_recovery_required' })
+    await run_migrations({ dir, retry_sql: baseline_migration, maintenance: true })
     expect(completed().size).toBe(1 + Object.keys(baseline_sql_checksums).length)
     expect(state.runs.get(baseline_migration)?.attempts).toBe(2)
   })
@@ -347,7 +345,7 @@ describe('mixed migration runtime', () => {
   it('写入覆盖版本回执失败时回滚基线的完成回执', async () => {
     await use_baseline()
     state.fail_sql = '\'completed\', \'verify\', 0'
-    await expect(run_migrations({ dir })).rejects.toMatchObject({ code: 'execution_failed' })
+    await expect(run_migrations({ dir, maintenance: true })).rejects.toMatchObject({ code: 'execution_failed' })
     expect(completed().size).toBe(0)
     expect(state.runs.size).toBe(1)
     expect(state.runs.get(baseline_migration)?.status).toBe('failed')

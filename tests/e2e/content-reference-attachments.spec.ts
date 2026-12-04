@@ -2,7 +2,7 @@ import type { ContentStoryBody } from '@shared/types/content'
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, editor_text, local_storage, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, editor_text, html_document, local_storage, login, ready, test } from '../support/e2e-browser'
 
 interface Workspace {
   root_id: number
@@ -26,8 +26,8 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
   await content_mutation(page, 'executeWorkspaceCommand', { operation: 'move', scope_id: id, request_id: randomUUID(), parent_id: folder.id, targets: [{ id: file.id, version: file.version }] })
 
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  const saved = '[label](att://docs/e2e-note.txt?download=1#part) [folder](att://docs)'
-  const published_markdown = markdown(story.title, saved)
+  const saved = '<link-card src="att://docs/e2e-note.txt?download=1#part">label</link-card> <link-card src="att://docs">folder</link-card>'
+  const published_markdown = html_document(story.title, `<p>${saved}</p>`)
   const cloud_markdown = () => content_mutation<DraftResult>(page, 'getDraft', { story_id: id }).then(result => result.snapshot?.markdown)
   await editor.fill(published_markdown)
   await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(published_markdown)
@@ -36,7 +36,7 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
   const published = () => content_query<ContentStoryBody>(page, 'getStoryBody', { id })
   await expect.poll(async () => (await published()).referenced_attachments).toContain('docs/e2e-note.txt')
   await expect(editor).toBeEditable()
-  const unpublished_markdown = markdown(story.title, `draft survives\n${saved}`)
+  const unpublished_markdown = html_document(story.title, `<p>draft survives ${saved}</p>`)
   await editor.fill(unpublished_markdown)
   await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(unpublished_markdown)
 

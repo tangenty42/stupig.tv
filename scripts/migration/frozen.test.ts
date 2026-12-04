@@ -32,23 +32,12 @@ import { build_migration_scripts } from './build'
  */
 const frozen_migrations: Record<string, string> = {
   ... baseline_sql_checksums,
-  [baseline_migration]: 'ad2f61316091cd2ad720f4052f2aac2c363a4b0d66ccf2b5c7f1bfea7b9d895f',
-  '20261112160000_account_permission_levels.sql': 'ac4180b7a24dff1f5e2a5622a4c0bb597c276597a73915346ca485265e3b8df5',
-  '20261116000000_drop_legacy_attachment_storage.sql': '80c903e1b5000c438a724a3c8288737ee6489d3ee4890c9acebdd1c7f9bd1d59',
-  '20261117220000_redaction_files.sql': '7074bd59868a7c10450a13b35ef0d5618c1d7d0f100715470711c4417dd97068',
-  '20261123111552_clear_bcrypt_passwords.sql': 'f1cae6b8bdc7b2e3692120ceda1780f627a83961ae14467ef7f746a44d360aef',
-  '20261201104609_content_public_html_body.sql': 'ca94233edf5fa954532fa00dc33dbdb54d2567b931a9c30811b419af7083e726',
-  '20261201111308_content_body_revision.sql': '45e0eee2c5d082783d475417ce576dc0b7c3a96811cb2e6c3d4db517477ab3db',
-  '20261201111309_content_body_revision_trigger.sql': '85f398e067a00bf171ef8cae680cefac43cb65350a3205028b3a0661cac88feb',
+  [baseline_migration]: 'c21db973446a8d339a6c15620b34c88c6cdc0b6effc2b4751e9a13696dd73e40',
 }
 
 const migrations_dir = resolve(import.meta.dirname, '../../migrations')
 // Pin the bundled dependency closure, not just the entry file. Add each TS artifact digest here.
-const frozen_scripts: Record<string, string> = {
-  '20261130120000_content_html_archive.ts': 'a5523562ced85933d71fb229d4fc35754b0ae6a287f5f98de4e85ae5c0f3de80',
-  '20261130120001_content_stml_archive.ts': '77f3c0602992bf439f159d5bc07ed91158d555e8a5864de380c6b88ea908f38e',
-  '20261202134000_content_https_player_urls.ts': 'efdadce6e6d5543de1d78f26f9bb8b23b6588fa8b5ff3cc9b26e4451237f2bc6',
-}
+const frozen_scripts: Record<string, string> = {}
 
 function canonical_sha256(filename: string) {
   const content = readFileSync(resolve(migrations_dir, filename), 'utf-8').replaceAll('\r\n', '\n')

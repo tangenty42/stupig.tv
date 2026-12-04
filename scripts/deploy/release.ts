@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { load_database_config, runtime_config } from '@config/loader'
 import mysql from 'mysql2/promise'
+import { baseline_migration } from '../migration/baseline'
 import { sha256 } from '../migration/catalog'
 import { run_migrations } from '../migration/runner'
 import { verify_public } from './verify-public'
@@ -50,9 +51,9 @@ export function decision_environment(plan: ReleasePlan) {
   if (! /^[\w.:-]+$/.test(database.host) || ! /^\w+$/.test(database.name) || ! /^[a-f\d-]{36}$/i.test(database.server_uuid))
     throw new Error('Database target cannot be safely backed up by this maintenance workflow')
   const backfill = plan.migrations.pending.some(file => file.filename === '20261030120000_shared_content_drafts.sql')
-  const trigger_pending = plan.migrations.pending.some(file => file.filename === '20261201111309_content_body_revision_trigger.sql')
+  const trigger_migration = plan.migrations.pending.find(file => file.filename === baseline_migration && file.action === 'initialize')
   const content_ready = plan.migrations.ledger.some(row => row.filename === '20261024210200_content_workspace.ts' && row.status === 'completed')
-  return `PLAN_ID=${plan.id}\nMAINTENANCE_REQUIRED=${Number(plan.requires_maintenance)}\nSQL_RECOVERY_REQUIRED=${Number(plan.migrations.sql_recovery_required.length > 0)}\nDB_HOST=${database.host}\nDB_NAME=${database.name}\nDB_UUID=${database.server_uuid}\nCLOUD_BACKFILL=${Number(backfill)}\nVERIFY_MAIN_UNCHANGED=${Number(backfill && content_ready)}\nTEMPORARY_TRIGGER_CREATION_REQUIRED=${Number(trigger_pending)}\n`
+  return `PLAN_ID=${plan.id}\nMAINTENANCE_REQUIRED=${Number(plan.requires_maintenance)}\nSQL_RECOVERY_REQUIRED=${Number(plan.migrations.sql_recovery_required.length > 0)}\nDB_HOST=${database.host}\nDB_NAME=${database.name}\nDB_UUID=${database.server_uuid}\nCLOUD_BACKFILL=${Number(backfill)}\nVERIFY_MAIN_UNCHANGED=${Number(backfill && content_ready)}\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${trigger_migration?.filename ?? ''}\n`
 }
 
 async function verify_data(plan: ReleasePlan, after: DeploymentPreflight, check_backfill: boolean) {
