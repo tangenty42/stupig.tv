@@ -1,0 +1,63 @@
+name: GHCR rehearsal
+
+on:
+  push:
+    branches:
+      - test/ghcr-acr-rehearsal
+
+permissions:
+  contents: read
+
+jobs:
+  preview-push:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.images.outputs.image }}
+      app: ${{ steps.images.outputs.app }}
+      mqtt: ${{ steps.images.outputs.mqtt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Publish both rehearsal images
+        id: images
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image_path="${GITHUB_REPOSITORY,,}-acr-rehearsal"
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:$image_path:pull")
+          [[ "$status" == 401 || "$status" == 403 ]]
+          sed 's|^image=.*|image="ghcr.io/${GITHUB_REPOSITORY,,}-acr-rehearsal"|' scripts/deploy/publish-images.sh | bash
+
+  verify-pull:
+    needs: preview-push
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Verify private images and pull both digests from a clean runner
+        env:
+          IMAGE: ${{ needs.preview-push.outputs.image }}
+          APP_REF: ${{ needs.preview-push.outputs.app }}
+          MQTT_REF: ${{ needs.preview-push.outputs.mqtt }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:${IMAGE#ghcr.io/}:pull")
+          [[ "$status" == 401 || "$status" == 403 ]]
+          echo "Anonymous access denied (HTTP $status)"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USERNAME" --password-stdin
+          for reference in "$APP_REF" "$MQTT_REF"; do
+            [[ "$reference" =~ ^"$IMAGE"@sha256:[a-f0-9]{64}$ ]]
+            if docker image inspect "$reference" >/dev/null 2>&1; then exit 1; fi
+            before=$SECONDS
+            docker pull "$reference"
+            docker image inspect "$reference" >/dev/null
+            printf 'Verified digest %s with cold pull in %ss\n' "$reference" "$((SECONDS-before))"
+          done
