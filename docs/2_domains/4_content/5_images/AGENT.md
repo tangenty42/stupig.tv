@@ -47,7 +47,7 @@
 | `require_original_read`：原图要『机密可读』；无权限时隐藏「下载原图」 | 新增服务端测试；单元测试 701 项、`MyContent` 组件测试 65 项通过 |
 | `processable_image_mime` 加入 `image/heic`、`image/heif` | 新增上传受理用例；相关单元测试 1611 项通过 |
 | 删除 `server/lib/image-processing.ts`、`app.content.encrypt`、`app.contentImages.profile` 和 `profileVersion: 1` | `config` 等单元测试 1120 项通过；`pnpm settings:check` 通过 |
-| 删减版改为同名公开文件：读取、封面、编辑器「作为删减版」、去掉菜单里的删减版操作；迁移 `20261117220000_redaction_files.sql` | 单元测试 1328 项、组件测试 75 项通过；迁移已登记摘要，未在数据库上执行 |
+| 删减版改为同名公开文件：读取、封面、编辑器「作为删减版」、去掉菜单里的删减版操作；迁移 `20261117220000_redaction_files.sql` | 单元测试 1328 项、组件测试 75 项通过。当时只登记了迁移摘要。生产核对结果见[待办](#待办) |
 | 2026-11-21 将上传和后台处理的总像素上限从 9,437,184 调整为 16,777,216 | 深圳开发桶使用实际处理代码，成功将 4096 × 3072、3072 × 4096 及 4096 × 4096 的合成 JPEG 生成 WebP、JPEG 和 LQIP，验证 EXIF 方向 1、6，随后可恢复删除临时对象 |
 | 2026-11-21 按 EXIF 分流，单边上限放宽到 8192 | 用新处理代码在深圳开发桶验证 8192 × 2048 的 JPEG（EXIF 1–8）、2048 × 8192 的竖图和 4608 × 3072 的 PNG。三种产物的角点颜色与预期方向一致，WebP 和 JPEG 的像素尺寸正确且未保留 EXIF。临时对象已可恢复删除 |
 | 2026-11-23 将上传校验和后台处理的总像素上限同步提高到 24,000,000 | 6 个单测文件共 225 项通过，覆盖 `6000 × 4000` 放行、`6000 × 4001` 拒绝、单边与文件大小限制，以及两处配置一致。后台单测使用 OSS 元数据替身，开发桶的实际转码记录见[近期需求清单](../../../TMP-NOW.md#stml-卡片和档案日期)。 |
@@ -63,12 +63,20 @@ eslint 和 vue-tsc 均通过。
 
 ## 待办
 
-| 事项 | 完成条件 |
+[全站待办](../../../TODO.md#近期)维护图片遗留机制退役和验收记录整理的进度。以下保留图片领域的验收依据。
+
+| 事项 | 核对记录 |
 | --- | --- |
 | 在开发环境上传一张 HEIC 照片 | 2026-11-29 已验收。通过 HTTPS 编辑页向开发桶上传 `qa-libheif.heic`，用 `ffprobe` 核对输入为 HEVC。图片处理完成后，在开发档案 #4 的已发布正文显示。Chrome 中图片请求返回 200，`Content-Type` 为 `image/webp`。[输入样本](https://github.com/strukturag/libheif/blob/master/examples/example.heic) |
-| 在有数据的库上重放删列迁移 | 按 SID#1.2 的迁移演练执行 |
-| 执行删减版迁移并核对 | 生产上档案 12 出现 `寻人启事-xr.jpg`、`寻人启事-whz.jpg`，无权限时正文显示删减版。迁移出的文件没有原图，不能「下载原图」或回退 |
-| 删除旧删减版机制（第二步） | 上一项确认后，删 `redacted_*` 列（新迁移）、图片任务 `redacted` 模式、`delete_redacted` 命令、冲突类别 `redacted`、`role=redacted` 读取和 `redacted-variant.ts` |
+| 旧附件存储删列迁移 | 原记录见上文「落实与验证」。存量库的核对标准见[数据库与迁移演练](../../../1_workflows/2_test/AGENT-DESIGN.md#专项数据库与迁移演练) |
+| 删减版迁移与生产核对 | 2026-12-04 人类确认生产删减版均已使用新版的同名公开文件。原验收计划用档案 12 的 `寻人启事-xr.jpg`、`寻人启事-whz.jpg` 核对无权限时正文显示删减版。迁移出的文件没有原图，不能「下载原图」或回退 |
+
+### 已发现的遗留代码
+
+| 事项 | 依据与清理范围 |
+| --- | --- |
+| 旧删减版机制 | 生产数据已核对。清理范围包括 `redacted_*` 列（通过新迁移）、图片任务 `redacted` 模式、`delete_redacted` 命令、冲突类别 `redacted`、`role=redacted` 读取和 `redacted-variant.ts` |
+| 旧图片调度器 | [`start_image_scheduler()`](../../../../server/services/content/image-scheduler.service.ts) 已标记弃用，源码搜索只找到函数定义。图片任务现由[统一后台任务执行器](../../../../server/services/content/background.service.ts)调度 |
 
 ## 旧资料去向
 
