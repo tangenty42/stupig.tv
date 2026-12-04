@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { rootCertificates } from 'node:tls'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build_frpc_config, load_dev_auth_config } from './auth-config'
-import { dev_auth_proxy_version, read_dev_auth_ca } from './auth-proxy'
+import { dev_auth_proxy_version, local_proxy_port_conflict, read_dev_auth_ca } from './auth-proxy'
 import { supervise_child } from './process'
 
 export function prepare_dev_frp() {
@@ -34,20 +35,53 @@ export function verify_dev_frp(prepared: ReturnType<typeof prepare_dev_frp>) {
 }
 
 export async function existing_proxy(config: ReturnType<typeof load_dev_auth_config>) {
+  const { listenHost, listenPort } = config.proxy
+  let response: Response
   try {
-    const response = await fetch(`http://${config.proxy.listenHost}:${config.proxy.listenPort}/`, { signal: AbortSignal.timeout(2000) })
-    await response.body?.cancel()
-    const version = response.headers.get('x-dev-auth-proxy')
-    if (response.status === 404 && version === '1')
-      throw new Error('An older development auth proxy is forwarding to HTTP; stop the old tunnel and restart it for HTTPS')
-    if (response.status !== 404 || version !== dev_auth_proxy_version)
-      throw new Error('Development proxy port is occupied by an unidentified process; stop it explicitly before starting the tunnel')
-    return true
+    response = await fetch(`http://${listenHost}:${listenPort}/`, { signal: AbortSignal.timeout(2000) })
   }
-  catch (error) {
-    if ((error as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED')
-      return false
-    throw error
+  catch {
+    // A listener can occupy the port without speaking HTTP.
+    await new Promise<void>((resolve, reject) => {
+      const probe = createServer()
+      probe.once('error', (error: NodeJS.ErrnoException) => {
+        reject(error.code === 'EADDRINUSE'
+          ? local_proxy_port_conflict(config)
+          : new Error(`Cannot check local authorization proxy port ${listenHost}:${listenPort} for tunnel "${config.frp.proxy.name}"`, { cause: error }))
+      })
+      probe.listen(listenPort, listenHost, () => probe.close(error => error ? reject(error) : resolve()))
+    })
+    return false
+  }
+  await response.body?.cancel()
+  const version = response.headers.get('x-dev-auth-proxy')
+  if (response.status === 404 && version === '1')
+    throw local_proxy_port_conflict(config, 'stop the old tunnel that forwards to HTTP, then restart it for HTTPS')
+  if (response.status !== 404 || version !== dev_auth_proxy_version)
+    throw local_proxy_port_conflict(config)
+  return true
+}
+
+function report_proxy_start_error(line: string, config: ReturnType<typeof load_dev_auth_config>['frp']) {
+  const { name, remotePort } = config.proxy
+  const marker = `[${name}] start error: `
+  const start = line.indexOf(marker)
+  if (start < 0)
+    return
+
+  const reason = line.slice(start + marker.length).trim()
+  const server = `${config.serverAddr}:${config.serverPort}`
+  if (reason === `proxy [${name}] already exists` || reason === `proxy name [${name}] is already in use`) {
+    console.error(`[dev-auth] Proxy name "${name}" is already registered on frps ${server}; check running frpc sessions on this machine and other machines using that server`)
+  }
+  else if (reason === 'port already used') {
+    console.error(`[dev-auth] Remote TCP port ${remotePort} for tunnel "${name}" is already assigned on frps ${server}; check which proxy uses that remotePort`)
+  }
+  else if (reason === 'port unavailable' || /^listen tcp .*bind: (?:address already in use|only one usage of each socket address)/i.test(reason)) {
+    console.error(`[dev-auth] Remote TCP port ${remotePort} for tunnel "${name}" could not be bound on frps ${server}; check the server's listener on that port and its bind settings`)
+  }
+  else {
+    console.error(`[dev-auth] Proxy "${name}" failed to start on frps ${server}; check the server logs for this proxy and remote TCP port ${remotePort}`)
   }
 }
 
@@ -68,6 +102,7 @@ export async function run_dev_tunnel() {
   }
   stops.push(supervise_child(config.frp.executable, ['-c', prepared.config_path], {
     env: prepared.env,
+    onOutputLine: line => report_proxy_start_error(line, config.frp),
     onExit: () => console.error('[dev-auth] frpc exited; retrying in 5 seconds'),
   }))
   let checking = false

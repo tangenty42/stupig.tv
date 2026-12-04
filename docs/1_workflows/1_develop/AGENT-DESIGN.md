@@ -71,7 +71,10 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml ps
 | `pnpm dev:tunnel --prepare` | 生成 `.dev/auth/frpc.json` 和公共 CA bundle；token 通过子进程环境中的 JSON 模板注入，不写进生成 JSON |
 | `pnpm dev:tunnel --verify` | 先准备配置，再检查 frpc 版本并运行原生配置校验；此时尚未连接服务器 |
 | `pnpm dev:tunnel` | 运行代理和 frpc，意外退出后重试，并周期性探测公网回调；不会修改 DNS、服务器反代或发布 ESA |
-| 端口被未知进程占用 | 核对该端口的进程身份与启动终端；保留仍在使用的实例，处理冲突后重试 |
+| 本机授权代理端口被占用 | 按提示中的回环地址、端口和隧道名找到本机监听进程及其启动终端。若提示旧版 HTTP 代理，停止该旧隧道后重试 |
+| 远端 TCP 端口已分配或无法绑定 | 按提示中的 frps、隧道名和 `remotePort`，检查同一 frps 上使用该端口的代理，或检查服务器上的端口监听与绑定配置 |
+| frps 已有同名代理 | 到提示中的 frps 核对同名代理，再检查其他检出目录或机器上是否仍有 frpc 使用该名称 |
+| frps 注册失败，客户端收到通用错误 | 按提示中的代理名和 `remotePort` 查 frps 服务端日志。服务端省略错误细节时，以服务端日志为准 |
 | `callback unavailable`／异常状态码 | 顺序检查本机应用、代理、frpc 注册、服务器反代和公网回调；不要将 frpc 控制域名填成回调域名 |
 | `callback reachable` | 空 JSON 授权 POST 得到预期 403 且带开发代理标记；还需真实读取 grant 的授权与下载验收 |
 
