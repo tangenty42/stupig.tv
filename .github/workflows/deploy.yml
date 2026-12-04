@@ -110,16 +110,29 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           printf '%s' "$ACR_PASSWORD" | docker login "${IMAGE%%/*}" \
             -u "$ACR_USERNAME" --password-stdin
+          push_image() {
+            local reference=$1 attempt push_status
+            for attempt in 1 2 3; do
+              if timeout --kill-after=15s 3m docker push "$reference"; then
+                return 0
+              else
+                push_status=$?
+              fi
+              echo "::warning::Image push ${reference##*:} attempt $attempt/3 exited with status $push_status."
+              if [ "$attempt" -lt 3 ]; then sleep 10; fi
+            done
+            return "$push_status"
+          }
           # 以下保留原发布策略说明；共享云端草稿切换起，额外交付不可变 SHA tag，
           # 运行配置固定到 SHA，latest/mqtt 仅保留为兼容别名。
           # 只推 :latest / :mqtt：个人项目的历史版本回退仍靠重跑旧 commit 的 workflow，
           # 免得 ACR 里积一堆 :sha tag
           docker build --target mqtt -t "$IMAGE:mqtt" -t "$IMAGE:mqtt-$RELEASE_SHA" .
-          docker push "$IMAGE:mqtt"
-          docker push "$IMAGE:mqtt-$RELEASE_SHA"
+          push_image "$IMAGE:mqtt"
+          push_image "$IMAGE:mqtt-$RELEASE_SHA"
           docker build -t "$IMAGE:latest" -t "$IMAGE:$RELEASE_SHA" .
-          docker push "$IMAGE:latest"
-          docker push "$IMAGE:$RELEASE_SHA"
+          push_image "$IMAGE:latest"
+          push_image "$IMAGE:$RELEASE_SHA"
           APP_REF=$(docker image inspect "$IMAGE:$RELEASE_SHA" --format '{{index .RepoDigests 0}}')
           MQTT_REF=$(docker image inspect "$IMAGE:mqtt-$RELEASE_SHA" --format '{{index .RepoDigests 0}}')
           [[ "$APP_REF" =~ ^"${IMAGE}"@sha256:[a-f0-9]{64}$ ]]
