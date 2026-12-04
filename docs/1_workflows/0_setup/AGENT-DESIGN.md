@@ -95,12 +95,12 @@
 
 ## 8. 接上 GitHub、GHCR 和生产发布
 
-1. 由发布工作流在 `ghcr.io/<仓库所有者>/<仓库名>` 推送应用与 EMQX 镜像，当前项目地址为 `ghcr.io/tangenty42/stupig.tv`。首次发布后在 Packages 核对包为私有，且已关联本仓库。发布 job 用 `GITHUB_TOKEN` 的 `packages: write` 权限，普通和维护部署只用各自 job 的 `packages: read` 权限。服务器用临时 Docker 配置完成候选镜像拉取，再清理配置。
+1. 先以仓库所有者的 GitHub classic PAT 将空的 bootstrap 镜像推到 `ghcr.io/tangenty42/stupig.tv`，在 Packages 核对包为私有。给两个 PAT 分别授予 `write:packages` 和 `read:packages`，保存为项目 Secret。发布 job 在构建前读回包所有者及可见性，经验证后推送应用与 EMQX。普通与维护部署使用只读 PAT，通过服务器的临时 Docker 配置拉取，完成后清理该配置。
 2. 在仓库 Settings → Secrets and variables → Actions 中添加下列项目。用服务器控制台或其他可信渠道核实 SSH 主机公钥后再填入 `SSH_KNOWN_HOSTS`。
 
    | 放在哪 | 填什么 |
    | --- | --- |
-   | Repository Secrets | `SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`、`ENV_PASSPHRASE` |
+   | Repository Secrets | `GHCR_PUSH_TOKEN`、`GHCR_PULL_TOKEN`、`SSH_PRIVATE_KEY`、`SSH_KNOWN_HOSTS`、`ENV_PASSPHRASE` |
    | Repository Variables | `SSH_HOST`、`SSH_PORT`、`SSH_USER`、`DEPLOY_DIR`，维护备份按需填 `MYSQL_BACKUP_CONTAINER` |
 
 3. 给 `main` 的 GitHub Actions 状态检查选 `check`，并启用合并前分支须为最新。核对仓库允许工作流使用的 GitHub 官方 Actions 和 `pnpm/action-setup`。工作流入口见 [Check](../../../.github/workflows/check.yml) 和 [Deploy](../../../.github/workflows/deploy.yml)。
@@ -284,7 +284,7 @@ location /mqtt-drafts {
 | Variable | `SSH_HOST`、`SSH_PORT`、`SSH_USER` | 可从 GitHub runner 访问的服务器及部署账号 |
 | Variable | `DEPLOY_DIR` | 服务器上已经创建、部署账号可写的绝对目录 |
 | Variable | `MYSQL_BACKUP_CONTAINER` | 可选，维护备份使用的同主机 MySQL 容器名；省略时取应用 DB host |
-| Actions job token | `GITHUB_TOKEN` | GHCR 发布 job 使用 `packages: write`，部署 job 使用 `packages: read`，GitHub 提供短期凭据 |
+| Secret | `GHCR_PUSH_TOKEN`、`GHCR_PULL_TOKEN` | 仓库所有者的 classic PAT，分别授予 `write:packages` 和 `read:packages` |
 | Secret | `SSH_PRIVATE_KEY` | 部署账号对应私钥 |
 | Secret | `SSH_KNOWN_HOSTS` | 经独立渠道核实的 SSH 主机公钥，采用 OpenSSH known_hosts 格式，含主机名和端口 |
 | Secret | `ENV_PASSPHRASE` | 解密已提交 `.env.prod.gpg` 的口令 |

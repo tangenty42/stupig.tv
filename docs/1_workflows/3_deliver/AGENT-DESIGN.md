@@ -11,7 +11,7 @@
 
 1. 提交所需 YAML、模板及更新后的 `.env.prod.gpg`，合并到 `main`。Check 通过后自动触发 Deploy；纯文档 main 推送不触发。普通 Deploy 没有手动运行入口。
 2. 在 Deploy 中核对 checkout SHA。它只接收本仓库 `main` 的成功 push Check；若当前 main 已有更新的运行时代码，会拒绝这个旧候选，只有文档差异可继续。回到旧行为按 DESIGN 提交回退改动，保留既有迁移。
-3. 发布 job 构建应用及 EMQX 镜像并推送到私有 GHCR 包。应用 tag 为提交 SHA，EMQX 为 `mqtt-<SHA>`。部署 job 重新检查提交、解密 env 并检查 ESA 目标，将运行配置的 `APP_IMAGE`／`MQTT_IMAGE` 固定到推送后的 digest。`latest`／`mqtt` 为兼容别名。
+3. 发布 job 先确认 GHCR 包存在、属于仓库所有者并且为私有，之后构建并推送应用及 EMQX 镜像。应用 tag 为提交 SHA，EMQX 为 `mqtt-<SHA>`。部署 job 重新检查提交、解密 env 并检查 ESA 目标，将运行配置的 `APP_IMAGE`／`MQTT_IMAGE` 固定到推送后的 digest。`latest`／`mqtt` 为兼容别名。
 4. 服务器接收候选 env／Compose，用部署 job 的只读 GHCR token 拉取镜像，清理临时 Docker 配置后预检完整迁移链。需要维护发布时，旧配置和服务尚未切换，日志会给出计划 ID；可能部分执行的 SQL 会直接要求人工恢复，不能用维护确认绕过。
 5. 普通预检通过后切换配置、启动容器，依次检查 broker、应用、公网 HTTP/WSS 和迁移完成回执。全部通过后，runner 才发布同一提交的 ESA 函数。
 

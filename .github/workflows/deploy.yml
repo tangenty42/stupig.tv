@@ -23,9 +23,6 @@ jobs:
     # 使本工作流在默认分支上下文（全量 secrets、root SSH）执行 fork 的代码。
     # 因此限定 push 事件且触发 run 必须来自本仓库。
     if: "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository"
-    permissions:
-      contents: read
-      packages: write
     outputs:
       image: ${{ steps.images.outputs.image }}
       app: ${{ steps.images.outputs.app }}
@@ -45,15 +42,12 @@ jobs:
         id: images
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
+          REGISTRY_USERNAME: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_PUSH_TOKEN }}
         run: bash scripts/deploy/publish-images.sh
 
   deploy:
     needs: publish
-    permissions:
-      contents: read
-      packages: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -140,10 +134,11 @@ jobs:
           SSH_USER: ${{ vars.SSH_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
           IMAGE: ${{ needs.publish.outputs.image }}
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
+          REGISTRY_USERNAME: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
           set -euo pipefail
+          : "${REGISTRY_TOKEN:?Missing GHCR_PULL_TOKEN repository secret}"
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
@@ -159,7 +154,7 @@ jobs:
           # 远端序列在 scripts/deploy/remote.sh：SSH → 远端 shell 的两层引号转义本身就是
           # 事故来源，脚本可以在本地用替身 docker 跑（scripts/deploy/remote.test.ts）。
           # 它内部带健康门：容器起不来就回滚到旧镜像，并让这一步红掉。
-          # 这个 job 的只读 Registry token 通过加密 SSH stdin 传入，不拼进远端命令行。
+          # 只读 Registry token 通过加密 SSH stdin 传入，不拼进远端命令行。
           # base64 仅处理 shell 引号；传输保密由 SSH 提供。
           {
             printf 'DEPLOY_EXECUTION_ID=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"

@@ -24,7 +24,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
   maintenance:
@@ -131,10 +130,11 @@ jobs:
           SSH_USER: ${{ vars.SSH_USER }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
           MYSQL_BACKUP_CONTAINER: ${{ vars.MYSQL_BACKUP_CONTAINER }}
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
+          REGISTRY_USERNAME: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
           set -euo pipefail
+          : "${REGISTRY_TOKEN:?Missing GHCR_PULL_TOKEN repository secret}"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           {
             printf 'DEPLOY_EXECUTION_ID=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"

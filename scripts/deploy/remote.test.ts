@@ -410,7 +410,7 @@ describe('registry identity workflow wiring', () => {
   it('builds and publishes the dedicated MQTT target alongside the application', () => {
     const publish = readFileSync(join(repo_root, 'scripts/deploy/publish-images.sh'), 'utf8')
     const prepare = workflow_steps.find(step => step.name === 'Prepare server environment')!
-    expect(publish).toContain('docker build --target mqtt --label "$source" -t "$image:mqtt" -t "$image:mqtt-$RELEASE_SHA" .')
+    expect(publish).toContain('docker build --target mqtt -t "$image:mqtt" -t "$image:mqtt-$RELEASE_SHA" .')
     expect(publish).toContain('docker push "$image:mqtt-$RELEASE_SHA"')
     expect(publish).toContain('docker push "$image:$RELEASE_SHA"')
     expect(publish).toContain('docker image inspect "$image:$RELEASE_SHA"')
@@ -423,13 +423,12 @@ describe('registry identity workflow wiring', () => {
     const build = publish_steps.find(step => step.name === 'Build and push image')!
     const deploy = workflow_steps.find(step => step.name === 'Deploy to server')!
     const maintenance = maintenance_steps.find(step => step.name === 'Execute the approved maintenance plan')!
-    const token = '$' + '{{ github.token }}'
-    expect(workflow.jobs.publish.permissions.packages).toBe('write')
-    expect(workflow.jobs.deploy.permissions.packages).toBe('read')
-    expect(maintenance_workflow.permissions.packages).toBe('read')
-    expect(build.env?.REGISTRY_TOKEN).toBe(token)
-    expect(deploy.env?.REGISTRY_TOKEN).toBe(token)
-    expect(maintenance.env?.REGISTRY_TOKEN).toBe(token)
+    const read_token = '$' + '{{ secrets.GHCR_PULL_TOKEN }}'
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(maintenance_workflow.permissions).toEqual({ contents: 'read' })
+    expect(build.env?.REGISTRY_TOKEN).toBe('$' + '{{ secrets.GHCR_PUSH_TOKEN }}')
+    expect(deploy.env?.REGISTRY_TOKEN).toBe(read_token)
+    expect(maintenance.env?.REGISTRY_TOKEN).toBe(read_token)
     expect(build.env!.RELEASE_SHA).toBe('$' + '{{ github.event.workflow_run.head_sha }}')
     expect(workflow.jobs.deploy.needs).toBe('publish')
     for (const steps of [publish_steps, workflow_steps]) {
@@ -437,6 +436,18 @@ describe('registry identity workflow wiring', () => {
     }
     expect(deploy.run).toContain('cat scripts/deploy/remote.sh')
     expect(deploy.run).toContain('} | ssh')
+  })
+
+  it.skipIf(! workflow_shell).each(['fixture:public', 'other:private', ''])('rejects GHCR package metadata %j before Docker login', (metadata) => {
+    const publish = readFileSync(join(repo_root, 'scripts/deploy/publish-images.sh'), 'utf8')
+    const script = `gh() { [ -n "$STUB_PACKAGE" ] && printf '%s\\n' "$STUB_PACKAGE"; }\ndocker() { echo 'unexpected Docker call'; }\n${publish}`
+    const result = spawnSync(workflow_shell!, ['-c', script], {
+      encoding: 'utf8',
+      env: { ... process.env, GITHUB_REPOSITORY: 'fixture/app', REGISTRY_USERNAME: 'fixture', REGISTRY_TOKEN: 'fixture-token', RELEASE_SHA: 'a'.repeat(40), STUB_PACKAGE: metadata },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('must be private and owned by the release account')
   })
 })
 
