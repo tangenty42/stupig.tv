@@ -12,6 +12,11 @@ import { dev_https_ca_path } from './https'
 
 export const dev_auth_proxy_version = '2'
 
+export function local_proxy_port_conflict(config: ReturnType<typeof load_dev_auth_config>, action = 'check the local listener and its startup terminal') {
+  const { listenHost, listenPort } = config.proxy
+  return new Error(`Local authorization proxy port ${listenHost}:${listenPort} is occupied for tunnel "${config.frp.proxy.name}"; ${action}`)
+}
+
 export function read_dev_auth_ca() {
   try {
     return readFileSync(dev_https_ca_path)
@@ -53,9 +58,15 @@ export function create_dev_auth_proxy(config: ReturnType<typeof load_dev_auth_co
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const config = load_dev_auth_config().proxy
-  const server = create_dev_auth_proxy(config, read_dev_auth_ca())
-  server.listen(config.listenPort, config.listenHost, () => {
+  const config = load_dev_auth_config()
+  const server = create_dev_auth_proxy(config.proxy, read_dev_auth_ca())
+  server.once('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EADDRINUSE')
+      throw error
+    console.error(`[dev-auth] ${local_proxy_port_conflict(config).message}`)
+    process.exitCode = 1
+  })
+  server.listen(config.proxy.listenPort, config.proxy.listenHost, () => {
     console.log('Authorization-only proxy ready')
   })
 }

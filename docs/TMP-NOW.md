@@ -85,7 +85,7 @@
   - 新建文件夹、重命名、粘贴命名、替换、移动和图片编辑器的底部『取消』已移除并验收。见[附件](2_domains/4_content/4_attachments/AGENT.md#人类裁定)和[图片](2_domains/4_content/5_images/AGENT.md#人类裁定)的裁定。
 - [x] **生产版本更新提示**　已实现。新版本就绪后，普通页面弹出『有新版本』，编辑页在工具栏显示『更新版本』。用户确认后同步草稿并暂停上传，处理成功才刷新。编辑页失败时保留现场并弹出对话框说明原因。未提交弹窗的处理暂缓。[实现说明](2_domains/0_framework/AGENT-DESIGN.md#应用版本更新) · [浏览器回归](../tests/e2e/app-version-update.spec.ts)
 - [ ] **发布期间的 502 过渡页（暂缓）**　部署期间首次访问遇到 502 时，由网关展示过渡页，探测到服务恢复后打开用户原先请求的地址。[公网就绪检查](../scripts/deploy/verify-public.ts)
-- [ ] **本地 FRP 占用提示**　开发隧道因已被占用而启动失败时，明确提示占用原因，让开发者知道该检查哪个隧道。[开发隧道](1_workflows/1_develop/AGENT-DESIGN.md)
+- [x] **本地 FRP 占用提示**　开发隧道启动时区分本机授权代理端口占用、frps 远端端口冲突和同名代理注册冲突。提示中带上相关地址、端口或代理名。[开发隧道](1_workflows/1_develop/AGENT-DESIGN.md#授权隧道与-esa-提示)
 - [x] **阿里云号码认证签名配置**　`stupig` 已在共享配置中改用『恒创联众』。签名审核及真实收发按发布验收流程核对。[签名配置](../config/shared.yaml) · [号码认证初配](1_workflows/0_setup/AGENT-DESIGN.md)
 
 ## 文档与测试维护

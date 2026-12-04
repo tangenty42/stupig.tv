@@ -2,6 +2,7 @@ import type { AddressInfo, Server } from 'node:net'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
+import { createServer as createTcpServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rootCertificates, TLSSocket } from 'node:tls'
@@ -11,13 +12,13 @@ import { create_dev_auth_proxy } from './auth-proxy'
 import { prepare_dev_certificate } from './cert'
 import { existing_proxy } from './frp'
 
-async function listen(server: Server & { closeAllConnections: () => void }) {
+async function listen(server: Server & { closeAllConnections?: () => void }) {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)
   })
   onTestFinished(() => {
-    server.closeAllConnections()
+    server.closeAllConnections?.()
     return new Promise<void>(resolve => server.close(() => resolve()))
   })
   return (server.address() as AddressInfo).port
@@ -53,6 +54,15 @@ it('requires the old HTTP-upstream proxy to stop before a tunnel can reuse its p
     response.end()
   }))
   await expect(existing_proxy(config)).rejects.toThrow(/stop the old tunnel/)
+})
+
+it.each([
+  ['an unrelated HTTP server', () => createServer((_, response) => response.end())],
+  ['a non-HTTP service', () => createTcpServer(socket => socket.end('not HTTP\r\n', () => socket.destroy()))],
+] as const)('identifies the local port and tunnel when occupied by %s', async (_, start_listener) => {
+  const config = dev_config()
+  config.proxy.listenPort = await listen(start_listener())
+  await expect(existing_proxy(config)).rejects.toThrow(`Local authorization proxy port 127.0.0.1:${config.proxy.listenPort} is occupied for tunnel "${config.frp.proxy.name}"`)
 })
 
 it('relays the callback over TLS with the project CA and rejects an untrusted upstream', async () => {
