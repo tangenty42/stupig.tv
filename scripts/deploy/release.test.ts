@@ -1,5 +1,6 @@
 import type { DeploymentPreflight } from '../migration/deployment'
 import { describe, expect, it } from 'vitest'
+import { baseline_migration } from '../migration/baseline'
 import { decision_environment, release_plan, safe_rollback } from './release'
 
 const hash = 'a'.repeat(64)
@@ -36,18 +37,14 @@ describe('release approval and rollback', () => {
     expect(() => release_plan(migrations, { ... identity, app: 'registry/app:latest' })).toThrow(/immutable/)
   })
 
-  it('requests temporary trigger creation only for the exact pending migration', () => {
-    const trigger = { ... migrations.pending[0]!, filename: '20261201111309_content_body_revision_trigger.sql', execution: 'maintenance' as const }
-    const pending = { ... migrations, pending: [... migrations.pending, trigger] }
-    expect(decision_environment(release_plan(pending, identity))).toContain('TEMPORARY_TRIGGER_CREATION_REQUIRED=1\n')
+  it('requests temporary trigger creation only when initializing the baseline', () => {
+    const baseline = { ... migrations.pending[0]!, filename: baseline_migration, execution: 'maintenance' as const }
+    const initialize = { ... migrations, pending: [{ ... baseline, action: 'initialize' as const }] }
+    expect(decision_environment(release_plan(initialize, identity))).toContain(`TEMPORARY_TRIGGER_CREATION_MIGRATION=${baseline_migration}\n`)
 
-    const already_applied: DeploymentPreflight = {
-      ... migrations,
-      catalog: [... migrations.catalog, { filename: trigger.filename, checksum: hash }],
-      ledger: [{ filename: trigger.filename, checksum: hash, status: 'completed', phase: 'apply', attempts: 1, finished: true }],
-      pending: [... migrations.pending, { ... trigger, filename: '20261201111309_content_body_revision_trigger_backup.sql' }],
-    }
-    expect(decision_environment(release_plan(already_applied, identity))).toContain('TEMPORARY_TRIGGER_CREATION_REQUIRED=0\n')
+    const record = { ... migrations, pending: [{ ... baseline, action: 'record' as const }] }
+    expect(decision_environment(release_plan(record, identity))).toContain('TEMPORARY_TRIGGER_CREATION_MIGRATION=\n')
+    expect(decision_environment(release_plan(migrations, identity))).toContain('TEMPORARY_TRIGGER_CREATION_MIGRATION=\n')
   })
 
   it('permits rollback only across completed reviewed online steps', () => {

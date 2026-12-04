@@ -1,3 +1,4 @@
+import type { Connection, RowDataPacket } from 'mysql2/promise'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -9,14 +10,55 @@ import { load_database_config } from '@config/loader'
 import mysql from 'mysql2/promise'
 import { initialize_cli_environment } from '../../config/lib/environment.mjs'
 import { release_plan, safe_rollback } from '../deploy/release'
-import { baseline_migration, retired_migrations } from '../migration/baseline'
+import { baseline_migration, baseline_sql_checksums, frozen_archive_cutover, https_player_migration, retired_migrations, revised_stml_cutover } from '../migration/baseline'
 import { build_maintenance } from '../migration/build'
-import { revised_stml_cutover } from '../migration/catalog'
+import { runtime_migration } from '../migration/catalog'
 import { run_migrations } from '../migration/local'
 
-const before_stml = '20261123111552_clear_bcrypt_passwords.sql'
+const previous_baseline = '20261112150000_baseline.sql'
+const story = '---\ntitle: Fixture\n---\n\n<p>公开正文</p>\n\n<good><p>机密正文</p></good>\n'
+const draft = `${story}\n<p>未发布段落</p>\n`
 
-/** Exercise production upgrade admission against a uniquely owned loopback database. */
+async function schema(connection: Connection) {
+  const [tables] = await connection.query<RowDataPacket[]>('SHOW TABLES')
+  const definitions = []
+  for (const row of tables) {
+    const table = String(Object.values(row)[0])
+    assert.match(table, /^\w+$/)
+    const [[definition]] = await connection.query<RowDataPacket[]>(`SHOW CREATE TABLE \`${table}\``)
+    definitions.push(String(definition!['Create Table']).replace(/ AUTO_INCREMENT=\d+/u, ''))
+  }
+  const [triggers] = await connection.query(`SELECT trigger_name,event_object_table,event_manipulation,action_timing,action_statement
+    FROM information_schema.triggers WHERE trigger_schema=DATABASE() ORDER BY trigger_name`)
+  return { definitions, triggers }
+}
+
+async function snapshot(connection: Connection) {
+  const [stories] = await connection.query('SELECT * FROM content_stories ORDER BY id')
+  const [drafts] = await connection.query('SELECT * FROM content_story_drafts ORDER BY id')
+  const [attachments] = await connection.query('SELECT * FROM content_story_attachments ORDER BY id')
+  return { stories, drafts, attachments }
+}
+
+// Recreate the predecessor schema with frozen SQL; post-cutover rows and
+// receipts model the two published histories without shipping their TS code.
+async function prepare_predecessor(connection: Connection, cutover: string) {
+  const sql_history = Object.entries(baseline_sql_checksums)
+  const files = [runtime_migration, ... sql_history.map(([filename]) => filename).filter(filename => filename >= previous_baseline).sort()]
+  for (const filename of files)
+    await connection.query(await readFile(resolve('migrations', filename), 'utf8'))
+  for (const [filename, checksum] of [... sql_history, [cutover, retired_migrations.get(cutover)!], [https_player_migration, retired_migrations.get(https_player_migration)!]]) {
+    await connection.execute(`INSERT INTO migration_runs (filename,checksum,status,phase,attempts,finished_at)
+      VALUES (?,?,'completed','verify',1,CURRENT_TIMESTAMP)`, [filename, checksum])
+  }
+  await connection.execute(`INSERT INTO content_stories (id,title,event_precision,event_dates,markdown,public_html_body)
+    VALUES (1,'Fixture','day',JSON_ARRAY(),?,'public cache fixture')`, [story])
+  await connection.execute(`INSERT INTO content_story_drafts (id,story_id,markdown,published_main_revision,unpublished_changes)
+    VALUES (REPEAT('a',32),1,?,1,1), (REPEAT('b',32),NULL,?,NULL,1)`, [draft, draft])
+  await connection.query(`INSERT INTO content_story_attachments (id,story_id,file_name,is_folder,version)
+    VALUES (1,1,'Fixture folder',1,'fixture')`)
+}
+
 async function verify() {
   initialize_cli_environment()
   assert.equal(process.env.NODE_ENV, 'development')
@@ -24,53 +66,63 @@ async function verify() {
   assert.equal(config.host, '127.0.0.1')
   const password = process.env.MYSQL_DEV_ROOT_PASSWORD
   assert(password)
-  const name = `stupig_deployment_qa_${randomUUID().replaceAll('-', '')}`
-  assert.match(name, /^stupig_deployment_qa_[a-f\d]{32}$/)
-  const connection = await mysql.createConnection({ host: config.host, port: config.port, user: 'root', password, timezone: 'Z' })
+  const target = { ... config, user: 'root', password }
+  const prefix = `stupig_deployment_qa_${randomUUID().replaceAll('-', '')}`
+  assert.match(prefix, /^stupig_deployment_qa_[a-f\d]{32}$/u)
+  const connection = await mysql.createConnection({ host: config.host, port: config.port, user: 'root', password, timezone: 'Z', multipleStatements: true })
+  const created = new Set<string>()
   let plan_directory: string | undefined
-  try {
+  async function create(from: 'empty' | 'frozen' | 'revised') {
+    const name = `${prefix}_${from}`
     await connection.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
+    created.add(name)
     await connection.changeUser({ database: name })
-    const options = { database_config: { ... config, name, user: 'root', password } }
-    // Build a predecessor schema in the isolated database. Its old scripts already ran,
-    // so the upgrade should preserve both their receipts and the data they produced.
-    await run_migrations({ ... options, through: baseline_migration })
-    await connection.execute('DELETE FROM migration_runs WHERE filename = ?', [baseline_migration])
-    await assert.rejects(run_migrations({ ... options, preflight: true }), { code: 'baseline_prerequisites' })
-    for (const [filename, checksum] of retired_migrations) {
-      await connection.execute(`INSERT INTO migration_runs (filename, checksum, status, phase, attempts, finished_at)
-        VALUES (?, ?, 'completed', 'verify', 1, CURRENT_TIMESTAMP)`, [filename, checksum])
-    }
-    await connection.query(`INSERT INTO users (id, username, phone, password_hash, permissions)
-      VALUES (1, 'fixture', '19900000001', '$2a$fixture', JSON_ARRAY(JSON_OBJECT('field', 'content_private', 'level', 'read'))),
-             (2, 'editor', '19900000002', '$2b$fixture', JSON_ARRAY(JSON_OBJECT('field', 'admin_access', 'level', 'full'),
-               JSON_OBJECT('field', 'content_manage', 'level', 'full'), JSON_OBJECT('field', 'content_private', 'level', 'read'))),
-             (3, 'unknown', '19900000003', '$2y$fixture', JSON_ARRAY(JSON_OBJECT('field', 'retired', 'level', 'read'))),
-             (4, 'converted', '19900000004', '$argon2id$fixture', JSON_ARRAY(JSON_OBJECT('field', 'content_access', 'level', 'full')))`)
-    await connection.execute(`INSERT INTO content_stories (id,title,event_precision,event_dates,markdown,namespace_revision)
-      VALUES (1,'fixture','day',JSON_ARRAY('2026-10-31'),?,0)`, ['---\r\ntitle: fixture\r\n---\r\n# 原文字节\r\n[附件](att://example?a=1#part)\n'])
-    await connection.query(`INSERT INTO content_story_drafts (id, story_id, markdown, published_main_revision, unpublished_changes)
-      SELECT REPEAT('a', 32), id, markdown, revision, 0 FROM content_stories WHERE id = 1`)
-    const [before_rows] = await connection.query('SELECT id,SHA2(markdown,256) AS digest,revision,namespace_revision FROM content_stories ORDER BY id')
+    return { database_config: { ... target, name } }
+  }
+  try {
+    const empty = await create('empty')
+    const preflight = (await run_migrations({ ... empty, preflight: true })).preflight!
+    assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]), [[baseline_migration, 'initialize', 'maintenance']])
+    await assert.rejects(run_migrations(empty), { code: 'maintenance_required' })
+    await run_migrations({ ... empty, maintenance: true })
+    const initialized = (await run_migrations({ ... empty, preflight: true })).preflight!
+    assert.equal(initialized.pending.length, 0)
+    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 1)
+    assert(initialized.ledger.every(row => row.finished && row.filename.endsWith('.sql')))
+    const initialized_schema = await schema(connection)
+    const [[seed]] = await connection.query<RowDataPacket[]>('SELECT id,revision,revision_floor FROM content_title_namespace')
+    assert.deepEqual([Number(seed!.id), Number(seed!.revision), Number(seed!.revision_floor)], [1, 0, 0])
+    await connection.query(`INSERT INTO content_stories (id,title,event_precision,event_dates,markdown)
+      VALUES (1,'Trigger test','day',JSON_ARRAY(),'<p>Case</p>')`)
+    await connection.query('UPDATE content_stories SET markdown=\'<p>case</p>\' WHERE id=1')
+    await connection.query('UPDATE content_stories SET markdown=\'<p>case</p>\' WHERE id=1')
+    const [[body]] = await connection.query<RowDataPacket[]>('SELECT body_revision FROM content_stories WHERE id=1')
+    assert.equal(Number(body!.body_revision), 2)
+
+    const frozen = await create('frozen')
+    await prepare_predecessor(connection, frozen_archive_cutover)
+    assert.deepEqual(await schema(connection), initialized_schema)
+    const frozen_rows = await snapshot(connection)
+    await run_migrations({ ... frozen, maintenance: true })
+    assert.deepEqual(await snapshot(connection), frozen_rows)
+    const frozen_upgrade = (await run_migrations({ ... frozen, preflight: true })).preflight!
+    assert.equal(frozen_upgrade.pending.length, 0)
+    assert.equal(frozen_upgrade.ledger.find(row => row.filename === frozen_archive_cutover)?.checksum, retired_migrations.get(frozen_archive_cutover))
+    assert(! frozen_upgrade.ledger.some(row => row.filename === revised_stml_cutover))
+
+    const options = await create('revised')
+    const name = options.database_config.name
+    await prepare_predecessor(connection, revised_stml_cutover)
+    assert.deepEqual(await schema(connection), initialized_schema)
+    const original_rows = await snapshot(connection)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
-    assert.deepEqual(before.pending.filter(({ filename }) => filename <= before_stml).map(({ filename, execution, action }) => [filename, execution, action]), [
-      [baseline_migration, 'maintenance', 'record'],
-      ['20261112160000_account_permission_levels.sql', 'maintenance', undefined],
-      ['20261116000000_drop_legacy_attachment_storage.sql', 'maintenance', undefined],
-      ['20261117220000_redaction_files.sql', 'maintenance', undefined],
-      [before_stml, 'maintenance', undefined],
-    ])
-    const cutover = before.pending.find(({ filename }) => filename > before_stml)
-    assert.equal(cutover?.filename, revised_stml_cutover)
-    assert.equal(cutover.execution, 'maintenance')
-    const [ledger] = await connection.query('SELECT filename,checksum,status,attempts,finished_at FROM migration_runs ORDER BY filename')
-    await assert.rejects(run_migrations(options), /维护窗口/)
-    const [ledger_after] = await connection.query('SELECT filename,checksum,status,attempts,finished_at FROM migration_runs ORDER BY filename')
-    assert.deepEqual(ledger_after, ledger, 'Ordinary startup must not record the baseline')
+    assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]), [[baseline_migration, 'maintenance', 'record']])
+    await assert.rejects(run_migrations(options), { code: 'maintenance_required' })
+    assert.deepEqual((await run_migrations({ ... options, preflight: true })).preflight!.ledger, before.ledger)
+
     const hash = 'a'.repeat(64)
     const identity = { commit: 'a'.repeat(40), app: `registry.example/app@sha256:${hash}`, mqtt: `registry.example/app@sha256:${hash}`, environment_sha256: hash, compose_sha256: hash, previous_protocol: 'cloud-v1' as const, previous_release_sha256: hash }
     const plan = release_plan(before, identity)
-    // Use the delivered production bundle, not a mocked release controller.
     await build_maintenance()
     const directory = await mkdtemp(resolve(tmpdir(), 'stupig-deployment-plan-'))
     plan_directory = directory
@@ -78,57 +130,31 @@ async function verify() {
     const execute = promisify(execFile)
     const bundle_env = {
       ... process.env, NODE_ENV: 'production', MYSQL_HOST: config.host, MYSQL_PORT: String(config.port), MYSQL_DATABASE: name,
-      MYSQL_USER: 'root', MYSQL_PASSWORD: password, RELEASE_SHA: identity.commit,
-      APP_IMAGE: identity.app, MQTT_IMAGE: identity.mqtt,
+      MYSQL_USER: 'root', MYSQL_PASSWORD: password, RELEASE_SHA: identity.commit, APP_IMAGE: identity.app, MQTT_IMAGE: identity.mqtt,
     }
     await writeFile(resolve(directory, '.env.prod'), 'isolated-plan-fixture=1\n')
     await writeFile(resolve(directory, 'docker-compose.yml'), 'services: {}\n')
-    // The optional directory argument is used only by this isolated verifier.
-    const command = async (... args: string[]) => execute(process.execPath, [bundle, ... args, '--directory', directory], { env: bundle_env, cwd: process.cwd() })
+    const command = (... args: string[]) => execute(process.execPath, [bundle, ... args, '--directory', directory], { env: bundle_env, cwd: process.cwd() })
     await command('plan', 'new', 'cloud-v1', hash)
     const packaged_plan = JSON.parse(await readFile(resolve(directory, 'plan.json'), 'utf8'))
     assert.deepEqual(packaged_plan.migrations, before)
-    await command('plan', packaged_plan.id, 'cloud-v1', hash)
     await writeFile(resolve(directory, 'decision.env'), 'DB_NAME=edited\n')
     await command('plan', packaged_plan.id, 'cloud-v1', hash)
     assert((await readFile(resolve(directory, 'decision.env'), 'utf8')).includes(`DB_NAME=${name}\n`))
     await writeFile(resolve(directory, '.env.prod'), 'changed=1\n')
     await assert.rejects(command('plan', packaged_plan.id, 'cloud-v1', hash))
     await writeFile(resolve(directory, '.env.prod'), 'isolated-plan-fixture=1\n')
-    // The predecessor upgrades preserve the original bytes. The STML cutover
-    // deliberately rewrites both copies of the document after that boundary.
-    await run_migrations({ ... options, maintenance: true, through: before_stml })
-    const [users] = await connection.query<mysql.RowDataPacket[]>('SELECT permissions, password_hash FROM users WHERE id BETWEEN 1 AND 4 ORDER BY id')
-    assert.deepEqual(users.map(user => user.permissions), [
-      [{ field: 'content_access', level: 'private_read' }],
-      [{ field: 'admin_access', level: 'readonly' }, { field: 'content_access', level: 'full' }],
-      null,
-      [{ field: 'content_access', level: 'full' }],
-    ])
-    assert.deepEqual(users.map(user => user.password_hash), [null, null, null, '$argon2id$fixture'])
-    const [pre_cutover_rows] = await connection.query('SELECT id,SHA2(markdown,256) AS digest,revision,namespace_revision FROM content_stories ORDER BY id')
-    assert.deepEqual(pre_cutover_rows, before_rows)
-    const aligned_draft_sql = `SELECT COUNT(*) AS n FROM content_story_drafts d JOIN content_stories s ON d.story_id=s.id
-      WHERE BINARY d.markdown=BINARY s.markdown AND d.published_main_revision=s.revision AND d.unpublished_changes=0`
-    const [[pre_cutover_draft]] = await connection.query<mysql.RowDataPacket[]>(aligned_draft_sql)
-    assert.equal(Number(pre_cutover_draft!.n), 1)
 
-    await run_migrations({ ... options, maintenance: true })
+    const migrate = resolve(dirname(bundle), 'migrate.mjs')
+    await execute(process.execPath, [migrate, '--maintenance'], { env: bundle_env })
+    await execute(process.execPath, [migrate], { env: bundle_env })
     const after = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.equal(after.pending.length, 0)
-    assert(after.ledger.every(row => row.status === 'completed' && row.finished))
+    assert.deepEqual(after.ledger.filter(row => row.filename !== baseline_migration), before.ledger)
     assert.equal(after.ledger.find(row => row.filename === baseline_migration)?.attempts, 0)
-    assert.equal(after.ledger.find(row => row.filename.endsWith('_account_permission_levels.sql'))?.attempts, 1)
-    assert.equal(after.ledger.find(row => row.filename === revised_stml_cutover)?.attempts, 1)
-    const [[story]] = await connection.query<mysql.RowDataPacket[]>('SELECT markdown, revision, namespace_revision FROM content_stories WHERE id = 1')
-    assert.match(story!.markdown, /<h1>原文字节<\/h1>/u)
-    assert.match(story!.markdown, /<link-card src="att:\/\/example\?a=1#part">附件<\/link-card>/u)
-    assert.equal(Number(story!.revision), 2)
-    assert.equal(Number(story!.namespace_revision), 0)
-    const [[draft]] = await connection.query<mysql.RowDataPacket[]>(aligned_draft_sql)
-    assert.equal(Number(draft!.n), 1)
-    assert.equal(safe_rollback(before, after), false, 'A shared protocol marker does not make schema rollback safe')
-    assert.notEqual(release_plan(after, identity).id, plan.id, 'Old approval must expire when the ledger changes')
+    assert.deepEqual(await snapshot(connection), original_rows)
+    assert.equal(safe_rollback(before, after), false)
+    assert.notEqual(release_plan(after, identity).id, plan.id)
     await assert.rejects(command('plan', packaged_plan.id, 'cloud-v1', hash))
     await assert.rejects(command('rollback'))
     await command('verify', 'before-start')
@@ -136,11 +162,14 @@ async function verify() {
     const receipt = JSON.parse(await readFile(resolve(directory, 'result.json'), 'utf8'))
     assert.equal(receipt.plan_id, packaged_plan.id)
     assert.equal(receipt.execution_id, 'integration-1')
-    console.log('Deployment admission, zero-write rejection, maintenance upgrade, byte preservation before STML, draft conversion and rollback fencing passed')
+    console.log('STML baseline: fresh schema and trigger, both predecessor receipts, unchanged archived data, admission and rollback fencing passed')
   }
   finally {
-    await connection.query(`DROP DATABASE IF EXISTS \`${name}\``)
-    await connection.end()
+    try {
+      for (const name of created)
+        await connection.query(`DROP DATABASE \`${name}\``)
+    }
+    finally { await connection.end() }
     if (plan_directory) {
       assert.equal(dirname(resolve(plan_directory)), resolve(tmpdir()))
       assert(basename(plan_directory).startsWith('stupig-deployment-plan-'))
@@ -149,7 +178,8 @@ async function verify() {
   }
 }
 
-verify().catch(() => {
-  console.error('Isolated deployment verification failed; production targets are not supported')
+verify().catch((error: unknown) => {
+  const diagnostic = error instanceof assert.AssertionError ? ` at ${error.stack?.split('\n').find(line => line.includes('deployment.ts:'))?.trim() ?? 'assertion'}` : ''
+  console.error(`Isolated deployment verification failed${diagnostic}; production targets are not supported`)
   process.exitCode = 1
 })

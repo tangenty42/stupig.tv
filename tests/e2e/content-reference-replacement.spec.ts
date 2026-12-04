@@ -1,13 +1,13 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('a draft keeps same-title references while checking the latest publish snapshot', async ({ page, context, browser }) => {
   await login(page)
   const target = await create_story(page)
   const source = await create_story(page)
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  const draft = markdown(source.title, `[引用](content://${target.title})`)
+  const draft = html_document(source.title, `<p><link-card src="content://${target.title}">引用</link-card></p>`)
   await editor.fill(draft)
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(source.id) })).snapshot!.markdown).toBe(draft)
 
@@ -25,7 +25,7 @@ test('a draft keeps same-title references while checking the latest publish snap
     await expect(actor).toHaveURL(/\/content$/)
     await actor.goto('/content/new/edit')
     await ready(actor)
-    await actor.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(markdown(target.title, 'replacement'))
+    await actor.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(target.title, '<p>replacement</p>'))
     await actor.getByRole('button', { name: '首次发布', exact: true }).click()
     await expect(actor).toHaveURL(/\/content\/\d+\/edit$/, { timeout: draft_timeout })
     const replacement_path = new URL(actor.url()).pathname.replace(/\/edit$/, '')

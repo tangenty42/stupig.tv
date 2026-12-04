@@ -1,14 +1,14 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('switches between published stories and cards for both kinds of draft', async ({ page, browser }) => {
   test.setTimeout(120_000)
   await login(page)
   const story = await create_story(page)
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  await editor.fill(markdown(story.title, 'unpublished change'))
+  await editor.fill(html_document(story.title, '<p>unpublished change</p>'))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('unpublished change')
 
   await page.goto('/content')
@@ -26,7 +26,7 @@ test('switches between published stories and cards for both kinds of draft', asy
   const title = `DraftCard${randomUUID().slice(0, 8)}`
   const draft_id = /draft-([a-f0-9]{32})/.exec(page.url())![1]
   await expect(editor).toBeEditable()
-  await editor.fill(markdown(title, 'unfinished new draft'))
+  await editor.fill(html_document(title, '<p>unfinished new draft</p>'))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { id: draft_id })).snapshot!.markdown).toContain(title)
   await page.goto('/content/drafts')
   await ready(page)

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('a second browser context observes a saved body through the real sync transport', async ({ page, context, browser }) => {
   await login(page)
@@ -22,7 +22,7 @@ test('a second browser context observes a saved body through the real sync trans
   await expect.poll(() => subscribed).toBe(true)
   await page.goto(`/content/${id}/edit`)
   await ready(page)
-  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(markdown(title, 'E2E synchronized body'))
+  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, '<p>E2E synchronized body</p>'))
   received = false
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect.poll(() => received).toBe(true)

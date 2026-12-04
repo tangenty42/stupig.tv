@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { retired_migrations } from './baseline'
+import { frozen_archive_cutover, retired_migrations, revised_stml_cutover } from './baseline'
 import { build_migration_scripts } from './build'
 import { migration_script_names, plan_migrations, read_migrations, sha256 } from './catalog'
 import { migration_options } from './cli'
@@ -70,38 +70,17 @@ describe('script migration artifacts', () => {
   })
 })
 
-describe('archive cutover planning', () => {
-  const migration = (filename: string) => ({ filename, sql: '', checksum: sha256(filename) })
-  const frozen = migration('20261130120000_content_html_archive.ts')
-  const revised = migration('20261130120001_content_stml_archive.ts')
-  const next = migration('20261201104609_content_public_html_body.sql')
-  const files = [frozen, revised, next]
-
-  it('plans the revised cutover on an untouched database', () => {
-    expect(plan_migrations(files, new Map())).toEqual({ pending: [revised, next], inconsistent: [] })
-    expect(plan_migrations(files, new Map(), new Map(), frozen.filename)).toEqual({ pending: [frozen, next], inconsistent: [] })
-    expect(plan_migrations([frozen, next], new Map())).toEqual({ pending: [frozen, next], inconsistent: [] })
+describe('retired archive cutover receipts', () => {
+  it.each([frozen_archive_cutover, revised_stml_cutover])('checks the recorded digest for %s', (filename) => {
+    const checksum = retired_migrations.get(filename)!
+    expect(plan_migrations([], new Map([[filename, checksum]]))).toEqual({ pending: [], inconsistent: [] })
+    expect(plan_migrations([], new Map([[filename, sha256('other bytes')]])).inconsistent).toEqual([{ filename, reason: 'modified' }])
+    expect(plan_migrations([], new Map(), new Map([[filename, checksum]])).inconsistent).toEqual([{ filename, reason: 'missing' }])
   })
 
-  it.each([frozen, revised])('keeps the selected version after a run of $filename', (file) => {
-    const receipt = new Map([[file.filename, file.checksum]])
-    expect(plan_migrations(files, receipt)).toEqual({ pending: [next], inconsistent: [] })
-    expect(plan_migrations(files, new Map(), receipt, frozen.filename)).toEqual({ pending: [file, next], inconsistent: [] })
-    expect(plan_migrations(files.filter(other => other !== file), new Map(), receipt).inconsistent).toEqual([
-      { filename: file.filename, reason: 'missing' },
-    ])
-    expect(plan_migrations(files, new Map(), new Map([[file.filename, 'changed']])).inconsistent).toEqual([
-      { filename: file.filename, reason: 'modified' },
-    ])
-  })
-
-  it('rejects conflicting cutover receipts and insertion behind a later migration', () => {
-    expect(plan_migrations(files, new Map([[frozen.filename, frozen.checksum]]), new Map([[revised.filename, revised.checksum]])).inconsistent).toEqual([
-      { filename: revised.filename, reason: 'conflicting_cutover' },
-    ])
-    expect(plan_migrations(files, new Map([[next.filename, next.checksum]])).inconsistent).toEqual([
-      { filename: revised.filename, reason: 'out_of_order' },
-    ])
+  it('rejects both cutover variants in one ledger', () => {
+    const both = new Map([frozen_archive_cutover, revised_stml_cutover].map(filename => [filename, retired_migrations.get(filename)!]))
+    expect(plan_migrations([], both).inconsistent).toEqual([{ filename: revised_stml_cutover, reason: 'conflicting_cutover' }])
   })
 })
 

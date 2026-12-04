@@ -16,7 +16,8 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.dev 中设置 MYSQL_PASSWORD}
       TZ: UTC
     # 与生产一致：连接时区强制 UTC
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # 本机开发库的应用身份需要在空库初始化时创建正文版本触发器。
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --log-bin-trust-function-creators=ON
     volumes:
       - mysql-data:/var/lib/mysql
 

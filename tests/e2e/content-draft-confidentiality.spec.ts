@@ -1,13 +1,13 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, create_story, login, markdown, test } from '../support/e2e-browser'
+import { content_mutation, create_story, html_document, login, test } from '../support/e2e-browser'
 
 test('keeps unfinished confidential input out of SSR, browser storage and unauthorized draft responses', async ({ page, browser }) => {
   await login(page)
   const story = await create_story(page)
   const secret = `unfinished-confidential-${story.id}`
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  await editor.fill(markdown(story.title, `<good>${secret}`))
+  await editor.fill(html_document(story.title, `<good>${secret}`))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain(secret)
   const response = await page.request.post('/api/trpc/content.getDraft', { data: { story_id: Number(story.id) } })
   expect(response.headers()['cache-control']).toContain('no-store')

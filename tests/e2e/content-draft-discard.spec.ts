@@ -1,13 +1,13 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, editor_text, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, editor_text, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('discards new drafts by deleting them while existing story drafts reset to main', async ({ page }) => {
   test.setTimeout(180_000)
   await login(page)
   const story = await create_story(page)
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  const edited = markdown(story.title, 'discard this unpublished modification')
+  const edited = html_document(story.title, '<p>discard this unpublished modification</p>')
   await editor.fill(edited)
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toBe(edited)
   await expect(page.getByRole('button', { name: '删除', exact: true })).toBeVisible()

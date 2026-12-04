@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { append_reference_journal } from '@server/services/content/reference-journal.repository'
 import mysql from 'mysql2/promise'
-import { content_mutation, content_query, create_story, draft_timeout, local_storage, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, html_document, local_storage, login, ready, test } from '../support/e2e-browser'
 
 interface StoryBody { html: unknown, revision: number, namespace_revision: number, title_revision: number }
 interface Workspace { nodes: { id: number, path: string, version: string }[], attachments: { file_name: string }[] }
@@ -81,7 +81,7 @@ test('whole-batch retention rejects an expired draft while the floor remains rep
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   // A timed-out initial read retries on the next keepalive before the page can acquire editing rights.
   await expect(editor).toBeEditable({ timeout: draft_timeout })
-  await editor.fill(markdown(story.title, 'draft [old](att://old.txt)'))
+  await editor.fill(html_document(story.title, '<p>draft <link-card src="att://old.txt">old</link-card></p>'))
   const warning = page.getByRole('dialog', { name: '引用历史不可用' })
   await expect(warning).toBeVisible()
   const [confirmed] = await Promise.all([

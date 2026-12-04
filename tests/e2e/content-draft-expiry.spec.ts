@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { settings } from '@shared/settings'
-import { create_story, login, markdown, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('takes over after lease expiry when a closed page cannot deliver its release', async ({ page, context, browser }) => {
   test.setTimeout(90000)
@@ -19,7 +19,7 @@ test('takes over after lease expiry when a closed page cannot deliver its releas
     await page.close()
     const timing = settings.app.content.draft
     await expect(editor).toBeEditable({ timeout: 2 * timing.keepaliveIntervalMs + 3 * timing.requestTimeoutMs + timing.leaseMarginMs + 5000 })
-    await editor.fill(markdown(story.title, 'new owner after expiry'))
+    await editor.fill(html_document(story.title, '<p>new owner after expiry</p>'))
     await second.getByRole('button', { name: '发布', exact: true }).click()
     await expect(second.getByText('档案已发布', { exact: true })).toBeVisible()
   }

@@ -1,7 +1,7 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, create_story, login, markdown, test } from '../support/e2e-browser'
+import { content_mutation, create_story, html_document, login, test } from '../support/e2e-browser'
 
 test('reconciles an actually committed save whose response was lost before sending newer commands', async ({ page }) => {
   await login(page)
@@ -29,7 +29,7 @@ test('reconciles an actually committed save whose response was lost before sendi
     await route.continue()
   })
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  await editor.fill(markdown(story.title, 'lost response text'))
+  await editor.fill(html_document(story.title, '<p>lost response text</p>'))
   try {
     await expect.poll(() => attempts.length).toBe(2)
     await expect(editor).not.toBeEditable()
@@ -39,6 +39,6 @@ test('reconciles an actually committed save whose response was lost before sendi
   await expect(editor).toBeEditable({ timeout: 20000 })
   expect(attempts.length).toBeGreaterThanOrEqual(2)
   expect(attempts[1]).toEqual(attempts[0])
-  await editor.fill(markdown(story.title, 'newer acknowledged text'))
+  await editor.fill(html_document(story.title, '<p>newer acknowledged text</p>'))
   await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('newer acknowledged text')
 })

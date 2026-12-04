@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { test as base, expect } from '@playwright/test'
 import { settings } from '@shared/settings'
 import { stringify } from 'yaml'
-import { convertLegacyArchiveToStml } from '../../prototypes/story-html/migration/legacy-dry-run'
 
 export const draft_timeout = 2 * settings.app.content.draft.keepaliveIntervalMs + 2 * settings.app.content.draft.requestTimeoutMs + settings.app.content.draft.leaseMarginMs
 
@@ -140,12 +139,6 @@ export async function logout(page: Page) {
   await page.getByRole('button', { name: '确定', exact: true }).click()
   await expect(page.getByRole('button', { name: '登录 / 注册', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /^用户菜单：/ })).toHaveCount(0)
-}
-
-export function markdown(title: string, body: string) {
-  const legacy = `---\ntitle: ${title}\nlabel: #人上人\ntime: 2026/01/01\n---\n\n${body}\n`
-  // A few draft fixtures intentionally contain incomplete source. Keep that case editable.
-  return convertLegacyArchiveToStml(legacy).source ?? html_document(title, body)
 }
 
 export function html_document(title: string, body: string) {

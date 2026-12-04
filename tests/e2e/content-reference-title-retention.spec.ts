@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { append_reference_journal } from '@server/services/content/reference-journal.repository'
 import mysql from 'mysql2/promise'
-import { content_mutation, content_query, create_story, draft_timeout, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, html_document, login, ready, test } from '../support/e2e-browser'
 
 interface StoryBody { title: string, html: unknown, title_revision: number }
 
@@ -39,7 +39,7 @@ test('global title history keeps 200 batches and warns an expired new draft', as
     await ready(page)
     const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
     await expect(editor).toBeEditable({ timeout: draft_timeout })
-    await editor.fill(markdown(new_title, 'target renamed'))
+    await editor.fill(html_document(new_title, '<p>target renamed</p>'))
     await page.getByRole('button', { name: '发布', exact: true }).click()
     await expect.poll(async () => (await content_query<StoryBody>(page, 'getStoryBody', { id })).title, { timeout: draft_timeout }).toBe(new_title)
     const [[counts]] = await connection.execute<mysql.RowDataPacket[]>('SELECT COUNT(DISTINCT revision) AS batches, MIN(revision) AS oldest, SUM(revision = ?) AS big_batch FROM content_reference_journals WHERE scope_id = 0', [base + 2])
@@ -68,7 +68,7 @@ test('global title history keeps 200 batches and warns an expired new draft', as
   })
   await page.goto('/content/new/edit')
   await ready(page)
-  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(markdown(draft_title, `[old](content://${target.title})`))
+  await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(draft_title, `<p><link-card src="content://${target.title}">old</link-card></p>`))
   const warning = page.getByRole('dialog', { name: '引用历史不可用' })
   await expect(warning).toBeVisible()
   const [confirmed] = await Promise.all([

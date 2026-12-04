@@ -61,6 +61,10 @@ release_check() {
 
 # The root Docker host can back up a colocated MySQL without distributing its
 # root credential to the runner or application. Remote DBs require an adapter.
+backup_mysql_query() {
+  docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "$1"
+}
+
 backup_and_verify() {
   mysql_container=${MYSQL_BACKUP_CONTAINER:-$DB_HOST}
   case "$mysql_container" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_.-]*) return 1 ;; esac
@@ -70,20 +74,32 @@ backup_and_verify() {
     if [ -f "$backup_file" ]; then cp -p "$backup_file" "$recovery/" || return 1; fi
   done
   cp -p "$candidate_dir/.env.prod" "$recovery/candidate.env" || return 1
-  actual_uuid=$(docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "SELECT @@server_uuid"') || return 1
+  actual_uuid=$(backup_mysql_query 'SELECT @@server_uuid') || return 1
   [ "$actual_uuid" = "$DB_UUID" ] || { echo '备份实例与应用连接的数据库不一致。' >&2; return 1; }
-  sessions=$(docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "SELECT COUNT(*) FROM information_schema.processlist WHERE db='$DB_NAME' AND id != CONNECTION_ID()") || return 1
+  sessions=$(backup_mysql_query "SELECT COUNT(*) FROM information_schema.processlist WHERE db='$DB_NAME' AND id != CONNECTION_ID()") || return 1
   [ "$sessions" = 0 ] || { echo '目标数据库仍有其他连接，需停止外部写者后重试。' >&2; return 1; }
-  # Program objects could contain source-qualified writes or scheduled effects.
-  # Reject before production writes and require a reviewed recovery adapter for them.
-  objects=$(docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "SELECT (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='$DB_NAME') + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='$DB_NAME') + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema='$DB_NAME') + (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NAME' AND (table_type!='BASE TABLE' OR engine!='InnoDB')) + (SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='$DB_NAME' AND unique_constraint_schema!='$DB_NAME')") || return 1
+  # Only the frozen STML body-revision trigger can be safely restored on this
+  # instance. Other program objects may write to the source schema or run jobs.
+  objects=$(backup_mysql_query "SELECT
+    (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='$DB_NAME' AND NOT (
+      BINARY trigger_name='content_stories_body_revision_before_update' AND BINARY event_object_table='content_stories'
+      AND event_manipulation='UPDATE' AND action_timing='BEFORE' AND action_order=1
+      AND SHA2(action_statement,256)='f96fe5042906db21e03ca49b68d1057b6783352c4bc826b0381985d59637b46d'))
+    + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='$DB_NAME')
+    + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema='$DB_NAME')
+    + (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NAME' AND (table_type!='BASE TABLE' OR engine!='InnoDB'))
+    + (SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='$DB_NAME' AND unique_constraint_schema!='$DB_NAME')") || return 1
   [ "$objects" = 0 ] || { echo '数据库结构超出当前恢复适配器支持范围，需要专用方案。' >&2; return 1; }
   docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --hex-blob --no-tablespaces --set-gtid-purged=OFF --routines --events --triggers "$1"' sh "$DB_NAME" > "$recovery/database.sql.part" || return 1
   [ -s "$recovery/database.sql.part" ] || return 1
   mv "$recovery/database.sql.part" "$recovery/database.sql" || return 1
   sha256sum "$recovery/database.sql" > "$recovery/database.sha256" || return 1
+  # A restored trigger inherits its database collation when created.
+  database_defaults=$(backup_mysql_query "SELECT CONCAT(default_character_set_name,':',default_collation_name)
+    FROM information_schema.schemata WHERE schema_name='$DB_NAME'") || return 1
+  case "$database_defaults" in *[!a-zA-Z0-9_:]*|:*|*:|*:*:*) return 1 ;; *:*) : ;; *) return 1 ;; esac
   qa="stupig_deploy_qa_$(date -u +%s)_$$"
-  docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "$1"' sh "CREATE DATABASE \`$qa\` CHARACTER SET utf8mb4" || return 1
+  backup_mysql_query "CREATE DATABASE \`$qa\` CHARACTER SET ${database_defaults%:*} COLLATE ${database_defaults#*:}" || return 1
   # The subshell owns only this uniquely named QA database; clean it even if a
   # restore or byte comparison fails. The production dump is always retained.
   (
@@ -91,9 +107,13 @@ backup_and_verify() {
     docker exec -i "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$1"' sh "$qa" < "$recovery/database.sql" || exit 1
     for target in "$DB_NAME" "$qa"; do
       docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --hex-blob --no-tablespaces --set-gtid-purged=OFF --no-create-info --skip-comments --skip-dump-date --skip-add-locks --skip-disable-keys --skip-triggers --order-by-primary "$1"' sh "$target" > "$recovery/$target.data.sql" || exit 1
+      backup_mysql_query "SELECT trigger_name,event_object_table,event_manipulation,action_order,action_timing,
+        SHA2(action_statement,256),definer,sql_mode,character_set_client,collation_connection,database_collation
+        FROM information_schema.triggers WHERE trigger_schema='$target' ORDER BY trigger_name" > "$recovery/$target.triggers.tsv" || exit 1
     done
     cmp "$recovery/$DB_NAME.data.sql" "$recovery/$qa.data.sql" || exit 1
-    printf 'all-table-restored-data=byte-identical\n' > "$recovery/restore-verification.txt" || exit 1
+    cmp "$recovery/$DB_NAME.triggers.tsv" "$recovery/$qa.triggers.tsv" || exit 1
+    printf 'all-table-restored-data=byte-identical\nrestored-triggers=identical\n' > "$recovery/restore-verification.txt" || exit 1
   ) || return 1
   if [ "${VERIFY_MAIN_UNCHANGED:-0}" = 1 ]; then
     snapshot_main > "$recovery/main-before.tsv" || return 1
@@ -106,9 +126,9 @@ snapshot_main() {
 }
 
 verify_trigger_creation_approval() {
-  case "${TEMPORARY_TRIGGER_CREATION_REQUIRED:-0}:${CONFIRM_TEMPORARY_TRIGGER_CREATION:-false}" in
-    0:false|1:true) return 0 ;;
-    1:false) echo '该计划包含正文版本触发器，须确认允许在维护窗口临时放开创建权限。' >&2 ;;
+  case "${TEMPORARY_TRIGGER_CREATION_MIGRATION:-}:${CONFIRM_TEMPORARY_TRIGGER_CREATION:-false}" in
+    :false|?*:true) return 0 ;;
+    ?*:false) echo '该计划包含正文版本触发器，须确认允许在维护窗口临时放开创建权限。' >&2 ;;
     *) echo '临时触发器权限确认与已批准的迁移计划不一致。' >&2 ;;
   esac
   return 1
@@ -156,11 +176,10 @@ restore_trigger_creation() {
 }
 
 run_maintenance_migrations() {
-  if [ "${TEMPORARY_TRIGGER_CREATION_REQUIRED:-0}" = 1 ]; then
-    candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance --through 20261201111308_content_body_revision.sql || return 1
+  if [ -n "${TEMPORARY_TRIGGER_CREATION_MIGRATION:-}" ]; then
     allow_trigger_creation || return 1
     trigger_migration_status=0
-    candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance --through 20261201111309_content_body_revision_trigger.sql || trigger_migration_status=$?
+    candidate_compose run --rm --no-deps app node .output/server/maintenance/migrate.mjs --maintenance --through "$TEMPORARY_TRIGGER_CREATION_MIGRATION" || trigger_migration_status=$?
     restore_trigger_creation || { echo 'MySQL 触发器权限恢复未验证，停止维护发布。' >&2; return 1; }
     [ "$trigger_migration_status" = 0 ] || return "$trigger_migration_status"
   fi

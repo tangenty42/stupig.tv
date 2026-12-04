@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { load_database_config } from '@config/loader'
 import { log_error, log_info } from '@server/lib/log'
 import driver from 'mysql2/promise'
-import { baseline_migration, baseline_sql_checksums, retired_migrations } from './baseline'
+import { baseline_migration, baseline_sql_checksums, frozen_archive_cutover, https_player_migration, revised_stml_cutover } from './baseline'
 import { load_script, plan_migrations, read_migrations, runtime_migration } from './catalog'
 import { deployment_fingerprint, sql_execution } from './deployment'
 
@@ -134,11 +134,13 @@ export async function run_migrations(options: MigrationOptions = {}) {
       throw new MigrationFailure('completion_inconsistent', '已完成迁移缺少完成时间，请人工核对')
     const applied = new Map([... runs.values()].filter(row => row.status === 'completed').map(row => [row.filename, row.checksum] as const))
     const started = new Map([... runs.values()].filter(row => row.status !== 'completed').map(row => [row.filename, row.checksum] as const))
-    const plan = plan_migrations(files, applied, started, options.through)
+    const plan = plan_migrations(files, applied, started)
+    const pending_baseline = baseline_file && ! applied.has(baseline_migration)
     // A new database writes the running baseline row before DDL. Until the final
     // transaction commits, its covered SQL receipts are intentionally absent.
     const retry_baseline = Boolean(baseline_file && runs.size === 1 && started.has(baseline_migration))
-    const inconsistent = plan.inconsistent.filter(item => ! (retry_baseline
+    // Missing covered SQL on a predecessor is diagnosed by the baseline gate.
+    const inconsistent = plan.inconsistent.filter(item => ! (pending_baseline
       && item.reason === 'out_of_order' && Object.hasOwn(baseline_sql_checksums, item.filename)))
     if (inconsistent.length) {
       log_error('migrations inconsistent', { inconsistent })
@@ -148,7 +150,7 @@ export async function run_migrations(options: MigrationOptions = {}) {
     }
     const pending = plan.pending.filter(file => ! options.through || file.filename <= options.through)
     let baseline_action: 'initialize' | 'record' | undefined
-    if (baseline_file && ! applied.has(baseline_migration)) {
+    if (pending_baseline) {
       let initialize_baseline = retry_baseline
       if (! runs.size) {
         const [counts] = await connection.query<mysql.RowDataPacket[]>(
@@ -157,9 +159,11 @@ export async function run_migrations(options: MigrationOptions = {}) {
         initialize_baseline = Number(counts[0]?.n ?? 0) === 0
       }
       if (! initialize_baseline) {
-        const missing_receipts = [... historical.map(file => file.filename), ... retired_migrations.keys()].filter(filename => ! applied.has(filename))
-        if (started.has(baseline_migration) || missing_receipts.length) {
-          log_error('migration baseline prerequisites not met', { missing_receipts, baseline_started: started.has(baseline_migration) })
+        // The previous baseline already covers early retired scripts for its fresh installs.
+        const missing_receipts = [... historical.map(file => file.filename), https_player_migration].filter(filename => ! applied.has(filename))
+        const missing_cutover = ! applied.has(frozen_archive_cutover) && ! applied.has(revised_stml_cutover)
+        if (started.has(baseline_migration) || missing_receipts.length || missing_cutover) {
+          log_error('migration baseline prerequisites not met', { missing_receipts, missing_cutover, baseline_started: started.has(baseline_migration) })
           throw new MigrationFailure('baseline_prerequisites', '现有库尚未达到基线要求，请先用定基线前的发布版本核对并完成历史迁移')
         }
       }
@@ -168,9 +172,7 @@ export async function run_migrations(options: MigrationOptions = {}) {
     const covered = baseline_action === 'initialize' ? historical : []
     const executable = pending.filter(file => ! covered.includes(file))
     const classify_sql = sql_execution(files, dir)
-    const sql_mode = (file: MigrationFile) => file.filename === baseline_migration
-      ? (baseline_action === 'initialize' ? 'automatic' : 'maintenance')
-      : classify_sql(file)
+    const sql_mode = (file: MigrationFile) => file.filename === baseline_migration ? 'maintenance' : classify_sql(file)
 
     if (options.preflight) {
       const [identity] = await connection.query<mysql.RowDataPacket[]>('SELECT @@server_uuid AS server_uuid')

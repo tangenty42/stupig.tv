@@ -1,7 +1,7 @@
 import type { ContentStoryBody } from '@shared/types/content'
 import { expect } from '@playwright/test'
 import sharp from 'sharp'
-import { content_query, create_story, draft_timeout, login, markdown, ready, test } from '../support/e2e-browser'
+import { content_query, create_story, draft_timeout, html_document, login, ready, test } from '../support/e2e-browser'
 
 type CoverDecodeWindow = Window & { __COVER_DECODE__?: { native_ready: boolean, completed: boolean, release: () => void } }
 
@@ -171,7 +171,7 @@ test('the rated story banner stays full width from SSR through hydration and lat
   await login(page)
   const { id, title } = await create_story(page)
   const cover_url = 'https://example.test/e2e-css-image'
-  const body = markdown(title, 'A story with a delayed cover').replace('labels:', `cover: ${cover_url}\nlabels:`)
+  const body = html_document(title, '<p>A story with a delayed cover</p>').replace('labels:', `cover: ${cover_url}\nlabels:`)
   await page.getByRole('textbox', { name: '档案 STML 编辑器' }).fill(body)
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect.poll(async () => (await content_query<ContentStoryBody>(page, 'getStoryBody', { id: Number(id) })).html?.meta.cover, { timeout: draft_timeout })

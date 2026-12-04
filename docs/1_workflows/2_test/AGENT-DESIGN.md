@@ -112,7 +112,7 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/verify/migration-runtime.
 | 文件 | 验证内容与额外影响 |
 | --- | --- |
 | [migration-runtime.ts](../../../scripts/verify/migration-runtime.ts) | 维护门禁、检查点、连接丢失、双执行者、部分 SQL 恢复、空库 WebP 结构、基线后失败续跑和独立生产包。会构建临时验证产物 |
-| [deployment.ts](../../../scripts/verify/deployment.ts) | 用当前基线及模拟的历史回执和数据搭建升级夹具，验证回执门禁、基线登记、权限转换、既有正文和草稿保留、维护准入、过期审批与回退条件。只接受 `127.0.0.1`，会重建 `.output/server/maintenance/` 工具 |
+| [deployment.ts](../../../scripts/verify/deployment.ts) | 验证空库初始化与正文版本触发器，以及两种历史切换回执的存量库升级。对照新旧表结构、迁移回执和档案、草稿、附件数据，验证维护准入、过期审批和回退条件。只接受 `127.0.0.1`，会重建 `.output/server/maintenance/` 工具 |
 | [cloud-drafts.ts](../../../scripts/verify/cloud-drafts.ts) | 草稿协议、并发与引用；`--mqtt` 增加临时 broker，`--capacity` 增加有界负载测量 |
 
 一次性 Content／WebP 转换的独立验证脚本（`content-migration.ts`、`webp-migration.ts`、`reference-history.ts`）已随基线退役。存量引用批次转换、WebP 对象转换及其中断恢复仍用保留这些脚本的历史版本验证。入口与证据在 git tag `docs-legacy-final` 的 `docs-legacy/operations/migrations.md`。

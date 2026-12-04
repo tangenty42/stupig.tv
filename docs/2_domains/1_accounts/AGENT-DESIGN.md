@@ -24,7 +24,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 
 ## 数据库结构
 
-四张表的结构来自 [基线迁移](../../../migrations/20261112150000_baseline.sql)。[权限维护迁移](../../../migrations/20261112160000_account_permission_levels.sql)在基线之后改写 `users.permissions` 里已存的值，转换规则见 [SID#2.1.AGENT](AGENT.md#本轮落实)。时间列按 UTC 存。
+四张表的结构来自[基线迁移](../../../migrations/20261204051200_baseline.sql)。既有 `users.permissions` 值由当时的[权限维护迁移](../../../migrations/20261112160000_account_permission_levels.sql)转换，规则见 [SID#2.1.AGENT](AGENT.md#本轮落实)。时间列按 UTC 存。
 
 ### `users`
 

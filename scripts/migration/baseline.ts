@@ -1,3 +1,7 @@
+export const frozen_archive_cutover = '20261130120000_content_html_archive.ts'
+export const revised_stml_cutover = '20261130120001_content_stml_archive.ts'
+export const https_player_migration = '20261202134000_content_https_player_urls.ts'
+
 // Retired files are no longer shipped, but their completed receipts retain their frozen identities.
 export const retired_migrations = new Map([
   ['20261024030000_single_migration_ledger.sql', 'ec2d72df984b0a4b2ccbcf0b053ae2dcbe931b0b30e609b3b0c7e52fcd6e729c'],
@@ -6,11 +10,22 @@ export const retired_migrations = new Map([
   ['20261028210100_reference_journal_entries.ts', 'c03f27cc348baf8f3ea47b44039681e518d2eee818afa2838c1749350424dba7'],
   ['20261101133000_content_webp.ts', '7943eba877398996549450222d2d773a77bbc01625641a9fbe09383e12144481'],
   ['20261101143000_retire_legacy_content.ts', '647a6b44fe5d1fe6e05c8e510efca6cdc8eab6e116d7d475ffbb1619f6eec742'],
+  [frozen_archive_cutover, 'a5523562ced85933d71fb229d4fc35754b0ae6a287f5f98de4e85ae5c0f3de80'],
+  [revised_stml_cutover, '77f3c0602992bf439f159d5bc07ed91158d555e8a5864de380c6b88ea908f38e'],
+  [https_player_migration, 'efdadce6e6d5543de1d78f26f9bb8b23b6588fa8b5ff3cc9b26e4451237f2bc6'],
 ])
-export const baseline_migration = '20261112150000_baseline.sql'
+export const baseline_migration = '20261204051200_baseline.sql'
 
 // Frozen SQL represented by the baseline. Keep the exact list so a new file cannot be silently covered.
 export const baseline_sql_checksums: Readonly<Record<string, string>> = {
+  '20261112150000_baseline.sql': 'ad2f61316091cd2ad720f4052f2aac2c363a4b0d66ccf2b5c7f1bfea7b9d895f',
+  '20261112160000_account_permission_levels.sql': 'ac4180b7a24dff1f5e2a5622a4c0bb597c276597a73915346ca485265e3b8df5',
+  '20261116000000_drop_legacy_attachment_storage.sql': '80c903e1b5000c438a724a3c8288737ee6489d3ee4890c9acebdd1c7f9bd1d59',
+  '20261117220000_redaction_files.sql': '7074bd59868a7c10450a13b35ef0d5618c1d7d0f100715470711c4417dd97068',
+  '20261123111552_clear_bcrypt_passwords.sql': 'f1cae6b8bdc7b2e3692120ceda1780f627a83961ae14467ef7f746a44d360aef',
+  '20261201104609_content_public_html_body.sql': 'ca94233edf5fa954532fa00dc33dbdb54d2567b931a9c30811b419af7083e726',
+  '20261201111308_content_body_revision.sql': '45e0eee2c5d082783d475417ce576dc0b7c3a96811cb2e6c3d4db517477ab3db',
+  '20261201111309_content_body_revision_trigger.sql': '85f398e067a00bf171ef8cae680cefac43cb65350a3205028b3a0661cac88feb',
   '20261030120000_shared_content_drafts.sql': 'ec633da3528bcb143cfbd8ed80705a263fa6f11542424df220ee051e912dd014',
   '20261028210200_reference_journal_contract.sql': 'ae2c641af8dd68f32e522c870a53d91ef916bc296895d82ed7073490892f07c4',
   '20261028210000_reference_journal_entries.sql': '1db9b34deaaa07df3e141c685a84a15d44cccca5015592a853e471f28ce3d078',
