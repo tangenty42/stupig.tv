@@ -31,10 +31,12 @@
 
 生产预热、自动清理及定期备份属于 [SID#1.4](../4_maintain/AGENT-DESIGN.md)，不因发布流程成功自动视为启用或验收完成。
 
-### 2026-12-04 镜像仓库切换范围
+### 2026-12-04 GHCR 切换与 ACR 清理
 
-- 人类确认仅将容器镜像交付从 ACR 切换至私有 GHCR。STML 生产发布暂停，待 GHCR 验证后另行恢复。当前 [DESIGN](DESIGN.md) 仍写 ACR，待人类更新镜像仓库名称，并以 `GHCR_PUSH_TOKEN`、`GHCR_PULL_TOKEN` 替换其中 ACR 专用配置。
+- 人类确认仅将容器镜像交付从 ACR 切换至私有 GHCR。STML 生产发布在 GHCR 验证期间暂停。
 - 公开仓库的默认 Actions 令牌成功推送了两个试验镜像，但匿名检查发现试验包可公开读取。已删除试验包并验证匿名拉取受拒。正式发布须先以独立 PAT 初始化私有包，发布 job 在构建前核对所有者及可见性。
+- 北京时间 16:10 完成生产切换。应用和 EMQX 使用私有 GHCR digest，容器和 ESA 验收通过，`20261204051200_baseline.sql` 已登记，迁移账本 43 条完成、0 条待执行。[切换 PR](https://github.com/tangenty42/stupig.tv/pull/86) · [维护发布回执](https://github.com/tangenty42/stupig.tv/actions/runs/47295024098)
+- 本仓库已移除 `ACR_USERNAME`、`ACR_PASSWORD` 和 `ACR_IMAGE`。生产 env 模板及本地明密文同步清理。生产历史恢复配置仍有五套固定到 ACR digest，Kiri 仍使用同一 ACR 实例。保留实例、历史镜像和恢复材料，待核对需要长期保留的恢复点及其镜像副本后再退役对应镜像。
 
 ### 2026-11-26 生产只读预检
 
