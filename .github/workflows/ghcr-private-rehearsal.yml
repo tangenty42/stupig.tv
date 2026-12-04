@@ -1,0 +1,176 @@
+name: Private GHCR rehearsal
+
+on:
+  push:
+    branches:
+      - test/ghcr-private-rehearsal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-private-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'tangenty42/stupig.tv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      app: ${{ steps.images.outputs.app }}
+      mqtt: ${{ steps.images.outputs.mqtt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 49bdcaa7177a3affa63d26a0186f5047ba6a171f
+      - name: Initialize and verify the private package
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_PUSH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Missing GHCR_PUSH_TOKEN}"
+          [[ $(gh api user --jq .login) == "$OWNER" ]]
+          scopes=$(gh api --include user | awk 'tolower($1)=="x-oauth-scopes:" {sub(/^[^:]+:/, ""); gsub(/[ \r]/, ""); print}')
+          case "$scopes" in
+            write:packages|read:packages,write:packages|write:packages,read:packages) ;;
+            *) echo 'GHCR_PUSH_TOKEN must use the classic Packages write scope.' >&2; exit 1 ;;
+          esac
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          package="user/packages/container/${image##*/}"
+          response=$(gh api --include "$package" 2>"$RUNNER_TEMP/ghcr-package-error") || true
+          case "$(awk 'NR==1 { print $2 }' <<<"$response")" in
+            200) echo 'Existing package found.' ;;
+            404)
+              printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$OWNER" --password-stdin
+              scratch=$(mktemp -d)
+              printf '%s\n' 'Private GHCR bootstrap' > "$scratch/marker.txt"
+              printf '%s\n' 'FROM scratch' 'COPY marker.txt /registry-bootstrap.txt' > "$scratch/Dockerfile"
+              docker build -t "$image:bootstrap" "$scratch"
+              docker push "$image:bootstrap"
+              ;;
+            *)
+              cat "$RUNNER_TEMP/ghcr-package-error" >&2
+              echo 'Unable to read package metadata.' >&2
+              exit 1 ;;
+          esac
+          for attempt in 1 2 3; do
+            if metadata=$(gh api "$package" --jq '.owner.login + ":" + .visibility') && [[ "$metadata" == "$OWNER:private" ]]; then
+              echo "Verified package owner and visibility: $metadata"
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] || sleep 5
+          done
+          echo 'Package ownership or privacy check failed.' >&2
+          exit 1
+      - name: Build and push the draft application and MQTT images
+        id: images
+        env:
+          REGISTRY_USERNAME: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_PUSH_TOKEN }}
+          RELEASE_SHA: 49bdcaa7177a3affa63d26a0186f5047ba6a171f
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$RELEASE_SHA" ]]
+          sed -e '/^docker push "$image:mqtt"$/d' -e '/^docker push "$image:latest"$/d' scripts/deploy/publish-images.sh | bash
+
+  cold-pull:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify anonymous denial and cold pull with the read token
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          APP_REF: ${{ needs.publish.outputs.app }}
+          MQTT_REF: ${{ needs.publish.outputs.mqtt }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Missing GHCR_PULL_TOKEN}"
+          [[ $(gh api user --jq .login) == "$OWNER" ]]
+          scopes=$(gh api --include user | awk 'tolower($1)=="x-oauth-scopes:" {sub(/^[^:]+:/, ""); gsub(/[ \r]/, ""); print}')
+          [[ "$scopes" == read:packages ]] || { echo 'GHCR_PULL_TOKEN must have only read:packages.' >&2; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          repo=${image#ghcr.io/}
+          code=$(curl -sS --connect-timeout 10 --max-time 20 -o "$RUNNER_TEMP/anonymous-ghcr.json" -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull")
+          for ref in "$APP_REF" "$MQTT_REF"; do
+            [[ "$ref" =~ ^"$image"@sha256:[a-f0-9]{64}$ ]]
+            case "$code" in
+              401|403|404) status=$code ;;
+              200)
+                anonymous=$(jq -er .token "$RUNNER_TEMP/anonymous-ghcr.json")
+                status=$(curl -sS --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $anonymous" "https://ghcr.io/v2/$repo/manifests/${ref#*@}")
+                ;;
+              *) exit 1 ;;
+            esac
+            [[ "$status" == 401 || "$status" == 403 || "$status" == 404 ]] || { echo "Unexpected anonymous manifest status: $status" >&2; exit 1; }
+            echo "Anonymous access denied ($status) for ${ref#*@}"
+          done
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$OWNER" --password-stdin
+          for ref in "$APP_REF" "$MQTT_REF"; do
+            if docker image inspect "$ref" >/dev/null 2>&1; then exit 1; fi
+            before=$SECONDS
+            docker pull "$ref"
+            docker image inspect "$ref" >/dev/null
+            printf 'Cold pull verified %s in %ss\n' "$ref" "$((SECONDS-before))"
+          done
+
+  production-host-pull:
+    needs:
+      - publish
+      - cold-pull
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Pull both digests on the production host without running them
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+          APP_REF: ${{ needs.publish.outputs.app }}
+          MQTT_REF: ${{ needs.publish.outputs.mqtt }}
+        run: |
+          set -euo pipefail
+          : "${REGISTRY_TOKEN:?Missing GHCR_PULL_TOKEN}"
+          : "${SSH_KEY:?Missing SSH key}"
+          : "${SSH_KNOWN_HOSTS:?Missing SSH host entries}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$OWNER" =~ ^[[:alnum:]-]+$ && "$DEPLOY_DIR" =~ ^/[-a-zA-Z0-9_./]+$ ]]
+          for ref in "$APP_REF" "$MQTT_REF"; do [[ "$ref" =~ ^"$image"@sha256:[a-f0-9]{64}$ ]]; done
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            printf "OWNER='%s'\nAPP_REF='%s'\nMQTT_REF='%s'\nDEPLOY_DIR='%s'\n" "$OWNER" "$APP_REF" "$MQTT_REF" "$DEPLOY_DIR"
+            printf 'REGISTRY_TOKEN=$(printf %%s "%s" | base64 -d)\n' "$(printf '%s' "$REGISTRY_TOKEN" | base64 -w0)"
+            cat <<'REMOTE'
+          set -eu
+          umask 077
+          cd "$DEPLOY_DIR"
+          before=$(sha256sum .env.prod docker-compose.yml)
+          containers=$(docker ps --filter name=stupig-tv --format '{{.ID}}:{{.Names}}')
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG"' EXIT
+          printf '{"auths":{"ghcr.io":{}}}\n' > "$DOCKER_CONFIG/config.json"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$OWNER" --password-stdin
+          unset REGISTRY_TOKEN
+          for ref in "$APP_REF" "$MQTT_REF"; do
+            start=$(date +%s)
+            timeout 7m docker pull "$ref" </dev/null
+            docker image inspect "$ref" >/dev/null </dev/null
+            printf 'Production host pull verified %s in %ss\n' "$ref" "$(( $(date +%s) - start ))"
+          done
+          [ "$(sha256sum .env.prod docker-compose.yml)" = "$before" ]
+          [ "$(docker ps --filter name=stupig-tv --format '{{.ID}}:{{.Names}}')" = "$containers" ]
+          echo 'Production config and running container identities verified.'
+          REMOTE
+          } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" sh -s
