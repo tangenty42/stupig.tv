@@ -78,6 +78,14 @@ interface CheckOtpSmsInput {
   code: string
 }
 
+function otp_verification_error(code: unknown) {
+  switch (code) {
+    case 'VERIFY_CODE_NOT_MATCH': return new ApiError(400, '验证码不正确')
+    case 'VERIFY_CODE_EXPIRED': return new ApiError(400, '验证码已过期，请重新发送')
+    default: return new ApiError(400, '验证码校验失败')
+  }
+}
+
 export async function check_otp_sms(input: CheckOtpSmsInput) {
   if (bypass_otp_for_debug(input.phone)) {
     return
@@ -89,35 +97,18 @@ export async function check_otp_sms(input: CheckOtpSmsInput) {
     schemeName: config.aliyun.sms.schemeName,
   })
 
+  let response
   try {
-    const response = await client.checkSmsVerifyCode(request)
-    const body = response.body
-
-    if (! body?.success || body.code !== 'OK') {
-      throw new ApiError(400, body?.message || '验证码校验失败')
-    }
-
-    if (body.model?.verifyResult !== 'PASS') {
-      throw new ApiError(400, '验证码不正确或已过期')
-    }
+    response = await client.checkSmsVerifyCode(request)
   }
   catch (error) {
-    if (error instanceof ApiError) {
-      throw error
-    }
-
-    if (error && typeof error === 'object') {
-      const code = Reflect.get(error, 'code') as string | undefined
-      const message = Reflect.get(error, 'message') as string | undefined
-      if (code === 'VERIFY_CODE_NOT_MATCH') {
-        throw new ApiError(400, '验证码不正确')
-      }
-      if (code === 'VERIFY_CODE_EXPIRED') {
-        throw new ApiError(400, '验证码已过期，请重新发送')
-      }
-      throw new ApiError(400, message || '验证码校验失败')
-    }
-
-    throw new ApiError(400, '验证码校验失败')
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+    throw otp_verification_error(code)
   }
+
+  const body = response.body
+  if (! body?.success || body.code !== 'OK')
+    throw otp_verification_error(body?.code)
+  if (body.model?.verifyResult !== 'PASS')
+    throw new ApiError(400, '验证码不正确或已过期')
 }
