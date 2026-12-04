@@ -36,9 +36,11 @@
 
 ## 待办
 
-| 事项 | 完成条件 |
+[全站待办](../../../TODO.md#待裁定)维护生产边缘预热的启用决定。下表保留启用条件和既有验收证据。
+
+| 事项 | 记录与条件 |
 | --- | --- |
-| 开启边缘预热 | 交付验收通过后把 `contentPreload.enabled`、`deliveryVerified` 设为 `true`，用 `pnpm content:preload:check:*` 查额度和账本 |
+| 边缘预热启用条件 | 交付验收通过后把 `contentPreload.enabled`、`deliveryVerified` 设为 `true`，用 `pnpm content:preload:check:*` 查额度和账本 |
 | 验收生产的上传收尾和对象退役 | 已完成。档案 #18 的 JPG 和 MP4 上传后可读取，删除后已核对 [5 个 OSS 删除标记、ESA 任务和退役账本](#2026-11-29-生产档案-18-对象退役) |
 
 ## 旧资料去向
