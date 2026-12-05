@@ -100,14 +100,14 @@ describe('folder drag payload', () => {
       .toEqual({ folder: 'cards', file_names: undefined })
   })
 
-  it('accepts the legacy payload that was the raw folder path', () => {
+  it('rejects the retired raw folder path payload', () => {
     const transfer = fake_data_transfer()
     transfer.setData(content_folder_drag_type, 'cards')
 
-    expect(get_content_folder_drag_data(transfer as unknown as DataTransfer)).toEqual({ folder: 'cards', file_names: undefined })
+    expect(get_content_folder_drag_data(transfer as unknown as DataTransfer)).toBeNull()
   })
 
-  it('rejects a payload that is not an object or path', () => {
+  it('rejects a JSON payload with an invalid folder path', () => {
     const transfer = fake_data_transfer()
     transfer.setData(content_folder_drag_type, '{"folder":42}')
 

@@ -18,8 +18,8 @@ vi.mock('@server/trpc/router', async () => {
     return next()
   })
   return { app_router: t.router({
-    system: t.router({ health: t.procedure.query(() => ({ online: true })) }),
     content: t.router({
+      listStories: t.procedure.query(() => []),
       listDrafts: private_procedure.query(() => ({ markdown: state.secret })),
       getDraft: private_procedure.mutation(() => ({ markdown: state.secret })),
       getStoryBody: t.procedure.query(({ ctx }) => ({ markdown: ctx.allowed ? 'authorized body' : 'public body' })),
@@ -67,10 +67,10 @@ it('never caches an authenticated draft body or its authorization rejection', as
 })
 
 it('marks mixed public/private query batches no-store before authentication', async () => {
-  const response = await fetch(`${base}/system.health,content.listDrafts?batch=1`)
+  const response = await fetch(`${base}/content.listStories,content.listDrafts?batch=1`)
   expect(response.headers.get('cache-control')).toContain('no-store')
   const result = await response.json()
-  expect(result[0].result.data.online).toBe(true)
+  expect(result[0].result.data).toEqual([])
   expect(result[1].error.data.httpStatus).toBe(401)
   expect(JSON.stringify(result)).not.toContain(state.secret)
   expect(state.error_fields).not.toHaveBeenCalled()
@@ -95,15 +95,15 @@ it.each(['content.getStoryBody', 'content.getDeleteImpact'])('marks a published 
 })
 
 it('marks the entire mixed batch non-cacheable for an encoded published projection', async () => {
-  const response = await fetch(`${base}/system.health,content.%67etDeleteImpact?batch=1`)
+  const response = await fetch(`${base}/content.listStories,content.%67etDeleteImpact?batch=1`)
 
   expect(response.headers.get('cache-control')).toBe('private, no-store')
   const results = await response.json()
-  expect(results[0].result.data.online).toBe(true)
+  expect(results[0].result.data).toEqual([])
   expect(results[1].error.data.httpStatus).toBe(401)
 })
 
-it.each(['system.health?note=content.getStoryBody', 'content.getStoryBodyExtra', 'other/content.getStoryBody'])('leaves unrelated paths unchanged (%s)', async (path) => {
+it.each(['content.listStories?note=content.getStoryBody', 'content.getStoryBodyExtra', 'other/content.getStoryBody'])('leaves unrelated paths unchanged (%s)', async (path) => {
   const response = await fetch(`${base}/${path}`)
 
   expect(response.headers.get('cache-control')).toBeNull()

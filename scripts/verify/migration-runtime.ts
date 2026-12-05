@@ -153,7 +153,9 @@ async function verify() {
     await root.query(`SELECT display_key, fallback_key, source_display_key, lqip, link_version_seed
       FROM \`${chain_name}\`.content_story_attachments LIMIT 0`)
     await root.query(`SELECT display_key, fallback_key FROM \`${chain_name}\`.content_image_attempts LIMIT 0`)
-    await root.query(`SELECT attachment_id, adopted FROM \`${chain_name}\`.content_webp_migration_objects LIMIT 0`)
+    const [[webp_table]] = await root.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?',
+      [chain_name, 'content_webp_migration_objects'])
+    assert.equal(webp_table!.n, 0)
 
     const migration_dir = resolve(process.cwd(), 'migrations')
     const production_name = `${name}_production`

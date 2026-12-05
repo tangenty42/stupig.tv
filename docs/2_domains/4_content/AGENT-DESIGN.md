@@ -50,7 +50,7 @@
 
 ## 已退役的接口
 
-`createStory`、`updateStory`、`deleteStory` 一律返回 409“编辑协议已升级，请刷新页面后使用云端草稿”，留给还开着旧页面的人。档案的创建、修改、删除都走草稿，见 `1_drafts`。
+`createStory`、`updateStory`、`deleteStory` 及其旧页升级提示已退役。档案的创建、修改、删除走云端草稿，见 `1_drafts`。
 
 ## 下放给子目录的规则
 

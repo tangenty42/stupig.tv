@@ -20,12 +20,6 @@ const admin_full_procedure = permission_procedure('admin_access', 'full')
 export const admin_router = router({
   getBackgroundStatus: admin_read_procedure.query(() => get_background_status()),
   getStorageAuditFindings: admin_read_procedure.input(api_schema.admin.storage_audit_findings).query(({ input }) => get_storage_audit_findings(input)),
-  getSelf: admin_read_procedure.query(({ ctx }) => ({
-    id: ctx.auth_user.id,
-    username: ctx.auth_user.username,
-    is_admin: ctx.auth_user.is_admin,
-  })),
-
   getKeywords: admin_read_procedure.query(({ ctx }) => ({
     fields: admin_filter_fields(ctx.auth_user),
     keywords: ADMIN_FILTER_KEYWORDS,
