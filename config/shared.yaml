@@ -9,11 +9,6 @@ db:
   password: ${MYSQL_PASSWORD}
   name: ${MYSQL_DATABASE}
 
-redis:
-  host: ${REDIS_HOST}
-  port: ${REDIS_PORT}
-  password: ${REDIS_PASSWORD:-}
-
 mqtt:
   host: ${MQTT_HOST}
   port: ${MQTT_TCP_PORT}

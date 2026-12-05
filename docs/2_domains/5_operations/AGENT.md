@@ -37,7 +37,7 @@
 
 1. **扫描清单挂在档案名下。** 清单、runner 的创建和登记函数都在 `server/services/content/background.service.ts`，名字也叫 `content_background_*`，但其中的 `storage_audit` 不是档案业务。`background/status.service.ts` 反过来依赖它取周期。可以把清单移到 `server/services/background/`，档案只提供自己的几项。这是重构，没有动。
 2. **请求错误曾重复记日志。** 2026-11-19 在 Nitro 2.13.4 的本地隔离应用中复现：同一次 418 请求在插件中记为 500，在响应处理器中记为 418。响应处理器未等 `send()` 完成，非 API 路径的纯文本还被默认处理器标成 JSON。人类已批准修复，复验见下。
-3. **Redis 只在 worker 退出时断开。** 与 [SID#2.AGENT](../AGENT.md#写档案板块时要核对的线索) 的线索一致：没有业务读写。
+3. **应用的 Redis 依赖已移除。** 旧客户端没有业务读写，唯一用途是独立 worker 退出时断开连接。人类确认服务没有共用者，旧版本退出回退范围。已有密文仍可用于发布，[运行环境生成](../../../scripts/deploy/runtime-env.ts)会滤掉旧 Redis 变量。生产 Redis 服务待应用发布并验收后单独退役。
 4. **`publish_refresh()` 的通知可能丢。** 断线队列只在内存里、上限 100 条。这是 `SID#0.1.DESIGN` 已接受的取舍，靠前端的失效机制兜底，这里只记录。
 
 ## 待办

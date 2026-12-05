@@ -79,7 +79,6 @@
     "dayjs": "^1.11.21",
     "dotenv": "^17.4.2",
     "entities": "4.5.0",
-    "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.3",
     "markdown-it": "^14.3.0",
     "markdown-it-multimd-table": "^4.2.3",

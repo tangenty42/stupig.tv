@@ -16,7 +16,7 @@
 1. 装 Node.js 24 最新补丁版（密码哈希使用 24.7 起提供的 Argon2id）、pnpm（CI 使用 12.10.1）、Docker 和 Compose。要生成或校验生产密文，再装 GnuPG。拉取仓库，在根目录执行 `pnpm install --frozen-lockfile`。
 2. 在本机执行 `pnpm env:build:dev`。需要交付生产时，再执行 `pnpm env:build:prod`。它们分别从共享模板和对应环境模板生成 `.env.dev`、`.env.prod`。已有资源的同事可从受保护渠道取得本环境凭据，新建资源时按后面的步骤补齐 `<required>`。明文 env 留在本机或受控运行环境。
 3. 地址、桶名、函数名等放在 [共享配置](../../../config/shared.yaml) 和 [开发](../../../config/dev.yaml)／[生产](../../../config/prod.yaml) YAML 中。仅自己这台开发机需要改的值放 `config/local.yaml`，可参照 [local.example.yaml](../../../config/local.example.yaml)。密钥按 [环境变量模板](../../../.env.shared.layer) 填入 env 文件。
-4. 先补齐本机启动用的 JWT、MySQL、Redis、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`。
+4. 先补齐本机启动用的 JWT、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`。
 5. 首次在 Windows 使用该项目，执行 `pnpm dev:cert --install` 并确认当前用户的证书安装提示，再执行 `pnpm dev`。已有开发身份的电脑会复用原证书，同一用户的新检出可直接启动。证书只在本机生成、不入库；要在另一台机器复用同一身份，把 `ca.pem`、`localhost.pem`、`localhost.key` 一起放进 `.dev/https/`。生成、信任与轮换见[本机 HTTPS 证书](../1_develop/AGENT-DESIGN.md#本机-https-证书)。
 
 ## 2. 在 OSS 建桶
@@ -86,8 +86,8 @@
 
 ## 7. 准备生产服务器
 
-1. 在 Linux 主机装 Docker 和 Compose，准备部署用户、SSH 登录和可写的绝对部署目录。先建好或选定供应用连接 MySQL 和 Redis 的外部 Docker 网络，名字填 `EXTERNAL_DOCKER_NETWORK`。EMQX 由项目的生产 Compose 一起启动。
-2. 建 MySQL 8.4 专用业务库和账号。字符集与排序规则用 `utf8mb4`／`utf8mb4_unicode_ci`，账号要能增删改查并执行项目迁移所需的 DDL。应用连接使用 UTC。准备启用密码的 Redis，限制网络访问。把容器网络内实际可达的地址和凭据填到 `.env.prod` 的 `MYSQL_*`、`REDIS_*`，填好服务端 MQTT 账号和密码。
+1. 在 Linux 主机装 Docker 和 Compose，准备部署用户、SSH 登录和可写的绝对部署目录。先建好或选定供应用连接 MySQL 的外部 Docker 网络，名字填 `EXTERNAL_DOCKER_NETWORK`。EMQX 由项目的生产 Compose 一起启动。
+2. 建 MySQL 8.4 专用业务库和账号。字符集与排序规则用 `utf8mb4`／`utf8mb4_unicode_ci`，账号要能增删改查并执行项目迁移所需的 DDL。应用连接使用 UTC。把容器网络内实际可达的地址和凭据填到 `.env.prod` 的 `MYSQL_*`，填好服务端 MQTT 账号和密码。
 3. 配主站 HTTPS 反代。宿主机上的反代转到 `127.0.0.1:APP_PORT`（默认 3042），反代也在容器里时用同网络的应用地址。保留 Cookie、请求体、方法和转发头，对 API 和授权回调关闭缓存。ESA 直接访问主站的 HTTPS 授权接口。
 4. 配 MQTT 的两个 WSS 入口。将浏览器的 `/mqtt` 转给 `MQTT_WS_PORT`，将 `/mqtt-drafts` 转给 `MQTT_DRAFT_WS_PORT`，两个上游请求路径都用 `/mqtt`。保留 WebSocket Upgrade，完整公网地址填到 `MQTT_WEB_URL`、`MQTT_DRAFT_WEB_URL`。
 
@@ -130,7 +130,6 @@
 | --- | --- | --- |
 | Node / Compose | NODE_ENV、APP_PORT | Compose 将 APP_PORT 映射为 Node PORT |
 | db | MYSQL_HOST/PORT/USER/PASSWORD/DATABASE | 应用可达的数据库 |
-| redis | REDIS_HOST/PORT/PASSWORD | 密码允许空，开发为空 |
 | mqtt | MQTT_HOST/TCP_PORT/USERNAME/PASSWORD | 服务端可信内网 TCP 与发布身份 |
 | mqtt.web.wsUrl | 开发 APP_PORT、MQTT_WS_PORT，生产 MQTT_WEB_URL | 开发浏览器通过同站 WSS 的 /mqtt 接收公开通知，MQTT_WS_PORT 为开发代理的回环上游端口 |
 | mqtt.web.draftWsUrl | 开发 APP_PORT、MQTT_DRAFT_WS_PORT，生产 MQTT_DRAFT_WEB_URL | 开发浏览器通过同站 WSS 的 /mqtt-drafts 接收私有草稿通知，转发到专用的 8086 listener。生产反代须接到草稿 listener |
@@ -231,7 +230,7 @@ location / {
 
 3042 仅为仓库默认应用端口，与 `APP_PORT` 一起核对。2 MiB 是已有网关建议值，发布前要核对允许提交的正文和批量元数据大小；若业务上限更大，应协调网关上限，不能让网关拒绝应用允许的请求。附件分片通过预签名 PUT 直接进入 OSS，不经过主站正文网关。
 
-不要给 tRPC、登录、Content 授权回调套静态缓存。保留 Cookie、POST 请求体、请求方法及必要响应头。不要将数据库、Redis、EMQX Dashboard 或发布 TCP 端口暴露到公网。开发 Compose 对部分依赖使用宿主机端口映射，不是可直接复制的生产编排。
+不要给 tRPC、登录、Content 授权回调套静态缓存。保留 Cookie、POST 请求体、请求方法及必要响应头。不要将数据库、EMQX Dashboard 或发布 TCP 端口暴露到公网。开发 Compose 对部分依赖使用宿主机端口映射，不是可直接复制的生产编排。
 
 ### 生产授权回调
 

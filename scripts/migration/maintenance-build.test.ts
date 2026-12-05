@@ -43,8 +43,6 @@ const bundle_env = {
   MYSQL_PASSWORD: 'placeholder',
   MYSQL_USER: 'stupig_tv',
   MYSQL_DATABASE: 'stupig_tv',
-  REDIS_HOST: '127.0.0.1',
-  REDIS_PORT: '1',
   MQTT_HOST: '127.0.0.1',
   MQTT_TCP_PORT: '1',
   MQTT_WEB_URL: 'ws://localhost:8083/mqtt',

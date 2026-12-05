@@ -47,7 +47,7 @@ pnpm dev
 - 公开通知使用 `wss://localhost:3042/mqtt`，私有草稿使用 `wss://localhost:3042/mqtt-drafts`。开发服务分别转给本机 EMQX 的 `MQTT_WS_PORT`（默认 8083）和 `MQTT_DRAFT_WS_PORT`（默认 8086），两个上游路径均为 `/mqtt`。
 - 授权代理在 `devAuthTunnel.proxy.listenPort` 指定的回环端口（默认 55500）接受 frpc 的 HTTP 请求。它用 `.dev/https/ca.pem` 校验 HTTPS 上游的 `localhost` 身份。隧道只复用根路径返回 404 且带 `X-Dev-Auth-Proxy: 2` 的代理。遇到 v1 时先停止旧隧道，再启动新版。其他端口占用仍由操作者核对。
 - 已单独启动应用时，用 `pnpm dev:tunnel` 补通道；不要再启动组合入口。只需要依赖时执行下面的 Compose 命令。
-- 开发 MySQL、Redis、EMQX 和 phpMyAdmin 的宿主机端口均限定回环。改端口绑定后重建对应容器，保留数据卷；普通启动错误不要靠删卷处理。
+- 开发 MySQL、EMQX 和 phpMyAdmin 的宿主机端口均限定回环。改端口绑定后重建对应容器，保留数据卷；普通启动错误不要靠删卷处理。
 
 ```powershell
 docker compose --env-file .env.dev -f docker-compose.dev.yml up -d

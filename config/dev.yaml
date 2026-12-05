@@ -1,10 +1,5 @@
 # 开发环境配置：在 shared.yaml 上按映射递归覆盖。
 
-# MySQL 密码与 docker-compose.dev.yml 创建容器时注入的 ${MYSQL_PASSWORD}
-# 是同一变量，两边天然一致；Redis 容器无密码。
-redis:
-  password: ''
-
 mqtt:
   web:
     wsUrl: wss://localhost:${APP_PORT}/mqtt

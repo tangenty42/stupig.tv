@@ -104,9 +104,6 @@ export default async function setup(playwright: FullConfig) {
   // Local YAML overrides may point at a personal environment. Pin the test
   // destinations after loading and give all external integrations fake keys.
   config.db = { host: local.MYSQL_HOST!, port: Number(local.MYSQL_PORT), name: database, user: 'root', password: environment.MYSQL_PASSWORD }
-  if (! ['127.0.0.1', 'localhost'].includes(local.REDIS_HOST ?? ''))
-    throw new Error('Browser tests require a local Redis')
-  config.redis = { host: local.REDIS_HOST!, port: Number(local.REDIS_PORT), password: local.REDIS_PASSWORD ?? '' }
   if (! ['127.0.0.1', 'localhost'].includes(local.MQTT_HOST ?? ''))
     throw new Error('Browser tests require a local MQTT broker')
   config.mqtt.host = local.MQTT_HOST!
