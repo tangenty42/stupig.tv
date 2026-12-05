@@ -27,15 +27,8 @@ describe('workspace request boundaries', () => {
     expect(workspace_command_schema.safeParse({ ... input, draft_references: [] }).success).toBe(false)
   })
   it('does not expose legacy task or path mutation contracts', () => {
-    for (const key of ['get_story', 'create_task', 'preflight_task', 'rename_attachment', 'move_folder', 'delete_attachment', 'begin_upload_session'])
+    for (const key of ['get_story', 'create_story', 'update_story', 'delete_story', 'create_task', 'preflight_task', 'rename_attachment', 'move_folder', 'delete_attachment', 'begin_upload_session'])
       expect(api_schema.content).not.toHaveProperty(key)
-  })
-
-  it('requires a snapshot-bound token for reference history confirmation', () => {
-    const input = { markdown: 'text', base_title_revision: 0 }
-    expect(api_schema.content.create_story.safeParse({ ... input, confirm_reference_history: true }).success).toBe(false)
-    expect(api_schema.content.create_story.safeParse({ ... input, confirm_reference_history: 'a'.repeat(64) }).success).toBe(true)
-    expect(api_schema.content.update_story.safeParse({ ... input, id: 1, base_revision: 1, confirm_reference_history: 'bad' }).success).toBe(false)
   })
 })
 
@@ -73,6 +66,12 @@ describe('cloud draft command boundaries', () => {
     expect(draft_schema.acquire.safeParse({ id: command.id, expected_epoch: Number.MAX_SAFE_INTEGER, ... lease, source_format: command.source_format }).success).toBe(false)
     expect(draft_schema.get.safeParse({ id: command.id, story_id: 1 }).success).toBe(false)
     expect(draft_schema.get.safeParse({}).success).toBe(false)
+  })
+  it('requires a snapshot-bound token for reference history confirmation', () => {
+    const input = { ... command, kind: 'publish', expected_revision: 1 }
+    expect(draft_schema.command.safeParse({ ... input, confirm_reference_history: true }).success).toBe(false)
+    expect(draft_schema.command.safeParse({ ... input, confirm_reference_history: 'a'.repeat(64) }).success).toBe(true)
+    expect(draft_schema.command.safeParse({ ... input, confirm_reference_history: 'bad' }).success).toBe(false)
   })
 })
 

@@ -29,11 +29,6 @@ const permission_grant_input = z.object({
   level: z.string(),
 }).refine(grant => is_valid_permission_grant(grant.field, grant.level), '权限项不合法')
 
-const content_story_update = z.object({
-  markdown: markdown_input,
-  base_revision: z.number().int().positive(),
-})
-
 const draft_id = z.string().regex(/^[a-f0-9]{32}$/)
 const draft_lease = z.object({ page_id: draft_id, epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), token: z.string().regex(/^[a-f0-9]{64}$/) })
 const draft_source_format = z.literal('archive-html', { error: '档案编辑器已升级，请刷新页面后重试' })
@@ -123,23 +118,12 @@ export const api_schema = {
     upload_session_part: upload_part_schema,
     get_attachment_workspace: public_id_input,
     get_story_body: public_id_input.extend({ base_representation_version: z.string().regex(/^[\da-f]{64}$/).optional() }),
-    create_story: z.object({
-      markdown: markdown_input,
-      base_title_revision: z.number().int().nonnegative().nullable().default(null),
-      confirm_reference_history: z.string().regex(/^[\da-f]{64}$/).optional(),
-    }),
-    update_story: public_id_input.extend(content_story_update.shape).extend({
-      base_namespace_revision: z.number().int().nonnegative().nullable().default(null),
-      base_title_revision: z.number().int().nonnegative().nullable().default(null),
-      confirm_reference_history: z.string().regex(/^[\da-f]{64}$/).optional(),
-    }),
     rewrite_draft_references: z.object({
       id: z.number().int().nonnegative(),
       markdown: markdown_input.or(z.literal('')),
       base_namespace_revision: z.number().int().nonnegative().nullable(),
       base_title_revision: z.number().int().nonnegative().nullable(),
     }),
-    delete_story: public_id_input,
     image_editor_source: z.object({ id: z.number().int().positive(), version: z.string().regex(/^[\da-f]{64}$/), redacted: z.boolean().default(false) }),
     sign_attachment_download: z.object({
       story_id: z.coerce.number().int().positive(),

@@ -143,7 +143,7 @@ docker compose --env-file .env.prod run --rm --no-deps \
 
 『控制台·只读』（`admin_access:readonly`）可调用 `admin.getBackgroundStatus` 查看运行状态。异常数汇总所有存储桶。`admin.getStorageAuditFindings({ page: 1, page_size: 10 })` 读取当前配置桶的明细，可传入 `kinds` 匹配其中任一类型。接口返回该页的 `rows`、匹配总数 `total` 和实际页码 `page`。页码从 1 开始，每页最多 154800 条。见[控制台路由](../../../server/trpc/routers/admin.ts)。
 
-控制台的「运行状态」（`/admin?view=status`）集中显示任务与存储异常。旧地址 `?view=tasks` 也进入此页，`?view=storage` 会滚动并聚焦「存储审计」标题。在「异常明细」区按「读取异常明细」，或在 TODO 区的存储异常行按「查看明细」，可查询当前桶的对象记录。按下表核对和处置异常。[控制台说明](../../2_domains/3_admin/AGENT-DESIGN.md#视图切换)
+控制台的「运行状态」（`/admin?view=status`）集中显示任务与存储异常。`/admin?view=storage` 会滚动并聚焦「存储审计」标题。在「异常明细」区按「读取异常明细」，或在 TODO 区的存储异常行按「查看明细」，可查询当前桶的对象记录。按下表核对和处置异常。[控制台说明](../../2_domains/3_admin/AGENT-DESIGN.md#视图切换)
 
 日常 `storage_audit` 随 runner 滚动扫描当前对象并写检查账本；专项盘点额外读历史版本、删除标记和 multipart，两者范围不同。先按异常类型处理：
 
@@ -308,4 +308,4 @@ docker compose --env-file .env.prod exec emqx /bin/sh /opt/emqx/etc/production-e
 | MQTT 有连接但无通知 | 核对实际 broker、公开／草稿 listener、订阅主题、TCP 发布、反代超时和 outbox；用户名／Client ID 前缀不能证明发布权限 |
 | 容器 unhealthy 但没有重启 | `restart: unless-stopped` 处理进程退出；仅健康状态改变不会自动使进程重启，先查探针失败层 |
 
-`GET /api/hooks/healthz` 只查询数据库及迁移账本是否可读；tRPC `system.health` 仅返回 `{ online: true }`，连数据库就绪也不检查。应用部署失败后的恢复条件和代码回退流程以 `SID#1.3.DESIGN` 为准。
+`GET /api/hooks/healthz` 查询数据库及迁移账本是否可读。应用部署失败后的恢复条件和代码回退流程以 `SID#1.3.DESIGN` 为准。

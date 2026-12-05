@@ -212,14 +212,6 @@ export function useApi() {
 
     get_story_body,
 
-    async create_story(markdown: string, base_title_revision: number | null, confirm_reference_history?: string) {
-      return trpc_call(trpc.content.createStory.mutate({ markdown, base_title_revision, confirm_reference_history }))
-    },
-
-    async update_story(id: number, payload: { markdown: string, base_revision: number, base_namespace_revision?: number | null, base_title_revision?: number | null, confirm_reference_history?: string }) {
-      return trpc_call(trpc.content.updateStory.mutate({ id, ... payload }))
-    },
-
     async rewrite_draft_references(id: number, payload: { markdown: string, base_namespace_revision: number | null, base_title_revision: number | null }) {
       return draft_call(signal => trpc.content.rewriteDraftReferences.mutate({ id, ... payload }, { signal }))
     },
@@ -256,10 +248,6 @@ export function useApi() {
 
     async get_delete_impact(input: { kind: 'story', id: number } | { kind: 'attachment', id: number, targets: number[] }) {
       return trpc_call(trpc.content.getDeleteImpact.query(input))
-    },
-
-    async delete_story(id: number) {
-      await trpc_call(trpc.content.deleteStory.mutate({ id }))
     },
 
     /** Signs a short-lived object GET that saves the attachment under its row name. */

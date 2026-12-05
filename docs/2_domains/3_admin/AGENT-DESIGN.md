@@ -55,7 +55,6 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | `admin.setVerification` | 管理员 | 授予、修改或移除认证 |
 | `admin.setRole` | 管理员 | 设为或撤销管理员 |
 | `admin.setPermissions` | 管理员 | 替换权限列表 |
-| `admin.getSelf` | 『控制台·只读』 | 返回调用者的 UID、用户名、是否管理员。页面没有用到 |
 | `admin.getBackgroundStatus` | 『控制台·只读』 | 运行状态，包括后台任务、存储审计进度和全部桶的异常计数 |
 | `admin.getStorageAuditFindings` | 『控制台·只读』 | 当前配置存储桶未关闭的异常明细，可按种类筛选后分页 |
 

@@ -67,7 +67,6 @@ export function get_content_folder_drag_data(data_transfer: DataTransfer | null)
     return { folder: data.folder, file_names }
   }
   catch {
-    // Older drags used the folder path directly as the payload.
-    return { folder: raw }
+    return null
   }
 }

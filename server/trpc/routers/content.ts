@@ -1,5 +1,4 @@
 import type { ContentWorkspaceCommandResult } from '@shared/types/content'
-import { ApiError } from '@server/errors/ApiError'
 import {
   get_story_body,
   list_stories,
@@ -68,18 +67,6 @@ export const content_router = router({
   getAttachmentWorkspace: public_procedure
     .input(api_schema.content.get_attachment_workspace)
     .query(async ({ ctx, input }) => get_attachment_workspace(input.id, await optional_auth_user(ctx.event))),
-
-  createStory: content_admin_procedure
-    .input(api_schema.content.create_story)
-    .mutation((): { id: number } => { throw new ApiError(409, '编辑协议已升级，请刷新页面后使用云端草稿') }),
-
-  updateStory: content_admin_procedure
-    .input(api_schema.content.update_story)
-    .mutation(() => { throw new ApiError(409, '编辑协议已升级，请刷新页面后使用云端草稿') }),
-
-  deleteStory: content_admin_procedure
-    .input(api_schema.content.delete_story)
-    .mutation(() => { throw new ApiError(409, '编辑协议已升级，请刷新页面后使用云端草稿') }),
 
   rewriteDraftReferences: content_admin_procedure
     .input(api_schema.content.rewrite_draft_references)

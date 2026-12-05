@@ -16,6 +16,14 @@ const auth_mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@server/services/auth-guards.service', () => auth_mocks)
+vi.mock('@server/services/content.service', async import_original => ({
+  ... await import_original<typeof import('@server/services/content.service')>(),
+  list_stories: vi.fn(async () => []),
+}))
+vi.mock('@server/services/profile.service', async import_original => ({
+  ... await import_original<typeof import('@server/services/profile.service')>(),
+  get_profile: vi.fn(async (viewer: AuthUser) => ({ id: viewer.id, username: viewer.username, is_admin: viewer.is_admin })),
+}))
 const upload_mocks = vi.hoisted(() => ({ begin_upload_session: vi.fn(), operate_upload_session: vi.fn(), sign_upload_session_part: vi.fn(), list_upload_sessions: vi.fn(), adopt_upload_session: vi.fn() }))
 vi.mock('@server/services/content/upload-api.service', () => upload_mocks)
 const workspace_mocks = vi.hoisted(() => ({ execute_workspace_command: vi.fn(), get_attachment_workspace: vi.fn() }))
@@ -246,7 +254,7 @@ describe('tRPC router contracts', () => {
   it('serves public procedures without authentication', async () => {
     const caller = app_router.createCaller({ event: create_event() })
 
-    await expect(caller.system.health()).resolves.toEqual({ online: true })
+    await expect(caller.content.listStories()).resolves.toEqual([])
     expect(auth_mocks.require_auth_user).not.toHaveBeenCalled()
   })
 
@@ -254,7 +262,7 @@ describe('tRPC router contracts', () => {
     const event = create_event()
     const caller = app_router.createCaller({ event })
 
-    await expect(caller.system.me()).resolves.toEqual({
+    await expect(caller.profile.getMe()).resolves.toEqual({
       id: auth_user.id,
       username: auth_user.username,
       is_admin: true,
@@ -266,7 +274,7 @@ describe('tRPC router contracts', () => {
     auth_mocks.require_auth_user.mockRejectedValue(new ApiError(401, '请先登录'))
     const caller = app_router.createCaller({ event: create_event() })
 
-    await expect(caller.system.me()).rejects.toMatchObject({
+    await expect(caller.profile.getMe()).rejects.toMatchObject({
       code: 'UNAUTHORIZED',
       message: '请先登录',
     })
@@ -304,7 +312,7 @@ describe('tRPC router contracts', () => {
     const shape = (cause: Error) => getTRPCErrorShape({
       config: app_router._def._config,
       error: new TRPCError({ code: 'BAD_REQUEST', message: 'error', cause }),
-      type: 'mutation', path: 'content.updateStory', input: undefined, ctx: { event: create_event() },
+      type: 'mutation', path: 'content.commandDraft', input: undefined, ctx: { event: create_event() },
     })
     const public_data = { code: 'BATCH_REJECTED' as const, details: { items: [workspace_issue('a.txt', 'name_conflict', 'NAME_CONFLICT', '同名文件已存在')], valid_count: 0 } }
     expect(shape(new ApiError(409, '整批未执行', public_data)).data.applicationError).toEqual(public_data)
