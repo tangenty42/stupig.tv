@@ -71,6 +71,7 @@ export async function cleanup_browser_fixture({ directory, database, admin, stop
 }
 
 export default async function setup(playwright: FullConfig) {
+  const fixture_started = performance.now()
   const root = process.cwd()
   const production_css = playwright.metadata.productionCss === true
   const local = load_environment({ node_env: 'development' })
@@ -239,11 +240,13 @@ export default defineNuxtConfig({
       process_child.stderr!.on('data', capture)
       return process_child
     }
+    const build_started = performance.now()
     child = launch([resolve('node_modules/nuxt/bin/nuxt.mjs'), 'build', directory], true)
     await new Promise<void>((accept, reject) => {
       child!.once('error', reject)
       child!.once('exit', code => code === 0 ? accept() : reject(new Error(`E2E fixture build failed; see ${resolve(directory, 'server.log')}`)))
     })
+    const build_finished = performance.now()
     if (production_css) {
       const report = JSON.parse(await readFile(css_report_path, 'utf8'))
       const assets = resolve(directory, '.output/public/_nuxt')
@@ -258,6 +261,7 @@ export default defineNuxtConfig({
       }
       await writeFile(css_report_path, JSON.stringify(report, null, 2))
     }
+    const startup_started = performance.now()
     child = launch([resolve(directory, '.output/server/index.mjs')])
     const deadline = Date.now() + 60_000
     while (Date.now() < deadline) {
@@ -269,7 +273,28 @@ export default defineNuxtConfig({
       }
       catch {}
       if (response?.ok) {
+        const ready = performance.now()
         console.log('E2E: isolated built application ready; real OSS/SMS are replaced at the boundary.')
+        if (production_css) {
+          console.log('E2E production timings (ms)', JSON.stringify({
+            fixture: Math.round(build_started - fixture_started),
+            build: Math.round(build_finished - build_started),
+            asset_check: Math.round(startup_started - build_finished),
+            startup: Math.round(ready - startup_started),
+          }))
+          return async () => {
+            const cleanup_started = performance.now()
+            try {
+              await cleanup()
+            }
+            finally {
+              console.log('E2E production timings (ms)', JSON.stringify({
+                tests: Math.round(cleanup_started - ready),
+                cleanup: Math.round(performance.now() - cleanup_started),
+              }))
+            }
+          }
+        }
         return () => cleanup()
       }
       await delay(500)
