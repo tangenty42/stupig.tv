@@ -13,7 +13,8 @@
 | `server/lib/oss-image-processing.ts` | 生产唯一的图片处理，在阿里云 OSS 上转换 |
 | `server/services/content/image-job.service.ts` | 图片任务认领、处理、采用，执行 `upload`、`copy`、`overwrite` 三种模式 |
 | `server/services/content/upload-image.service.ts` | 上传后的图片任务扫描；多帧图片退回普通文件 |
-| `server/services/content/{image-scheduler.service,image-attempt-cleanup.service,image-presentation,image-original-object}.ts` | 调度、失败尝试清理、展示数据、原图对象 |
+| [Nitro 插件](../../../../server/plugins/content-images.ts)、[独立 worker](../../../../scripts/background/worker.ts)、[后台任务适配器](../../../../server/services/content/background.service.ts) | 图片扫描接入共用 runner |
+| `server/services/content/{image-attempt-cleanup.service,image-presentation,image-original-object}.ts` | 失败尝试清理、展示数据、原图对象 |
 | `server/services/content/attachment-access.service.ts` | 原图和删减版的读取规则 |
 | `app/features/content/image-editor/`、`app/components/MyContent/Attachment/ImageEditor.vue` | 图片编辑器 |
 | `server/lib/webp-image-processing.ts` | 只供离线脚本 `scripts/verify/image-performance.ts`，生产不走 |
