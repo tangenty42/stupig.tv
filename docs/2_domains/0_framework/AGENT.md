@@ -80,3 +80,20 @@
 | 旧同步手册（`docs-legacy/modules/realtime.md`）『SSR 与多标签登录』 | `SID#0.1.DESIGN`『SSR 与水合』；时区和时钟在 AGENT-DESIGN『时间』；跨标签登录退出归 `SID#2.1` |
 | 旧同步手册『轮询的使用范围』 | AGENT-DESIGN『自动更新』；各轮询周期与 `config/app-settings.yaml` 一致。草稿命令串行与保存节流归 `SID#2.4.1` |
 | 旧同步手册『同步链路』『两类发布方式』 | 归 `SID#0.1.DESIGN`『数据更新』和 `SID#2.5` |
+
+## 文档、注释和遗留代码盘点
+
+- 核对基线：2026-12-04 22:30:31 +08:00（Asia/Shanghai），提交 `52c936a0b2be980360c4834d95adfd517779b182`，不含未提交改动。
+- 核对范围：对照 LAW 与 AGENT-DESIGN，抽查根组件、导航与遮罩、Toast 与确认、时区、tRPC、版本探测和数据更新。核对应用与测试的自动导入声明、插件启动、配置、脚本及测试引用。本轮依据静态证据，未启动应用。
+- 清理任务见[全站待办](../../TODO.md)。
+
+| 事项 | 现状与影响 | 可采用的表述或验证依据 |
+| --- | --- | --- |
+| 心跳说明的范围过宽 | [AGENT-DESIGN 第 121 行](AGENT-DESIGN.md#L121)写『没有任何请求』。[tRPC 客户端第 94 行](../../../app/composables/useTrpcClient.ts#L94)和[头像上传第 175 行](../../../app/composables/useTrpcClient.ts#L175)记录请求时间。[心跳判断第 246 行](../../../app/composables/useTrpcClient.ts#L246)读取这个时间。独立的[版本探测](../../../app/features/app-update/browser.ts#L16)与[退出登录](../../../app/composables/useAuth.ts#L73)使用 `$fetch`。泛化后会误判哪些请求能推迟心跳。 | 『已登录且标签页可见时，若通过 tRPC 客户端发出的上次请求已间隔至少 4 秒，则发送在线心跳。』实际间隔随共用时钟调度。 |
+| 同步查询的注释混淆资源键和查询键 | [`immediate` 注释第 10 行](../../../app/composables/useSyncedData.ts#L10)写资源变化会取数。[第 313 行](../../../app/composables/useSyncedData.ts#L313)在建立查询且尚无数据时取数，[第 328 行](../../../app/composables/useSyncedData.ts#L328)对查询键不变的情况只调整订阅。依照旧注释设计调用方，可能漏掉影响请求参数的查询键。 | 建议注释说明，开启此选项时，首次订阅或查询键改变且该查询尚无结果才发起读取。查询键固定时，资源变化只移动订阅，通知送达后的刷新仍由订阅机制触发。 |
+| `get_last_trpc_request_at()` 可删除，`get_trpc_error_status()` 可改私有 | [定义第 65 行](../../../app/composables/useTrpcClient.ts#L65)只出现在源码定义和 `.nuxt/imports.d.ts` 等生成声明。搜索了显式和自动导入调用、测试、脚本及字符串入口。[第 50 行](../../../app/composables/useTrpcClient.ts#L50)的状态提取实际由[同文件第 134 行](../../../app/composables/useTrpcClient.ts#L134)使用。 | 生成声明提供自动导入候选，删除 getter 后应重新生成并检查类型。保留时间戳写入与心跳读数、错误状态提取及[请求回归](../../../app/composables/useTrpcClient.test.ts)。 |
+| `QueryClient.invalidate_all()` 的仓内调用仅见单测 | [定义第 322 行](../../../app/utils/sync/query.ts#L322)和[测试第 346 行](../../../app/utils/sync/query.test.ts#L346)是仅有引用。Nuxt 自动挂载的[同步插件第 22 行](../../../app/plugins/data-sync.client.ts#L22)使用 `invalidate_unsignalled_queries()`，它经[第 47 行](../../../app/composables/useSyncedData.ts#L47)调用 `invalidate_without_subscription()`。表单的[验证码刷新](../../../app/components/MyFormField.vue#L178)走按查询键前缀失效。 | 全失效方法可退役。原测试保护无订阅查询在身份变化时丢弃在途旧结果，改用实际的身份失效入口仍可保住这个断言。订阅查询的身份失效另走[跨页传输](../../../app/composables/useDataSync.ts#L722)。 |
+
+已有兼容仍有运行入口。[`/content/drafts` 页面中间件](../../../app/pages/content/drafts.vue#L3)把旧地址跳到草稿视图，[浏览器用例](../../../tests/e2e/content-draft-cards.spec.ts#L31)经过该入口。[旧浏览器构建模块](../../../nuxt.config.ts#L210)与[运行配置](../../../nuxt.config.ts#L401)仍启用，相关入口见 [package.json](../../../package.json#L45) 和[历史浏览器验收裁定](../../1_workflows/2_test/AGENT.md#L27)。扩展验收暂停期间保留构建及运行分支。
+
+LAW 对两类边界可结合既有人类裁定复核。[导航栏条文](LAW.md#导航栏)称『每个页面』。未知地址沿用 Nuxt 自带报错页，且[人类已确认不用制作自定义报错页](../2_pages/AGENT.md#1-不存在的网址显示什么)。如需把范围写清，可用『各常规页面顶上都有』。[自动更新条文](LAW.md#自动更新)与控制台异常明细的按需手动模式之间的边界，参见[控制台盘点](../3_admin/AGENT.md#文档注释和遗留代码盘点)。

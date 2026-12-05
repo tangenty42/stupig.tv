@@ -103,3 +103,16 @@ LAW 很短，下面是落到实现时我取的读法。读错了请指出。
 | `docs-legacy/` | 没有专门讲这两页的手册。云端台账（`docs-legacy/deployment/aliyun.md`）和档案切换记录（`docs-legacy/operations/content-cutover.md`）提到过切换存储后“生产首页所有图标加载”，那是带日期的历史验收，不再承接 |
 | 领域业务调查 `TMP-DOMAIN-NOTES.md` 里的平凡页面一节 | 按人类要求没有读，本目录的内容全部来自源码；该材料已于 2026-11-19 按人类决定删除 |
 | LAW 草稿 `TMP-LAW.md` | 人类写了更短的正式 LAW；草稿里对页面的描述已在 AGENT-DESIGN，两个待定问题在本文『人类裁定』，草稿已删除 |
+
+## 文档、注释和遗留代码盘点
+
+- 核对基线：2026-12-04 22:30:31 +08:00（Asia/Shanghai），提交 `52c936a0b2be980360c4834d95adfd517779b182`，不含未提交改动。
+- 核对范围：首页、联系方式、公共根组件、图片登记与 sitemap 配置、页面和公共功能的浏览器测试。结论来自静态核对，未访问生产图片、站点地图或浏览器页面。
+- 清理任务见[全站待办](../../TODO.md)。
+
+| 事项 | 现状与影响 | 可采用的表述或清理依据 |
+| --- | --- | --- |
+| “打开时不发业务请求”容易被当成整页网络约束 | [AGENT-DESIGN 第 105 行](AGENT-DESIGN.md#L105)以联系页作为账号轮询的观察场景。[账号浏览器用例第 113 行](../../../tests/e2e/account-sync.spec.ts#L113)仍停在该页，并按 `profile.getMe` 计数。现在根组件[提供版本探测](../../../app/app.vue#L119)，[正式构建前台挂载即检查](../../../app/features/app-update/browser.ts#L34)，[版本更新 E2E](../../../tests/e2e/app-version-update.spec.ts#L21)本身选择 `/contact`。 | 『首页和联系方式页没有自己的业务请求。公共框架仍负责账号状态同步和正式构建的版本探测。』联系页新增业务取数时仍需核对原账号测试的观察条件。 |
+| 联系页空的 `<script setup>` 可移除 | [第 19 行](../../../app/pages/contact.vue#L19)只有空块。`/contact` 由 Vue 文件生成路由，当前[面包屑和标题](../../../app/app.vue#L148)在应用壳，[链接与返回](../../../tests/e2e/pages-plain.spec.ts#L37)使用该页面。空块无页面元数据、配置、数据或调用。 | 可只移除空块，保留模板里的作者原话。现有[联系页组件](../../../app/pages/contact.nuxt.test.ts)及链接 E2E 可检查渲染与入口。 |
+
+首页的文案、表情和逐字排版仍在用。[首页模板](../../../app/pages/index.vue#L6)通过自动注册使用 `MySpacedText`，[首页脚本](../../../app/pages/index.vue#L54)经自动导入调用 `random_emoji()`，并在[第 77 行](../../../app/pages/index.vue#L77)轮换。两者已有[组件回归](../../../app/pages/index.nuxt.test.ts)；代码路径在通用目录、只有一个页面调用，都不会使其成为退役对象。[同文件的 `random_uuid()`](../../../app/utils/random.ts#L2)有[附件受理调用](../../../app/features/content/uploads/admission.ts#L163)。首页两张图由[对象存储登记](../../../config/shared.yaml#L85)和页面共同引用。当前对两页面的内容、导航与 LAW 相符。

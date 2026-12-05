@@ -97,3 +97,36 @@ eslint 和 vue-tsc 均通过。
 | 旧图片手册『加载和失败占位』 | AGENT-DESIGN『处理』末段；占位归 `SID#2.4.2`『统一占位』。已过时：机密封面用同一行的删减表示，现按 `X.good` 找公开文件 `X` |
 | 旧图片手册『服务器分段与云端信息方案』『存量 WebP 维护迁移』『转换性能基线』及其各小节 | 带日期的测量和验收记录，不再承接；测量脚本 `scripts/verify/image-performance.ts` 仍在 |
 | 旧图片手册『源码与验证』 | AGENT-DESIGN『入口』 |
+
+## 文档、注释和遗留代码盘点
+
+- 核对基线：2026-12-04 22:29:05 +08:00（Asia/Shanghai），`52c936a0b2be980360c4834d95adfd517779b182`。起始工作区无未提交改动，与本地 `origin/main` 的 PR #92 合入提交文件树相同，见[本轮总记录](../../AGENT.md#文档注释和遗留代码盘点)。
+- 核对范围：图片 LAW、实现说明、编辑器、上传与图片任务、Nitro 插件、独立 worker、读取与边缘回调、对象生命周期、迁移和测试。生产删减版采用上文人类确认。本轮未连接生产或重新统计存量。
+
+### 已确认的清理范围
+
+| 项 | 现状证据与影响 |
+| --- | --- |
+| 只被单测调用的帮助函数 | `redacted_presentation_row` 和同模块测试随旧删减版退役移除。正式投影用独立公开文件。[`paint_redaction_strokes`](../../../../app/features/content/image-editor/redact.ts#L22)只被[同模块测试](../../../../app/features/content/image-editor/redact.test.ts#L118)使用，画布实际逐个[绘制笔画](../../../../app/features/content/image-editor/image-edit.ts#L98)。两处盘点均检查了具名及命名空间导入、动态加载和插件入口。编辑器的单笔绘制与作者在 `redact.ts` 顶部和笔画旁的原话保留。 |
+| 图片说明和对象键注释 | [图片实现说明](AGENT-DESIGN.md#图片编辑器)的 `app.content.redact.maxDimension` 实际由 [编辑会话](../../../../app/features/content/image-editor/session.ts#L29)用于载入任意编辑基底，建议称「可编辑图片的最长边」。[附件服务的对象键注释](../../../../server/services/content-attachments.service.ts#L24)仍以 `content/att/<uuid>` 描述新上传，实际为[暂存键](../../../../server/services/content/transfer-session.repository.ts#L138)、[派生图键](../../../../server/services/content/image-job.service.ts#L189)和[原图键](../../../../server/services/content/image-original-object.ts#L17)。路径格式可引用存储说明，保留「改名和移动只改行」及原注释。 |
+
+### 旧删减版的在线入口和退役条件
+
+人类已确认生产删减版全部使用独立公开文件。[历史迁移](../../../../migrations/20261117220000_redaction_files.sql#L19)按路径和对象配对，成功后清空同一行的旧键、元数据和 LQIP，并递增 `redacted_revision`、`read_revision`、`node_revision`。因此已有公开文件的确认可以直接使用，仍需核对在途协议、各库的旧字段残值和链接身份。
+
+2026-12-04 北京时间 23:12，生产 MySQL 只读事务核对 160 条附件记录。旧删减版对象键、元数据或 LQIP 非空的行共 0 条，只保留 `redacted_revision` 的行有 3 条。按旧模式和冲突策略统计，旧上传会话 4 条、图片任务 4 条，状态均为 `completed`。退役时仍需处理这些修订号对链接版本的影响及历史回执的读取。
+
+| 入口 | 本地实现与维护发布的影响 |
+| --- | --- |
+| 上传、发布与任务 | 现行「作为删减版」送 `copy` 与 `save_as_redaction=true`，写入独立公开文件。旧 `redact` 或 `redacted` 的新受理返回 409，旧任务停止处理和采用，已完成会话继续读取并回放回执。 [相关测试](../../../../server/services/content/upload-publication.service.test.ts) |
+| 目录命令和冲突 | 新的 `delete_redacted` 命令返回 409，同一请求的旧回执可重放。现行公开文件走普通删除，旧保留或丢弃选择不再写入新任务。 [命令测试](../../../../server/services/content/workspace-command.service.test.ts) |
+| 读取与编辑来源 | 正文、附件和封面从独立公开文件投影 `redacted_url` 和 `redacted_image`。旧读取角色及旧删减版编辑请求停用。普通固定链接和未过期的普通 ESA 凭证继续使用原有版本计算。 [读取测试](../../../../server/services/content/attachment-access.service.test.ts) |
+| 数据库和对象归属 | 追加维护迁移删去旧对象键、元数据和 LQIP 四列，将旧修订值原样保存在 `link_version_seed`。冻结基线保留，应用、引用、对象归属、预热和存储审计使用当前字段。 [维护迁移](../../../../migrations/20261204152700_retire_legacy_redaction.ts) · [存储说明](../7_storage/AGENT.md#文档注释和遗留代码盘点) |
+
+维护部署停止旧实例和独立 worker 写入后，由迁移再次核对旧字段和旧任务。有旧对象字段残值时先逐键核对独立文件、迁移记录或退役账本的归属。仍可执行的旧任务沿用现有取消与清理流程。本次保留历史意图解码及回执数据供历史读取。
+
+本地演练使用冻结基线验证空库，并在两种已发布的存量基线上保留独立公开附件、旧修订值和完成记录。演练覆盖旧对象字段和旧任务阻止迁移，以及删列已提交而回执未记录时的续跑。离线图片性能脚本仍调用本机转换实现，`maxDimension`、`redaction: true` 和编辑输出 PNG 检测仍供现行图片流程使用。 [部署演练](../../../../scripts/verify/deployment.ts)
+
+2026-12-05，PR #93 的生产维护发布完成。备份恢复验证、退役迁移、应用恢复、ESA 发布及回执归档通过。核对生产迁移已登记完成，旧列已清理。复测同一普通固定链接和独立公开删减版均返回 200，旧读取角色返回 404。 [维护发布](https://github.com/tangenty42/stupig.tv/actions/runs/47372772906)
+
+后续任务以[全站待办](../../../TODO.md#近期)为准。
