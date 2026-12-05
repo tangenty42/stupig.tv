@@ -82,3 +82,21 @@
 | 旧草稿手册『通知与敏感数据』 | AGENT-DESIGN『通知』；私有通知凭据见 `SID#2.5.AGENT-DESIGN`『通知送达』 |
 | 旧草稿手册『三类版本』『异步重放』『引用历史维护』 | `SID#2.4.3` |
 | 旧草稿手册『源码与验证』 | AGENT-DESIGN『入口』；专项演练归 `SID#1.2` |
+
+## 2026-12-04 文档、注释和遗留代码盘点
+
+- 核对基线：2026-12-04 22:33:12 +08:00（Asia/Shanghai）；工作区提交 `52c936a0b2be980360c4834d95adfd517779b182`，初始无未提交改动。与 PR #92 合入提交 `fb379525dcb6fcdf71758d59ef9be46aa4db501f` 的文件树相同。
+- 核对范围：草稿及档案总则的文档、编辑页和草稿列表、会话 store、tRPC 和 MQTT 入口、配置、脚本、测试及数据库基线。用仓库中的 STML 重放函数验证了两种夹具文本。未运行整套草稿演练或浏览器测试，未读取生产请求或数据。[全站待办](../../../TODO.md)
+
+### 草稿兼容入口
+
+- **旧客户端包装已移除。** 盘点未找到 `content.create_story`、`update_story`、`delete_story` 包装的调用方，#94 已删除。编辑页经草稿命令执行 `publish` 和 `delete`。 [编辑会话](../../../../app/features/content/editing.ts#L48) · [草稿服务](../../../../server/services/content/draft.service.ts)
+- **旧 tRPC 写入口已退役。** `content.createStory`、`updateStory`、`deleteStory` 曾对通过校验和鉴权的旧请求返回 409 升级提示。人类确认没有仓外旧 API 脚本，生产日志观察窗口内三个过程计数均为 0，#94 移除了端点和旧提示分支。 [退役裁定与验收](../../AGENT.md#2026-12-05-退役前核对与裁定) · [总则说明](../AGENT-DESIGN.md#已退役的接口)
+- **`source_format` 是现行协议的升级保护。** [schemas.ts:39–54](../../../../server/trpc/schemas.ts#L39) 要求 `acquireDraft`、`commandDraft` 带 `archive-html` 并在进入服务前剥掉它。现行 [useApi.ts:198–199](../../../../app/composables/useApi.ts#L198) 和 [E2E 请求封装:159](../../../../tests/support/e2e-browser.ts#L159) 都发送此值，[入参测试:56–60](../../../../server/trpc/schemas.test.ts#L56) 锁定缺值时的升级提示。移除保护前需证明旧编辑器及回滚版本不会再发无标记的 Markdown 请求。存储字段 `markdown` 仍承载当前 STML，见 [基线 SQL:779](../../../../migrations/20261204051200_baseline.sql#L779) 和 [草稿命令:165](../../../../server/services/content/draft.service.ts#L165)。
+- **`/content/drafts` 是现用兼容重定向。** [文件路由:3](../../../../app/pages/content/drafts.vue#L3) 直达时 302，站内替换当前历史项，目标 `/content?view=drafts` 再按权限决定视图。[列表页:64–67](../../../../app/pages/content/index.vue#L64) 的新入口只改查询参数，[浏览器测试:31–35](../../../../tests/e2e/content-draft-cards.spec.ts#L31) 覆盖旧地址。是否退役需先核对外链、书签的保留期和请求计数。
+
+### 草稿说明与演练
+
+- **更新交接说明和共享列表注释。** [现有设计:47–48](AGENT-DESIGN.md#L47) 写成先发送正文、再另发 `release`。现行 [store:263、477–509](../../../../app/features/content/draft.store.ts#L477) 等在途命令及必要重放，未确认的正文由 `release` 自身携带，小于 64 KiB 时设置 `keepalive`，请求失败靠租约到期。另 [草稿列表注释:3](../../../../app/features/content/draft-list.ts#L3) 把列表说成当前查看者的未发布草稿，而 [服务:104–110](../../../../server/services/content/draft.service.ts#L104) 按编辑权限返回所有符合条件的共享草稿、不按作者过滤。建议把注释中的共享范围说明白，免得维护时误加作者过滤。两处属技术说明更新，[LAW](LAW.md#云端草稿) 所说的尝试保存、共用草稿与现行入口一致。
+- **CRLF 处理有现用写入路径。** [store:179](../../../../app/features/content/draft.store.ts#L179) 的注释称 CRLF 快照为旧快照，但同步与让权仍能保存原始草稿文本，正式版发布时才收敛到 LF。只要快照带 CRLF，移除此分支就会让发布确认使用与编辑器不匹配的偏移。应保留处理，说明条件是草稿快照含 CRLF，沿用 [原样自动保存的测试:277](../../../../app/features/content/draft.store.test.ts#L277) 和 [发布后更新草稿:192–195](../../../../server/services/content/draft.service.ts#L192)。
+- **`--capacity` 的引用数据已过时。** [容量演练:173、228、237](../../../../scripts/verify/cloud-draft-capacity.ts#L173) 写入、提交并用 `LIKE` 查验旧的 Markdown 链接 `[target](content://…)`。[草稿仓储:36](../../../../server/services/content/draft.repository.ts#L36) 走 [STML 重放:107–113](../../../../server/shared/content-reference-replay.ts#L107)，用纯函数输入同一重命名批次，旧写法未改，`<story-card src="content://…" />` 改写成功。照 [测试工作流:120](../../../1_workflows/2_test/AGENT-DESIGN.md#L120) 运行时，旧夹具无法测量 100 份草稿的 STML 引用改写且断言无法反映现行行为。应保留数据规模，把写入、编辑夹具和断言一并改成 STML，再用临时库演练。`--capacity` 由 [专项脚本:306](../../../../scripts/verify/cloud-drafts.ts#L306) 动态载入，常规 [CI:418](../../../../.github/workflows/check.yml#L418) 只传 `--mqtt`，不能覆盖这一分支。

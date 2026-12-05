@@ -75,3 +75,16 @@
 | 旧后台手册『账本保留与压缩』 | 回执压缩归 `SID#2.4.7`『各后台任务』；2026-11-01 的 EXPLAIN 和计数是历史快照 |
 | 旧同步手册（`docs-legacy/modules/realtime.md`）『同步链路』『两类发布方式』 | AGENT-DESIGN『通知送达』和 `SID#0.1.DESIGN`『数据更新』。HMAC 换钥、私有凭据 30 秒、前端连接和订阅确认的细节都在『通知送达』。已过时：“双权限校验”，现为草稿 `content_access:full` 加有效会话 |
 | 两份手册的『源码与验证』 | `SID#1.2` |
+
+## 文档、注释和遗留代码盘点
+
+核对基线见[本轮总记录](../AGENT.md#文档注释和遗留代码盘点)。本域按人类裁定只设 AGENT-DESIGN 和 AGENT。对照了后台 runner、Nitro 自动加载的插件及路由、脚本入口、配置、容器与 CI、相关测试。重点追查 Redis、健康检查和存储审计的已有线索。
+
+| 项 | 当前证据、影响与建议 |
+| --- | --- |
+| 应用的 Redis 依赖已移除 | 盘点只发现旧 worker 生命周期和配置依赖。#95 移除客户端、worker 退出钩子和配置，新应用已经上线并通过公网健康检查。生产 Redis 服务单独退役。 [发布记录](https://github.com/tangenty42/stupig.tv/actions/runs/47498378209) · [生产密文清理](https://github.com/tangenty42/stupig.tv/pull/96) |
+| `system.health` 已退役 | 容器和部署探测均走 `/api/hooks/healthz`。人类确认没有仓外旧 API 使用者，生产日志观察窗口内没有命中。#94 移除了旧过程并将批量测试改用现用入口。 [公网就绪检查](../../../scripts/deploy/verify-public.ts#L69) · [退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定) |
+| 后台状态命令的运行位置 | [接口表](AGENT-DESIGN.md#接口)写「部署机上的命令」。[包脚本](../../../package.json#L8)实际从源码运行，[运维交付说明](../../1_workflows/4_maintain/AGENT-DESIGN.md#运维工具的交付范围)明确镜像未交付独立的后台状态 CLI。功能继续由[脚本](../../../scripts/background/status.ts#L6)和控制台使用。建议表述为「在含源码、依赖和目标配置的环境执行」。 |
+| 审计和可选清理的范围 | [实现说明](AGENT-DESIGN.md#存储审计)把扫描称为只读，又单列清理。实际 [`storage_audit` adapter](../../../server/services/storage-audit/service.ts#L158)先做审计，再调用受[开关](../../../server/services/storage-audit/cleanup.ts#L35)控制的孤儿登记流程。建议说明审计检查只读，发现写账本，启用可选清理后才会登记软删除。当前默认关闭，保护依赖见[存储盘点](../4_content/7_storage/AGENT.md#文档注释和遗留代码盘点)。 |
+
+扫描清单、`app`、`worker`、`disabled` 模式、EMQX 和 ESA 回调、健康路由和公开配置插件都仍有运行入口。后续任务见[全站待办](../../TODO.md)。

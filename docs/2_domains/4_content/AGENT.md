@@ -52,3 +52,10 @@
 | 旧档案手册总览（`docs-legacy/modules/content/README.md`）『业务入口』『主要流程』『模块导航』『实现入口』 | 本目录 AGENT-DESIGN『入口』及各子目录 |
 | 旧档案手册总览『数据与身份』 | 草稿 `SID#2.4.1`、引用历史 `SID#2.4.3`、附件 `SID#2.4.4`、读取版本 `SID#2.4.6`、后台账本 `SID#2.4.7`；附件目录的 `viewer_key` 在 AGENT-DESIGN『机密内容』。已过时：删减版在同一附件行 |
 | 旧档案手册总览导言 | 已过时：旧加密材料和旧存储身份已由迁移 `20261116000000` 删除；切换与恢复归 `SID#1.4` |
+
+## 2026-12-04 文档与遗留代码盘点
+
+核对基线为 2026-12-04 22:30:23 +08:00（Asia/Shanghai），工作区起始提交 `52c936a0b2be980360c4834d95adfd517779b182`，与 PR #92 合入提交 `fb379525dcb6fcdf71758d59ef9be46aa4db501f` 的树相同，基线无未提交改动。本节静态核对 LAW、技术说明、tRPC、前端调用、后台图片与上传入口及定向测试。[全站待办](../../TODO.md)
+
+- **工作区写入时的第二次权限级别判断可简化。** LAW 规定『完全』包含『机密可读』，权限实现及测试锁定该包含关系。`require_workspace_actor` 从数据库加载操作者，检查账号存在、未封禁、拥有 `full`，此后对 `private_read` 的判断恒成立。附件整理、上传准入和图片任务均有调用，有些调用位于另一阶段或事务。清理可移除第二个权限参数及仅为生成它而做的计算，保留各阶段的数据库重查、存储与机密状态计算，以及 `get_attachment_workspace` 等公开读取按查看者权限投影的逻辑。验收用只有 `private_read` 的账号做公开、机密附件写操作，确认仍拒绝，并复核 `full` 正常与事务内作废场景。 [档案权限 LAW](LAW.md#身份与权限) · [权限覆盖测试](../../../server/shared/permissions.test.ts#L6) · [工作区鉴权](../../../server/services/content/workspace-auth.service.ts#L8) · [命令入口](../../../server/services/content/workspace-command.service.ts#L128) · [上传准入](../../../server/services/content/upload-admission.service.ts#L110) · [图片任务](../../../server/services/content/image-job.service.ts#L119) · [公开目录投影](../../../server/services/content/attachment-workspace.service.ts#L19) · [命令回归](../../../server/services/content/workspace-command.service.test.ts#L327)
+- **草稿发布服务的 `can_private` 实参恒为真。** `command_draft` 在事务内核对账号、会话、令牌和 `full`，随后以 `true` 调用 `create_story`、`update_story`。其他实参只用于单测。旧同名 HTTP 入口原来返回 409，#94 已移除该入口。可单独收窄发布服务的签名，保留草稿事务鉴权、发布校验和公开读取的机密投影。 [草稿发布入口](../../../server/services/content/draft.service.ts#L145) · [事务授权](../../../server/services/content/draft-auth.service.ts#L8) · [发布服务](../../../server/services/content/story.service.ts#L271) · [技术说明](AGENT-DESIGN.md#权限判定)

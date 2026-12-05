@@ -56,3 +56,18 @@
 | 旧读取手册『在线授权链路』 | AGENT-DESIGN『固定链接与签名地址』『边缘鉴权』；ESA 部署归 `SID#1.0` |
 | 旧读取手册『历史加密数据』 | 已过时：相关列已删除；恢复归 `SID#1.4` |
 | 旧读取手册『源码与验证』 | AGENT-DESIGN『入口』；云端验收归 `SID#1.2` |
+
+## 文档、注释和遗留代码盘点
+
+核对基线见[本轮总记录](../../AGENT.md#文档注释和遗留代码盘点)。核对了 LAW、实现说明、Nuxt 文件路由、tRPC、页面与编辑器调用、ESA 配置、脚本和测试。生产数据沿用[图片领域的人类确认](../5_images/AGENT.md#文档注释和遗留代码盘点)，现场请求量和外部书签未复验。
+
+| 项 | 当前证据、影响与建议 |
+| --- | --- |
+| 旧读取协议退役 | 旧固定链接角色、tRPC 下载角色及编辑来源的旧 `redacted` 参数不再签出同一行的删减版。附件菜单从独立公开项下载，面板预览用独立文件的 `redacted_url`。普通固定链接与普通 ESA 凭证沿用原有哈希。 [角色解析](../../../../server/services/content/attachment-access.service.ts) · [附件菜单](../../../../app/components/MyContent/Attachment/Workspace.vue) |
+| 固定链接及签名的版本兼容 | [附件版本哈希](../../../../server/services/content-attachments.service.ts#L54)只在 `redacted_revision > 0` 时加入该值，配对迁移会给已搬移的原行加版本。[ESA grant schema](../../../../server/lib/esa-access.ts#L4)接受旧角色，[回调](../../../../server/services/content/edge-read.service.ts#L60)使用角色、对象键和授权版本重新鉴权。[授权依赖哈希](../../../../server/services/content/attachment-access.service.ts#L92)还纳入三个旧字段的值或默认值。删列时应逐个比较普通行、迁移后的机密原行与独立公开行的固定链接和已有签名。固定链接若要失效、保留或定向转到公开文件，需要人类确认旧链接行为。签名可按已签发的读取 3600 秒、下载 300 秒上限协调退役，或保留等价哈希直到旧签名出窗。[边缘函数](../../../../config/esa/content-auth.mjs#L59)容忍签发时间略超前 30 秒，达到到期时间立即拒绝。固定链接没有这个有效期。 |
+| 现行下载名和边缘说明 | 普通图片下载选择 WebP，原图下载走 `original`，固定链接的自动角色随 `Accept` 选择备用版。边缘验签后，缺少 `access` 的地址直接拒绝。 [下载说明](AGENT-DESIGN.md#下载) · [边缘实现](../../../../config/esa/content-auth.mjs#L91) |
+| 无使用者的按 ID 仅读取帮助函数 | [`get_scope_attachment_by_id`](../../../../server/services/content-attachments.service.ts#L114)在源码和测试中只有定义。文件路由走 `attachment_redirect`，tRPC 下载按路径查行，公开目录和正文投影走 `list_scope_attachments`。检查了同模块导入、字符串索引和扫描入口。可随内部帮助函数清理，保留上述现用入口。 |
+
+2026-12-04 北京时间 01:30 至 23:11，生产站点反代现存日志中有 150 次附件固定链接请求，显式使用 `redacted`、`redacted_display` 或 `redacted_fallback` 的请求为 0。该结果覆盖现存日志中的请求，期限外的书签与 tRPC 调用仍须按各自来源核对。同期[生产库核对](../5_images/AGENT.md#旧删减版的在线入口和退役条件)确认旧对象字段为零。当前读取要求旧对象具备有效删减版字段，显式旧角色因此无法从生产库旧字段取得对象。3 条历史 `redacted_revision` 仍参与附件版本计算，普通固定链接的版本兼容也在退役范围内。[读取入口](../../../../server/services/content/attachment-access.service.ts#L47) · [版本计算](../../../../server/services/content-attachments.service.ts#L54)
+
+LAW 的无权占位及可见的机密条目有[正文投影](../../../../server/shared/content-html-view.ts)和[面板打开检查](../../../../app/features/content/attachments/panel.ts#L296)支撑。旧协议退出后仍需验证独立公开文件、原图鉴权以及 ESA HEAD、Range 和缓存命中。后续任务以[全站待办](../../../TODO.md)为准。

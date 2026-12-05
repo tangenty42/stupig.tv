@@ -200,3 +200,12 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 | LAW 草稿 `TMP-LAW.md` | 人类据此写了正式 LAW；答复抄入本文『人类裁定』，验收标准在 AGENT-DESIGN，草稿已删除 |
 
 旧账号手册不作为现行依据。
+
+## 2026-12-04 文档与遗留代码盘点
+
+核对基线为 2026-12-04 22:30:23 +08:00（Asia/Shanghai），工作区起始提交 `52c936a0b2be980360c4834d95adfd517779b182`，与 PR #92 合入提交 `fb379525dcb6fcdf71758d59ef9be46aa4db501f` 的树相同，基线无未提交改动。本节为 LAW、技术说明、tRPC 路由、Nuxt 入口、通知配置、脚本及测试的静态复核。线上端点访问量和外部客户端未经核对。[全站待办](../../TODO.md)
+
+- **可清理 `require_admin_user`。** 导出、直接单测和路由测试中的旧 mock 是仓内仅有命中。管理入口经 `permission_procedure` 调用 `require_auth_user` 后用 `has_permission` 判定。删除 helper 时可一起清理专属单测和旧 mock，用真实权限路由测试验证只读与完全的边界。 [函数](../../../server/services/auth-guards.service.ts#L173) · [专属测试](../../../server/services/auth-guards.service.test.ts#L236) · [路由测试](../../../server/trpc/router.test.ts#L198) · [权限入口](../../../server/trpc/init.ts#L116)
+- **可清理同步资源类型 `user_login_sessions`。** `SyncResourceType` 中的分支无发布或订阅调用，活跃资源是 `profile_sessions:<UID>`。会话表 `user_login_sessions` 仍用于登录、退出、在线状态和草稿授权，应保留。类型清理只影响新代码对资源名的校验，运行时主题和数据库结构沿用现状。 [资源类型](../../../server/shared/types/sync.ts#L4) · [资料订阅](../../../app/features/account/profile.ts#L225) · [强制下线通知](../../../server/services/admin.service.ts#L40) · [会话读写](../../../server/services/session.service.ts#L74) · [草稿鉴权](../../../server/services/content/draft-auth.service.ts#L12)
+- **`system.me` 已退役。** 原路由在盘点时仍可由 Nitro 的 tRPC 入口分发。人类确认没有仓外旧脚本，生产日志观察窗口内未见调用，#94 移除了该端点。网页仍从 `useAccountIdentity` 调用 `profile.getMe`。 [身份查询](../../../app/composables/useApi.ts#L66) · [退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定)
+- **JWT 注释和技术说明用词过时。** `sign_auth_token` 从 `config.app.auth.jwt.expiresInDays` 取天数，签发后直接读取该 JWT 的 `exp`。注释仍写 `JWT_EXPIRES_IN_DAYS`；技术说明称载荷只有 `sub` 与 `jti`，认证也校验 `exp`。建议将注释中的配置名更新，将文档写成「应用填写 `sub` 和 `jti`；签发后的 `exp` 同时用于 JWT 校验和令牌行到期时间」。该改动只涉及说明。 `MyFormField.vue` 的验证码频道说明含作者保护段，沿用本文件已有保护要求。 [签发](../../../server/lib/session.ts#L22) · [配置](../../../config/app-settings.yaml#L5) · [身份数据说明](AGENT-DESIGN.md#身份数据) · [受保护的验证码说明](../../../app/components/MyFormField.vue#L184)

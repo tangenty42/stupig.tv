@@ -54,3 +54,17 @@
 | 旧对象生命周期手册『增量预热』 | AGENT-DESIGN『各后台任务』。已过时：AVIF |
 | 旧对象生命周期手册『运维观察与恢复边界』 | 没有回收站见 AGENT-DESIGN『删除流程』；命令和恢复步骤归 `SID#1.4` |
 | 旧对象生命周期手册『源码与验证』 | AGENT-DESIGN『入口』；验收归 `SID#1.2` |
+
+## 文档、注释和遗留代码盘点
+
+核对基线见[本轮总记录](../../AGENT.md#文档注释和遗留代码盘点)。范围包括本目录三份文档、对象退役、预热、上传收尾、回执压缩、存储审计、配置、脚本和测试。对象存储实况沿用既有验收记录。
+
+| 项 | 当前证据、影响与建议 |
+| --- | --- |
+| 对象退役条文已同步 | [存储 LAW](LAW.md#后台任务)已写明添加 OSS 删除标记并清理 CDN 缓存。启用版本管理时，历史版本由桶规则清除。[既有生产验收](#2026-11-29-生产档案-18-对象退役)记录了带版本号的删除标记。 |
+| 预热在关闭时还有运行用途 | [实现说明](AGENT-DESIGN.md#各后台任务)只写「当前关闭」。[共享默认值](../../../../config/shared.yaml#L106)关闭新提交，[配置测试](../../../../config/lib/loader.test.ts#L101)锁定开发环境覆写为开启。关闭新提交时，[扫描](../../../../server/services/content/preload.service.ts#L79)继续处理 `submitting/polling`，[退役](../../../../server/services/content/object-retirement.service.ts#L82)仍避开正在预热的对象，[测试](../../../../server/services/content/preload.service.test.ts#L245)覆盖关闭后轮询。建议说明不同环境、关闭新提交与继续对账的区别。[`content:preload:check:*`](../../../../package.json#L39)仍有脚本入口，生产启用沿用已有裁定流程。 |
+| 旧删减版列与对象归属 | #93 维护发布已退役旧列。档案删除、开发重置、图片尝试清理、对象退役、预热和存储审计使用现行对象列。 [迁移和验收](../5_images/AGENT.md#旧删减版的在线入口和退役条件) |
+| 审计进度兼容 | 缩减角色列表后，续扫遇到旧下标 4、5 会从下一条附件继续。历史异常沿用现有复查机制。 [仓储](../../../../server/services/storage-audit/repository.ts) · [续扫回归测试](../../../../server/services/storage-audit/service.test.ts) |
+| 迁移保护和操作回执继续使用 | [对象退役](../../../../server/services/content/object-retirement.service.ts#L84)和[审计](../../../../server/services/storage-audit/repository.ts#L118)仍用迁移 pin 或明细保护对象。退出要沿用[归档与退役条件](../../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。[回执压缩](../../../../server/services/content/command-receipts.service.ts#L10)只清已过期结果，保留身份去重。退役某条旧命令时仍须保持其他命令和上传的回执语义。 |
+
+后续任务以[全站待办](../../../TODO.md)为准。
