@@ -36,6 +36,8 @@ export async function verify_draft_capacity(actor: AuthUser) {
   transaction_connection.release()
   assert(acquisitions().count >= initial_acquisitions + 3, 'Pool observations must include query, execute and explicit transactions')
   const id = () => randomBytes(16).toString('hex')
+  const front_matter = (title: string) => `---\ntitle: ${title}\ntime: 2026/10/30\n---\n`
+  const reference_body = (title: string, text: string) => `<story-card src="content://${title}" />\n\n<p>${text}</p>`
   async function editor(title: string) {
     const head = (await create_draft(actor, id())).snapshot!
     const page_id = id()
@@ -51,7 +53,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
       current = result.snapshot!
       return current
     }
-    const body = `---\ntitle: ${title}\ntime: 2026/10/30\n---\n`
+    const body = front_matter(title)
     await send('sync', body)
     const main = await send('publish')
     return { send, body, story: main.story_id!, draft: main.id }
@@ -166,11 +168,17 @@ export async function verify_draft_capacity(actor: AuthUser) {
   // Publishing advances all draft revisions; prepare writers in sequence so
   // setup itself does not intentionally publish a stale confirmed snapshot.
   const writers = [await editor('CapacityWriterA'), await editor('CapacityWriterB')]
-  const target = await editor('CapacityTitleTarget')
+  const target_title = 'CapacityTitleTarget'
+  const renamed_title = 'CapacityTitleRenamed'
+  const target = await editor(target_title)
   const [[window]] = await db.query<RowDataPacket[]>('SELECT revision_floor FROM content_title_namespace WHERE id = 1')
   const input_baseline = Number(window!.revision_floor) + 1
   const [[title_head]] = await db.query<RowDataPacket[]>('SELECT revision FROM content_title_namespace WHERE id = 1')
-  const references = Array.from({ length: 100 }, () => [id(), `[target](content://CapacityTitleTarget)\n${'x'.repeat(64 * 1024)}`, title_head!.revision, actor.id])
+  const reference_draft_ids = Array.from({ length: 100 }, id)
+  const reference_header = front_matter('CapacityReference')
+  const reference_text = 'x'.repeat(64 * 1024)
+  const original_source = reference_header + reference_body(target_title, reference_text)
+  const references = reference_draft_ids.map(draft_id => [draft_id, original_source, title_head!.revision, actor.id])
   await db.query('INSERT INTO content_story_drafts (id,markdown,title_revision,created_by) VALUES ?', [references])
   const saves: number[] = []
   const renewals: number[] = []
@@ -225,17 +233,21 @@ export async function verify_draft_capacity(actor: AuthUser) {
       const renewal = command % 2 === 0
       const started = performance.now()
       const bytes = [4096, 65536, 262144][command % 3]!
-      await writer.send('sync', renewal ? undefined : `${writer.body}[target](content://CapacityTitleTarget)\n${'x'.repeat(bytes)}${command}`, renewal ? undefined : input_baseline)
+      await writer.send('sync', renewal ? undefined : writer.body + reference_body(target_title, `${'x'.repeat(bytes)}${command}`), renewal ? undefined : input_baseline)
       ;(renewal ? renewals : saves).push(performance.now() - started)
     }
   })
   const rename = (async () => {
-    await target.send('sync', target.body.replace('CapacityTitleTarget', 'CapacityTitleRenamed'))
+    await target.send('sync', front_matter(renamed_title))
     const started = performance.now()
     await target.send('publish')
-    console.log(`cloud-draft capacity: title_publish_ms=${(performance.now() - started).toFixed(1)}, referenced_drafts=100, body_bytes=65536`)
-    const [[updated]] = await db.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM content_story_drafts WHERE markdown LIKE ?', ['[target](content://CapacityTitleRenamed)%'])
-    assert.equal(Number(updated!.n), 100)
+    const publish_ms = performance.now() - started
+    const [updated] = await db.query<RowDataPacket[]>('SELECT id, markdown FROM content_story_drafts WHERE id IN (?)', [reference_draft_ids])
+    assert.equal(updated.length, reference_draft_ids.length, 'Every seeded reference draft must still exist')
+    const expected_source = reference_header + reference_body(renamed_title, reference_text)
+    for (const draft of updated)
+      assert(draft.markdown === expected_source, `STML reference or surrounding text is incorrect in draft ${draft.id}`)
+    console.log(`cloud-draft capacity: title_publish_ms=${publish_ms.toFixed(1)}, referenced_drafts=${reference_draft_ids.length}, rewritten_drafts=${updated.length}, body_bytes=${reference_text.length}`)
   })()
   const publication = (async () => {
     const started = performance.now()
