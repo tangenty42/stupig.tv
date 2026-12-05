@@ -137,7 +137,7 @@
 - 人类确认没有仓外旧 API 脚本，同意移除 `system.me`、`system.health`、`admin.getSelf` 和三个旧档案写入过程，包括旧写入的 409 升级提示。主站 OpenResty 日志在 2026-12-05 北京时间 01:40:37 至 13:16:15 共 2,012 条，含 111 个 tRPC 批量请求，六个过程逐个计数均为 0。当前就绪探针走 `/api/hooks/healthz`。人类也同意移除旧标签页的纯路径拖放解码。
 - 运维链接使用 `/admin?view=status`。保留可直达并聚焦存储审计的 `/admin?view=storage`，以及旧草稿地址的 302。旧任务视图地址仍是兼容入口。
 - 人类确认 WebP 迁移已完成验收和保留期，并批准单独用维护迁移退役 `content_webp_migration_objects`。维护发布沿用整库备份及恢复验证。历史迁移回执和对象保护按各自用途保留。
-- 人类确认无旧版本回退承诺，且 Redis 服务无共用者。#95 完成应用侧 Redis 依赖清理并通过生产发布，实际服务停用单独执行。历史 ACR 恢复配置按项目对象核对归属。 [Redis 发布](https://github.com/tangenty42/stupig.tv/actions/runs/47498378209)
+- 人类确认无旧版本回退承诺，且 Redis 服务无共用者。#95 完成应用侧 Redis 依赖清理并通过生产发布。后续停用结果见[运行设施验收记录](5_operations/AGENT.md#落实与验证)。历史 ACR 恢复配置按项目对象核对归属。 [Redis 发布](https://github.com/tangenty42/stupig.tv/actions/runs/47498378209)
 - 存量核对支持分别准备收窄封面历史字段、引用解析、旧 STML 提示及旧回执形状。仍有历史完成上传依赖旧删减意图解码，旧 Content 活跃 pin 仍用于对象退役及审计。 [全站待办](../TODO.md)
 
 PR #94 已完成生产维护发布，备份恢复验证、WebP 单表迁移、应用恢复、ESA 发布和回执归档通过。复核 WebP 明细表已删除，原迁移及退役迁移回执均已完成，对象保护表仍在。公网健康和档案列表正常，六个退役 API 均返回 404。 [维护发布记录](https://github.com/tangenty42/stupig.tv/actions/runs/47489654910)

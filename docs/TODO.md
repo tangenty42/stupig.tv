@@ -26,7 +26,6 @@
 - [ ] **清理本项目的 ACR 历史恢复材料。** 人类确认不承诺旧版本回退。逐套核对五套配置及其镜像的项目归属，再安排清理。 [GHCR 切换与历史恢复配置](1_workflows/3_deliver/AGENT.md#2026-12-04-ghcr-切换与-acr-清理)
 - [ ] **核对旧 Content 明细和保护记录。** 活跃 pin 仍用于对象退役和存储审计。按旧源退出流程核对恢复范围、归档和保护交接。 [归档与退役](1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)
 - [ ] **分别收窄历史数据兼容。** 已核对的副本中没有非空 `cover_label`、仅旧解析器可读的引用、旧 STML 提示或旧回执形状。按各自消费者与恢复边界准备清理。已完成上传仍有旧删减意图，继续解码或先转换终态。 [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [引用](2_domains/4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点) · [STML](2_domains/4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [上传兼容](2_domains/4_content/4_attachments/AGENT.md#附件兼容行为与待裁定)
-- [ ] **停用生产 Redis 服务。** #95 已移除应用依赖并通过生产发布。现有口令下的去 Redis 密文见 #96。安排单独停用，停用后验证站点和后台任务。 [运行设施](2_domains/5_operations/AGENT.md#文档注释和遗留代码盘点)
 - [ ] **在下次 OSS 专项盘点前核对独立盘点身份。** 验证目标环境已有专用用户、正确策略和可用凭据。 [维护待核对事项](1_workflows/4_maintain/AGENT.md#待核对与既有决定)
 - [ ] **评估可选的维护工具改进。** 核对预热策略输出是否可只加载 ESA 配置，以及样本导出是否需要输出文件参数和跨平台验证。 [维护候选](1_workflows/4_maintain/AGENT.md#待核对与既有决定)
 
