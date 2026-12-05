@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 应用 | 本机启动 Nuxt 开发服务 | 服务器 Docker 容器运行构建产物 |
 | EMQX | 本机 Docker（`docker-compose.dev.yml`） | 随应用由生产 Compose 部署 |
-| MySQL、Redis | 本机 Docker（`docker-compose.dev.yml`） | 服务器环境独立维护 |
+| MySQL | 本机 Docker（`docker-compose.dev.yml`） | 服务器环境独立维护 |
 | 环境变量 | `.env.dev`，不入库 | `.env.prod`，加密为 `.env.prod.gpg` 入库 |
 | 上线方式 | — | 推送到 `main` 且 Check 通过后，由 Deploy 自动部署；只改文档的推送不触发；含维护迁移的版本须手动确认 Maintenance Deploy |
 

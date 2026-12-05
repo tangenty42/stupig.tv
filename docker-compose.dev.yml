@@ -1,4 +1,4 @@
-# 本地开发依赖服务：MySQL + Redis + EMQX。
+# 本地开发依赖服务：MySQL、EMQX 和 phpMyAdmin。
 # 用法：docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 # 宿主机端口全部来自 .env.dev：无默认值，未设置 compose 会直接报错。
 # 应用直接读取同一批环境变量；账号与库名和应用默认值保持一致。
@@ -20,12 +20,6 @@ services:
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --log-bin-trust-function-creators=ON
     volumes:
       - mysql-data:/var/lib/mysql
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - '127.0.0.1:${REDIS_PORT:?请在 .env.dev 中设置 REDIS_PORT}:6379'
 
   emqx:
     # 与生产固定同一版本；升级前备份现有数据与认证配置。

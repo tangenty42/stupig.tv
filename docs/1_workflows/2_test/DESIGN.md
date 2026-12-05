@@ -43,7 +43,7 @@
 
 ### E2E 共同前提
 
-- Docker 可用，且开发 MySQL、Redis、MQTT 已启动；
+- Docker 可用，且开发 MySQL、MQTT 已启动；
 - `.env.dev` 已配置本地连接信息和 `MYSQL_DEV_ROOT_PASSWORD`；
 - 测试端口空闲。
 

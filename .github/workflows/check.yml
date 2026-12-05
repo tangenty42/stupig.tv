@@ -160,8 +160,6 @@ jobs:
     env:
       NODE_ENV: development
       MYSQL_DEV_ROOT_PASSWORD: ci-root-password
-      REDIS_HOST: 127.0.0.1
-      REDIS_PORT: '6379'
       MQTT_HOST: 127.0.0.1
       MQTT_TCP_PORT: '1883'
       MQTT_WS_PORT: '8083'
@@ -179,10 +177,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
       mqtt:
         image: emqx/emqx:6.2.2
         ports:
@@ -235,8 +229,6 @@ jobs:
     env:
       NODE_ENV: development
       MYSQL_DEV_ROOT_PASSWORD: ci-root-password
-      REDIS_HOST: 127.0.0.1
-      REDIS_PORT: '6379'
       MQTT_HOST: 127.0.0.1
       MQTT_TCP_PORT: '1883'
       MQTT_WS_PORT: '8083'
@@ -254,10 +246,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
       mqtt:
         image: emqx/emqx:6.2.2
         ports:
@@ -408,8 +396,6 @@ jobs:
           MYSQL_PASSWORD: ci-mysql-password
           MYSQL_DATABASE: stupig_tv
           MYSQL_DEV_ROOT_PASSWORD: ci-root-password
-          REDIS_HOST: 127.0.0.1
-          REDIS_PORT: '6379'
           MQTT_HOST: 127.0.0.1
           MQTT_TCP_PORT: '1883'
           MQTT_WS_PORT: '8083'

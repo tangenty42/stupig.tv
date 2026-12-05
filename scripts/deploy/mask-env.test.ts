@@ -10,6 +10,7 @@ describe('production log masks', () => {
     const input = [
       'JWT_SECRET="abc%def"',
       'MYSQL_PASSWORD="line1\nline2"',
+      'REDIS_PASSWORD=old-password',
       'ALIYUN_DYPNS_CAPTCHA_APP_KEY=secret-key',
       'ALIYUN_OSS_ACCESS_KEY_ID=secret-id',
       'ALIYUN_OSS_ACCESS_KEY_SECRET=secret-key',
@@ -19,6 +20,7 @@ describe('production log masks', () => {
     expect(mask_commands(input)).toEqual([
       '::add-mask::abc%25def',
       '::add-mask::line1%0Aline2',
+      '::add-mask::old-password',
       '::add-mask::secret-key',
       '::add-mask::secret-id',
     ])
@@ -39,7 +41,7 @@ describe('production log masks', () => {
 
   it('covers every credential declared by the current production templates', () => {
     const keys = [
-      'JWT_SECRET', 'MYSQL_PASSWORD', 'REDIS_PASSWORD', 'MQTT_PASSWORD',
+      'JWT_SECRET', 'MYSQL_PASSWORD', 'MQTT_PASSWORD',
       'ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET', 'ALIYUN_DYPNS_CAPTCHA_APP_KEY',
       'ALIYUN_OSS_ACCESS_KEY_ID', 'ALIYUN_OSS_ACCESS_KEY_SECRET', 'ALIYUN_ESA_AUTH_KEY',
       'ALIYUN_ESA_ACCESS_KEY_ID', 'ALIYUN_ESA_ACCESS_KEY_SECRET', 'ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID', 'ALIYUN_ESA_PUBLISH_ACCESS_KEY_SECRET',

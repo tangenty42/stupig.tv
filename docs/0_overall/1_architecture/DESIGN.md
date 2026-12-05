@@ -233,7 +233,7 @@ flowchart TB
 | `server/middleware/` | Nitro 服务端中间件；负责请求前置处理，如产生请求 ID、识别设备身份 |
 | `server/plugins/` | Nitro 插件；负责注册后台任务、全局错误处理、暴露及保护公开配置等 |
 | `server/services/` | 按业务模块组织后端业务逻辑，负责执行数据库读写、事务，定义后台任务的业务内容 |
-| `server/lib/` | 提供外部设施客户端等底层能力，如数据库、Redis、MQTT、OSS、ESA、短信、日志 |
+| `server/lib/` | 提供外部设施客户端等底层能力，如数据库、MQTT、OSS、ESA、短信、日志 |
 | `server/errors/` | 定义错误类型、筛选对外展示的错误信息 |
 | `server/types/` | 定义服务端内部类型，如鉴权后的用户 `AuthUser` |
 | `server/shared/`（别名 `@shared/`） | 提供前后端共用的类型、校验规则及公开业务参数等 |

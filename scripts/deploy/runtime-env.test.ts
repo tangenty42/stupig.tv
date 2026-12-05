@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { runtime_environment } from './runtime-env'
 
 describe('server runtime environment', () => {
-  it('removes publisher assignments and the old ACR address while preserving application values', () => {
+  it('removes publisher assignments and retired settings while preserving application values', () => {
     const source = [
       'MYSQL_PASSWORD="a # b"',
       'ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID=publisher',
@@ -11,6 +11,9 @@ describe('server runtime environment', () => {
       'ALIYUN_ESA_PUBLISH_FUTURE_KEY=another',
       'ALIYUN_ESA_AUTH_KEY=application-auth',
       'ACR_IMAGE=legacy.example.com/ns/app',
+      'REDIS_HOST=legacy-redis',
+      'REDIS_PORT=6379',
+      'REDIS_PASSWORD=legacy-password',
       'CUSTOM="first\nALIYUN_ESA_PUBLISH_NOT_AN_ASSIGNMENT=value\nlast"',
       '',
     ].join('\r\n')

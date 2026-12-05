@@ -49,8 +49,6 @@ for (const [key, value] of Object.entries({
   MYSQL_USER: 'stupig_tv',
   MYSQL_DATABASE: 'stupig_tv',
   MYSQL_PASSWORD: 'placeholder',
-  REDIS_HOST: '127.0.0.1',
-  REDIS_PORT: '6379',
   MQTT_HOST: '127.0.0.1',
   MQTT_TCP_PORT: '1883',
   MQTT_WEB_URL: 'ws://localhost:8083/mqtt',

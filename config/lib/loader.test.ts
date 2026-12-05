@@ -15,8 +15,6 @@ const deployment_env = {
   ... database_env,
   ... public_env,
   APP_PORT: '3042',
-  REDIS_HOST: 'redis',
-  REDIS_PORT: '6379',
   MQTT_HOST: 'mqtt',
   MQTT_TCP_PORT: '1883',
   MQTT_WS_PORT: '8083',

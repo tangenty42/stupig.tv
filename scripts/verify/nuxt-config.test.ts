@@ -21,8 +21,6 @@ vi.mock('../../config/lib/environment.mjs', () => ({
 for (const key of [
   'MYSQL_HOST',
   'MYSQL_PORT',
-  'REDIS_HOST',
-  'REDIS_PORT',
   'MQTT_HOST',
   'MQTT_TCP_PORT',
   'MQTT_WEB_URL',

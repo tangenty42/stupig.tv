@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ mode: 'worker', register: vi.fn(), close: vi.fn(), db: vi.fn(), mqtt: vi.fn(), redis: vi.fn() }))
+const state = vi.hoisted(() => ({ mode: 'worker', register: vi.fn(), close: vi.fn(), db: vi.fn(), mqtt: vi.fn() }))
 vi.mock('@config/loader', () => ({ runtime_config: () => ({ app: { backgroundRunner: { mode: state.mode, shutdownTimeoutMs: 100 } } }) }))
 vi.mock('@server/services/content/background.service', () => ({
   create_content_background_runner: () => ({ register: state.register, close: state.close }),
@@ -8,7 +8,6 @@ vi.mock('@server/services/content/background.service', () => ({
 }))
 vi.mock('@server/lib/db', () => ({ db: { end: state.db } }))
 vi.mock('@server/lib/mqtt', () => ({ stop_mqtt_client: state.mqtt }))
-vi.mock('@server/lib/redis', () => ({ redis: { disconnect: state.redis } }))
 const { run_background_worker } = await import('./worker')
 const previous_exit = process.exitCode
 
@@ -34,7 +33,6 @@ it('registers all adapters and closes existing connections once on repeated stop
   expect(state.close).toHaveBeenCalledOnce()
   expect(state.db).toHaveBeenCalledOnce()
   expect(state.mqtt).toHaveBeenCalledOnce()
-  expect(state.redis).toHaveBeenCalledOnce()
   expect(process.listenerCount('SIGINT')).toBe(before)
   expect(vi.getTimerCount()).toBe(0)
 })

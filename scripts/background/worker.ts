@@ -11,7 +11,6 @@ export async function run_background_worker() {
   const { create_content_background_runner, content_background_adapters } = await import('@server/services/content/background.service')
   const { db } = await import('@server/lib/db')
   const { stop_mqtt_client } = await import('@server/lib/mqtt')
-  const { redis } = await import('@server/lib/redis')
   const runner = create_content_background_runner()
   for (const adapter of content_background_adapters())
     runner.register(adapter)
@@ -31,7 +30,6 @@ export async function run_background_worker() {
         process.exitCode = 1
         return
       }
-      redis.disconnect()
       let timer!: ReturnType<typeof setTimeout>
       try {
         await Promise.race([

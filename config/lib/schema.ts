@@ -104,7 +104,6 @@ const site_config_schema = z.object({
 })
 const mqtt_web_config_schema = z.object({ wsUrl: z.url({ protocol: /^wss?$/ }), draftWsUrl: z.union([z.url({ protocol: /^wss?$/ }), z.literal('')]).optional() })
   .transform(value => ({ wsUrl: value.wsUrl, ... (value.draftWsUrl ? { draftWsUrl: value.draftWsUrl } : {}) }))
-const redis_config_schema = z.object({ host: required_string, port, password: z.string() })
 const mqtt_config_schema = z.object({
   host: required_string,
   port,
@@ -229,7 +228,6 @@ const content_images_config_schema = z.object({
 
 export const deployment_config_schema = z.object({
   db: database_config_schema,
-  redis: redis_config_schema,
   mqtt: mqtt_config_schema,
   oss: z.object({
     buckets: z.object({
