@@ -238,7 +238,8 @@ async function refresh_version() {
     return
   }
   await app_update.refresh()
-  update_failure.value = app_update.error.value
+  if (! app_update.pending.value)
+    update_failure.value = app_update.error.value
 }
 function stay_on_edit_page() {
   update_failure.value = ''

@@ -53,15 +53,18 @@ export function create_app_update_prompt(loaded: string, read_version: (current:
       error.value = '暂时无法确认新版本可用，请稍后重试'
     }
     try {
-      if (! error.value && available.value)
-        error.value = await refresh_page() ?? ''
+      if (! error.value && available.value) {
+        const failure = await refresh_page()
+        // reload() returns before the browser replaces the current document.
+        if (failure === undefined)
+          return
+        error.value = failure
+      }
     }
     catch {
       error.value = '刷新前的处理没有完成，请稍后重试'
     }
-    finally {
-      pending.value = false
-    }
+    pending.value = false
   }
   return { available, visible, pending, error, check, dismiss, reopen, refresh }
 }
