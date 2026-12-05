@@ -17,6 +17,8 @@ import { run_migrations } from '../migration/local'
 
 const previous_baseline = '20261112150000_baseline.sql'
 const retire_redaction = '20261204152700_retire_legacy_redaction.ts'
+const retire_webp = '20261205054400_retire_webp_migration_details.ts'
+const webp_migration = '20261101133000_content_webp.ts'
 const story = '---\ntitle: Fixture\n---\n\n<p>公开正文</p>\n\n<good><p>机密正文</p></good>\n'
 const draft = `${story}\n<p>未发布段落</p>\n`
 
@@ -69,7 +71,7 @@ async function prepare_predecessor(connection: Connection, cutover: string) {
   const files = [runtime_migration, ... sql_history.map(([filename]) => filename).filter(filename => filename >= previous_baseline).sort()]
   for (const filename of files)
     await connection.query(await readFile(resolve('migrations', filename), 'utf8'))
-  for (const [filename, checksum] of [... sql_history, [cutover, retired_migrations.get(cutover)!], [https_player_migration, retired_migrations.get(https_player_migration)!]]) {
+  for (const [filename, checksum] of [... sql_history, ... [cutover, https_player_migration, webp_migration].map(filename => [filename, retired_migrations.get(filename)!])]) {
     await connection.execute(`INSERT INTO migration_runs (filename,checksum,status,phase,attempts,finished_at)
       VALUES (?,?,'completed','verify',1,CURRENT_TIMESTAMP)`, [filename, checksum])
   }
@@ -79,6 +81,8 @@ async function prepare_predecessor(connection: Connection, cutover: string) {
     VALUES (REPEAT('a',32),1,?,1,1), (REPEAT('b',32),NULL,?,NULL,1)`, [draft, draft])
   await connection.query(`INSERT INTO content_story_attachments (id,story_id,file_name,is_folder,version)
     VALUES (1,1,'Fixture folder',1,'fixture')`)
+  await connection.query(`INSERT INTO content_webp_migration_objects (attachment_id,source_snapshot,target_prefix,result,adopted)
+    VALUES (2,JSON_OBJECT(),'fixture',JSON_OBJECT(),1)`)
 }
 
 async function verify() {
@@ -105,12 +109,12 @@ async function verify() {
     const empty = await create('empty')
     const preflight = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]),
-      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance']])
+      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance'], [retire_webp, undefined, 'maintenance']])
     await assert.rejects(run_migrations(empty), { code: 'maintenance_required' })
     await run_migrations({ ... empty, maintenance: true })
     const initialized = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.equal(initialized.pending.length, 0)
-    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 2)
+    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 3)
     assert(initialized.ledger.every(row => row.finished))
     const initialized_schema = await schema(connection)
     const [[seed]] = await connection.query<RowDataPacket[]>('SELECT id,revision,revision_floor FROM content_title_namespace')
@@ -135,14 +139,17 @@ async function verify() {
       await connection.query(restore)
     }
     const cleared_frozen_rows = await snapshot(connection, true)
+    await connection.query('UPDATE content_webp_migration_objects SET adopted=0')
+    await assert.rejects(run_migrations({ ... frozen, maintenance: true }), { code: 'plan_blocked' })
+    await connection.query('UPDATE content_webp_migration_objects SET adopted=1')
+    // Both DDL steps can commit before the runner saves their receipts.
+    await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_redaction])
+    await run_migrations({ ... frozen, maintenance: true })
+    await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_webp])
     await run_migrations({ ... frozen, maintenance: true })
     assert.deepEqual(await schema(connection), initialized_schema)
     assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
     assert.equal(cleared_frozen_rows.attachments[1]!.link_version_seed, 5)
-    // The DDL can commit before the runner saves its receipt.
-    await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_redaction])
-    await run_migrations({ ... frozen, maintenance: true })
-    assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
     const frozen_upgrade = (await run_migrations({ ... frozen, preflight: true })).preflight!
     assert.equal(frozen_upgrade.pending.length, 0)
     assert.equal(frozen_upgrade.ledger.find(row => row.filename === frozen_archive_cutover)?.checksum, retired_migrations.get(frozen_archive_cutover))
@@ -155,7 +162,7 @@ async function verify() {
     const original_rows = await snapshot(connection, true)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]),
-      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined]])
+      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined], [retire_webp, 'maintenance', undefined]])
     await assert.rejects(run_migrations(options), { code: 'maintenance_required' })
     assert.deepEqual((await run_migrations({ ... options, preflight: true })).preflight!.ledger, before.ledger)
 
@@ -189,7 +196,7 @@ async function verify() {
     await execute(process.execPath, [migrate], { env: bundle_env })
     const after = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.equal(after.pending.length, 0)
-    assert.deepEqual(after.ledger.filter(row => row.filename !== baseline_migration && row.filename !== retire_redaction), before.ledger)
+    assert.deepEqual(after.ledger.filter(row => ! [baseline_migration, retire_redaction, retire_webp].includes(row.filename)), before.ledger)
     assert.equal(after.ledger.find(row => row.filename === baseline_migration)?.attempts, 0)
     assert.deepEqual(await snapshot(connection), original_rows)
     assert.deepEqual(await schema(connection), initialized_schema)
@@ -202,7 +209,7 @@ async function verify() {
     const receipt = JSON.parse(await readFile(resolve(directory, 'result.json'), 'utf8'))
     assert.equal(receipt.plan_id, packaged_plan.id)
     assert.equal(receipt.execution_id, 'integration-1')
-    console.log('Deployment verified: fresh schema, both predecessor histories, redaction guards and recovery, unchanged receipts, admission and rollback fencing')
+    console.log('Deployment verified: fresh schema, both predecessor histories, redaction and WebP guards, recovery, unchanged receipts, admission and rollback fencing')
   }
   finally {
     try {

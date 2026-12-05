@@ -39,6 +39,7 @@ const migrations_dir = resolve(import.meta.dirname, '../../migrations')
 // Pin the bundled dependency closure, not just the entry file. Add each TS artifact digest here.
 const frozen_scripts: Record<string, string> = {
   '20261204152700_retire_legacy_redaction.ts': 'b2230531b532c6715a60f5faea7773d9506df877b49786e9e147b573a7bc81a3',
+  '20261205054400_retire_webp_migration_details.ts': 'e733c971bde4aaaac6829f718bffa85ef0b905eebff166c80e404cc037a697d1',
 }
 
 function canonical_sha256(filename: string) {
