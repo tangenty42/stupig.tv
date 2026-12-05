@@ -76,7 +76,7 @@ eslint 和 vue-tsc 均通过。
 | 事项 | 依据与清理范围 |
 | --- | --- |
 | 旧删减版机制 | 旧读写分支已关闭。维护迁移与验收见下。 |
-| 旧图片调度器 | [`start_image_scheduler()`](../../../../server/services/content/image-scheduler.service.ts) 已标记弃用，源码搜索只找到函数定义。图片任务现由[统一后台任务执行器](../../../../server/services/content/background.service.ts)调度 |
+| 旧图片调度器 | 已移除没有调用方的 `start_image_scheduler()`。[Nitro 插件](../../../../server/plugins/content-images.ts)和[独立 worker](../../../../scripts/background/worker.ts)复用[图片扫描适配器](../../../../server/services/content/background.service.ts)。`app` 模式下，上传封口或恢复后唤醒本进程的 runner。独立 worker 按周期扫描。 |
 
 ### 旧删减版的退役与维护发布
 
