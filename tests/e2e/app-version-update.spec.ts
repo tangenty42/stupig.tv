@@ -5,12 +5,14 @@ import { content_mutation, draft_timeout, html_document, login, ready, test } fr
 test('offers a browser update and reloads the same address only on confirmation', async ({ page }) => {
   let offer = false
   let fail_next_check = false
+  let confirmation_response: Promise<void> | undefined
   await page.route(url => url.pathname === '/api/hooks/app-version', async (route) => {
     if (fail_next_check) {
       fail_next_check = false
       await route.abort()
     }
     else if (offer) {
+      await confirmation_response
       await route.fulfill({ json: { id: 'e2e-new-version' } })
     }
     else {
@@ -39,14 +41,24 @@ test('offers a browser update and reloads the same address only on confirmation'
   fail_next_check = true
   await refresh.click()
   await expect(dialog.getByRole('alert')).toContainText('暂时无法确认新版本可用')
+  await expect(refresh).toBeEnabled()
   await expect(page).toHaveURL(url => `${url.pathname}${url.search}${url.hash}` === path)
 
+  const allow_confirmation = Promise.withResolvers<void>()
+  confirmation_response = allow_confirmation.promise
   await page.route(url => url.pathname === '/contact' && url.searchParams.has('from'), async (route) => {
     offer = false
     await route.continue()
   })
   const reloaded = page.waitForEvent('load')
-  await refresh.click()
+  try {
+    await refresh.click()
+    await expect(refresh).toBeDisabled()
+    await expect(dialog.getByRole('status')).toContainText('正在准备刷新')
+  }
+  finally {
+    allow_confirmation.resolve()
+  }
   await reloaded
   await ready(page)
   await expect(page).toHaveURL(url => `${url.pathname}${url.search}${url.hash}` === path)

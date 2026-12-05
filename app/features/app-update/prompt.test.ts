@@ -29,10 +29,12 @@ describe('application updates', () => {
     await update.check()
     await update.refresh()
     expect(update.error.value).toContain('无法确认新版本')
+    expect(update.pending.value).toBe(false)
     expect(update.visible.value).toBe(true)
     await update.refresh()
     expect(read).toHaveBeenLastCalledWith('old')
     expect(update.available.value).toBe(false)
+    expect(update.pending.value).toBe(false)
     expect(refresh).not.toHaveBeenCalled()
   })
 
@@ -66,6 +68,8 @@ describe('application updates', () => {
     expect(actions).toEqual([])
     acknowledge()
     await refreshing
+    expect(update.pending.value).toBe(true)
+    await update.refresh()
     expect(actions).toEqual(['confirmed', 'paused', 'reloaded'])
   })
 
@@ -80,10 +84,12 @@ describe('application updates', () => {
     await update.check()
     await update.refresh()
     expect(update.error.value).toBe('draft')
+    expect(update.pending.value).toBe(false)
     expect(update.visible.value).toBe(true)
     draft_blocked = ''
     await update.refresh()
     expect(update.error.value).toBe('upload')
+    expect(update.pending.value).toBe(false)
     expect(pause).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
   })
