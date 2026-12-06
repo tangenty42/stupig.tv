@@ -108,7 +108,7 @@ export async function active_reservations(connection: Connection, scope: number)
   return { rows, expired_sessions }
 }
 /** Receipt and effects commit together. Rejected batches keep a replayable rejection only. */
-export async function workspace_transaction<T extends { refresh?: WorkspaceChange }>(actor: number, request: string, scope: number, body: unknown, action: (connection: Connection) => Promise<T>, private_read = false) {
+export async function workspace_transaction<T extends { refresh?: WorkspaceChange }>(actor: number, request: string, scope: number, body: unknown, action: (connection: Connection) => Promise<T>) {
   const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex')
   const connection = await db.getConnection()
   let outcome: { value: T } | { error: { message: string, public_data: NonNullable<ApiError['public_data']> } }
@@ -117,7 +117,7 @@ export async function workspace_transaction<T extends { refresh?: WorkspaceChang
     const [stories] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_stories WHERE id = ? FOR UPDATE', [scope])
     if (! stories[0])
       throw new ApiError(404, '档案不存在或已被删除')
-    await require_workspace_actor(actor, private_read, connection)
+    await require_workspace_actor(actor, connection)
     const [receipts] = await connection.execute<RowDataPacket[]>('SELECT fingerprint, result, expires_at <= CURRENT_TIMESTAMP(3) AS expired FROM content_command_receipts WHERE actor_id = ? AND request_id = ? FOR UPDATE', [actor, request])
     if (receipts[0]) {
       if (receipts[0].fingerprint !== fingerprint || receipts[0].expired)

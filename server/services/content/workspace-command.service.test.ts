@@ -22,6 +22,8 @@ const { execute_workspace_command } = await import('./workspace-command.service'
 const { node_version } = await import('./workspace.repository')
 let rows: WorkspaceRow[]
 let admin: boolean
+let banned: boolean
+let permission_level: 'private_read' | 'full'
 let receipts: Map<string, { fingerprint: string, result: string }>
 let story: { markdown: string, cover: string, cover_version: string | null, body_revision: string }
 let reservations: { id: string, target_parent_id: number, target_path: string, target_name_key?: string, intent: { target_name: string } }[]
@@ -30,6 +32,8 @@ let expired: { id: string }[]
 beforeEach(() => {
   vi.clearAllMocks()
   admin = true
+  banned = false
+  permission_level = 'private_read'
   receipts = new Map()
   story = { markdown: '<link-card src="att://a.txt">a</link-card>', cover: '', cover_version: null, body_revision: '1' }
   reservations = []
@@ -58,7 +62,7 @@ beforeEach(() => {
     if (sql.startsWith('INSERT INTO content_sync_outbox'))
       pending.push(JSON.parse(String(args[2])))
     if (sql.includes('FROM users'))
-      return [[{ id: 7, is_admin: admin, is_banned: 0, permissions: admin ? [] : [{ field: 'content_access', level: 'private_read' }] }]]
+      return [[{ id: 7, is_admin: admin, is_banned: banned, permissions: admin ? [] : [{ field: 'content_access', level: permission_level }] }]]
     if (sql.includes('FROM content_command_receipts'))
       return [[... (receipts.has(String(args[1])) ? [receipts.get(String(args[1]))!] : [])]]
     if (sql.startsWith('INSERT INTO content_command_receipts'))
@@ -325,6 +329,18 @@ it('rejects a read-only holder before creating a declared private directory', as
   await expect(execute_workspace_command(7, workspace_command_schema.parse({ operation: 'create_folder', request_id: crypto.randomUUID(), scope_id: 1, parent_id: 1, name: 'private.good' })))
     .rejects.toMatchObject({ statusCode: 403 })
   expect(rows.some(row => row.file_name === 'private.good')).toBe(false)
+})
+
+it('rechecks a banned or downgraded actor before replaying a receipt', async () => {
+  const input = workspace_command_schema.parse({ operation: 'create_folder', request_id: crypto.randomUUID(), scope_id: 1, parent_id: 1, name: 'new folder' })
+  admin = false
+  permission_level = 'full'
+  await execute_workspace_command(7, input)
+  banned = true
+  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ statusCode: 403 })
+  banned = false
+  permission_level = 'private_read'
+  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ statusCode: 403 })
 })
 
 it('recalculates descendants on directory ACL changes while retaining independent declarations', async () => {

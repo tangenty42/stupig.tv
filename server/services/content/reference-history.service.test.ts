@@ -139,7 +139,7 @@ describe('transactional reference history', () => {
       body_revision: '9007199254740993',
     }]
     const renamed = state.story.markdown.replace('title: 本文', 'title: 改标题')
-    await update_story(1, renamed, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
+    await update_story(1, renamed, 7, { base_namespace_revision: 0, base_title_revision: 0 })
     expect(state.other_stories[0]!.markdown).toContain('<link-card src="content://改标题?view=card#top"></link-card>')
     expect(state.other_stories[0]!.markdown).toContain('content://missing204')
     expect(state.other_stories[0]!.public_html_body).toContain('content://改标题?view=card#top')
@@ -273,25 +273,23 @@ describe('transactional reference history', () => {
     state.story.namespace_revision = 5
     state.story.namespace_floor = 3
     const baseline = { base_namespace_revision: 0, base_title_revision: 0 }
-    const failure = await update_story(1, state.story.markdown, 7, true, baseline).catch(error => error)
+    const failure = await update_story(1, state.story.markdown, 7, baseline).catch(error => error)
     expect(failure).toMatchObject({ statusCode: 409, reference_code: 'REF_HISTORY_UNAVAILABLE', review_token: expect.any(String), message: '引用历史不可用，请核对当前引用后再发布' })
     expect(state.writes).toEqual([])
     expect(state.rolled_back).toBe(1)
-    await expect(update_story(1, `${state.story.markdown}\nchanged`, 7, true, baseline, failure.review_token))
+    await expect(update_story(1, `${state.story.markdown}\nchanged`, 7, baseline, failure.review_token))
       .rejects.toMatchObject({ statusCode: 409, reference_code: 'REF_HISTORY_UNAVAILABLE' })
     state.title_revision ++
-    await expect(update_story(1, state.story.markdown, 7, true, baseline, failure.review_token))
+    await expect(update_story(1, state.story.markdown, 7, baseline, failure.review_token))
       .rejects.toMatchObject({ statusCode: 409, reference_code: 'REF_HISTORY_UNAVAILABLE' })
     state.title_revision --
-    await expect(update_story(1, state.story.markdown, 7, true, baseline, failure.review_token))
+    await expect(update_story(1, state.story.markdown, 7, baseline, failure.review_token))
       .resolves.toMatchObject({ revision: 8, baseline_unavailable: { namespace: true, title: false } })
   })
 
-  it('keeps revision and private-content checks when history is confirmed', async () => {
+  it('keeps revision checks when history is confirmed', async () => {
     const baseline = { base_namespace_revision: null, base_title_revision: null }
-    await expect(update_story(1, state.story.markdown, 6, true, baseline, 'a'.repeat(64))).rejects.toMatchObject({ statusCode: 409 })
-    state.story.markdown += '\n<good>secret</good>'
-    await expect(update_story(1, state.story.markdown, 7, false, baseline, 'a'.repeat(64))).rejects.toMatchObject({ statusCode: 403 })
+    await expect(update_story(1, state.story.markdown, 6, baseline, 'a'.repeat(64))).rejects.toMatchObject({ statusCode: 409 })
     expect(state.writes).toEqual([])
   })
 
@@ -300,7 +298,7 @@ describe('transactional reference history', () => {
     await with_namespace_change(1, async () => {
       state.nodes[0]!.file_name = 'new.png'
     })
-    const result = await update_story(1, old, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
+    const result = await update_story(1, old, 7, { base_namespace_revision: 0, base_title_revision: 0 })
     expect(result.markdown).toContain('att://new.png')
     expect(result).toMatchObject({ revision: 8, namespace_revision: 1 })
     expect(state.story.markdown).not.toContain('att://old.png')
@@ -308,7 +306,7 @@ describe('transactional reference history', () => {
 
   it('keeps literal Markdown samples unchanged during HTML publication', async () => {
     const submitted = `${state.story.markdown}\n<pre><code>[文件](old.png) [档案](@其他档案)\n[label][f]\n\n[f]: docs/file.pdf</code></pre>`
-    const result = await update_story(1, submitted, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
+    const result = await update_story(1, submitted, 7, { base_namespace_revision: 0, base_title_revision: 0 })
     expect(result.markdown).toBe(submitted)
     expect(result.diagnostics).toEqual([])
     expect(state.story.markdown).toBe(submitted)
@@ -325,7 +323,7 @@ describe('transactional reference history', () => {
     ]
     state.journals = [{ scope_id: 1, revision: 1, changes: [{ node_id: 11, from: 'old.png', to: 'new.png' }, { node_id: 12, from: 'new.png', to: 'last.png' }] }]
     const submitted = `${state.story.markdown.replace('title: 本文', 'title: 改标题')} <file-card src="att://new.png" />`
-    const result = await update_story(1, submitted, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })
+    const result = await update_story(1, submitted, 7, { base_namespace_revision: 0, base_title_revision: 0 })
     expect(result.markdown).toContain('<file-card src="att://new.png" /> <file-card src="att://last.png" />')
     expect(result.markdown).toContain('cover: att://new.png')
     expect(state.story.revision).toBe(8)
@@ -343,7 +341,7 @@ describe('transactional reference history', () => {
     const draft = await rewrite_draft_references(1, state.story.markdown, { base_namespace_revision: 0, base_title_revision: 0 }, true)
     expect(draft.base_namespace_revision).toBe(2)
     expect(draft.diagnostics).toEqual([])
-    await expect(update_story(1, state.story.markdown, 7, true, { base_namespace_revision: 0, base_title_revision: 0 })).resolves.toMatchObject({ revision: 8, namespace_revision: 2 })
+    await expect(update_story(1, state.story.markdown, 7, { base_namespace_revision: 0, base_title_revision: 0 })).resolves.toMatchObject({ revision: 8, namespace_revision: 2 })
   })
 
   it('allows saving a dangling attachment reference and later follows the same name', async () => {
@@ -354,7 +352,7 @@ describe('transactional reference history', () => {
     const dangling = await rewrite_draft_references(1, state.story.markdown, baseline, true)
     expect(dangling.base_namespace_revision).toBe(1)
     expect(dangling.diagnostics[0]?.reason).toBe('missing')
-    await expect(update_story(1, state.story.markdown, 7, true, baseline)).resolves.toMatchObject({ revision: 8 })
+    await expect(update_story(1, state.story.markdown, 7, baseline)).resolves.toMatchObject({ revision: 8 })
     state.story.namespace_revision = 2
     state.nodes = [{ id: 99, file_name: 'old.png', is_folder: 0, object_key: 'new-owner', version: 'v2' }]
     state.journals.push({ scope_id: 1, revision: 2, changes: [] })
@@ -371,14 +369,12 @@ describe('transactional reference history', () => {
     expect(draft.markdown).toBe(markdown)
     expect(draft.base_title_revision).toBe(1)
     expect(draft.diagnostics).toEqual([])
-    await expect(update_story(1, markdown, 7, true, { base_namespace_revision: 0, base_title_revision: 0 }))
+    await expect(update_story(1, markdown, 7, { base_namespace_revision: 0, base_title_revision: 0 }))
       .resolves.toMatchObject({ markdown, revision: 8 })
   })
 
-  it('checks the locked document for body conflicts and private access', async () => {
-    await expect(update_story(1, state.story.markdown, 6, true)).rejects.toMatchObject({ statusCode: 409 })
-    state.story.markdown += '\n<good>secret</good>'
-    await expect(update_story(1, '---\ntitle: 本文\ntime: 2026/10/14\n---\n公开', 7, false)).rejects.toMatchObject({ statusCode: 403 })
+  it('checks the locked document for body conflicts', async () => {
+    await expect(update_story(1, state.story.markdown, 6)).rejects.toMatchObject({ statusCode: 409 })
     expect(state.writes).toEqual([])
     expect(state.events).toEqual([])
   })

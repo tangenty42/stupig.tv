@@ -118,7 +118,7 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
     const [scopes] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_stories WHERE id = ? FOR UPDATE', [intent.scope_id])
     if (! scopes[0])
       throw new ApiError(404, '档案不存在或已被删除')
-    await require_workspace_actor(intent.actor_id, intent.is_private || !! intent.source?.is_private, connection)
+    await require_workspace_actor(intent.actor_id, connection)
     if (intent.source && check_source) {
       const [rows] = await connection.execute<RowDataPacket[]>('SELECT * FROM content_story_attachments WHERE id = ? AND story_id = ? FOR UPDATE', [intent.source.id, intent.scope_id])
       const row = rows[0]
@@ -127,8 +127,8 @@ export function create_image_jobs(pool: Pick<Pool, 'getConnection'>, storage: Re
         throw conflict()
       }
       if (intent.input_basis === 'original') {
-        await resolve_attachment_role(row as ImageAccessRow, 'original', null, async (source) => {
-          await require_workspace_actor(intent.actor_id, Boolean(source.is_private), connection)
+        await resolve_attachment_role(row as ImageAccessRow, 'original', null, async () => {
+          await require_workspace_actor(intent.actor_id, connection)
         })
       }
     }
