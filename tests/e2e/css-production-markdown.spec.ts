@@ -5,7 +5,7 @@ test.beforeEach(async ({ context }) => {
   await context.route(url => /^\/api\/links\/attachments\/910[123]$/.test(url.pathname), async (route) => {
     const fixture = new URL(route.request().url())
     fixture.pathname = '/api/e2e-css-image'
-    await route.fulfill({ response: await route.fetch({ url: fixture.href }) })
+    await route.fulfill({ response: await route.fetch({ url: fixture.href, maxRetries: 1 }) })
   })
 })
 
