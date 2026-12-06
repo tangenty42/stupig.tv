@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
+import process from 'node:process'
 import { test as base, expect } from '@playwright/test'
 import { settings } from '@shared/settings'
 import { stringify } from 'yaml'
@@ -37,6 +38,25 @@ export const test = base.extend({
     expect(failures).toEqual([])
   },
 })
+
+export function start_case_timing(title: string) {
+  const started_at = performance.now()
+  let previous_at = started_at
+  const phases: Record<string, number> = {}
+
+  function mark(phase: string) {
+    const now = performance.now()
+    phases[phase] = Math.round(now - previous_at)
+    previous_at = now
+  }
+
+  function finish(phase: string) {
+    mark(phase)
+    process.stdout.write(`E2E case timings (ms): ${JSON.stringify({ title, phases, total: Math.round(previous_at - started_at) })}\n`)
+  }
+
+  return { mark, finish }
+}
 
 export async function ready(page: Page) {
   await page.waitForFunction(() => (window as unknown as { __STUPIG_E2E_READY__?: () => boolean }).__STUPIG_E2E_READY__?.(), undefined, { timeout: 15_000 })

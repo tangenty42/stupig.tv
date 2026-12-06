@@ -1,19 +1,25 @@
 import { expect } from '@playwright/test'
-import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, start_case_timing, test } from '../support/e2e-browser'
 
 test('a higher-level heading covers an exiting lower-level heading', async ({ page }) => {
+  const timing = start_case_timing(test.info().title)
   await login(page)
+  timing.mark('login')
   const { id, title } = await create_story(page)
+  timing.mark('create_story')
   await page.goto(`/content/${id}/edit`)
   await ready(page)
+  timing.mark('editor_ready')
   const paragraphs = Array.from({ length: 30 }, (_, index) => `<p>Paragraph ${index}</p>`).join('\n\n')
   const levels = ['Third', 'Fourth', 'Fifth', 'Sixth'].map((label, index) => `<h${index + 3}>${label} level</h${index + 3}>`).join('\n\n')
   const body = `<h1>First chapter</h1>\n\n<h2>Exiting subsection</h2>\n\n${levels}\n\n${paragraphs}\n\n<h2>Next subsection</h2>\n\n${paragraphs}`
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, body))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
+  timing.mark('publish')
   await page.goto(`/content/${id}`)
   await ready(page)
+  timing.mark('story_ready')
   expect(await page.locator('.story-body :is(h1,h2,h3,h4,h5,h6)').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).zIndex))).toEqual(['30', '29', '28', '27', '26', '25', '29'])
 
   const overlap = await page.evaluate(async () => {
@@ -41,6 +47,7 @@ test('a higher-level heading covers an exiting lower-level heading', async ({ pa
   expect(overlap).not.toBeNull()
   expect(overlap?.on_top).toBe(true)
   expect(overlap?.background).toBe('rgb(255, 255, 255)')
+  timing.mark('heading_overlap')
 
   // The fullscreen editor permits scrolling past the final line. Reproduce
   // that space here and check the last heading before its text has exited.
@@ -69,4 +76,5 @@ test('a higher-level heading covers an exiting lower-level heading', async ({ pa
   })
   expect(tail.text_bottom).toBeGreaterThan(tail.heading_bottom)
   expect(Math.abs(tail.top - tail.dock), JSON.stringify(tail)).toBeLessThanOrEqual(1)
+  timing.finish('tail_assertions')
 })

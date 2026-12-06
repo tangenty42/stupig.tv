@@ -1,11 +1,15 @@
 import { expect } from '@playwright/test'
-import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
+import { create_story, html_document, login, ready, start_case_timing, test } from '../support/e2e-browser'
 
 test('fullscreen scroll interpolates across only the outer edges of a merged table', async ({ page }) => {
+  const timing = start_case_timing(test.info().title)
   await login(page)
+  timing.mark('login')
   const { id, title } = await create_story(page)
+  timing.mark('create_story')
   await page.goto(`/content/${id}/edit`)
   await ready(page)
+  timing.mark('editor_ready')
   const filler = Array.from({ length: 12 }, (_, index) => `<p>Text ${index}</p>`).join('\n\n')
   const source = html_document(title, `${filler}
 
@@ -29,6 +33,7 @@ ${filler}`)
   const table = preview.locator(':scope > table')
   await expect(table.locator('th[rowspan="2"]')).toHaveText('Morning')
   await expect(table.locator('td[colspan="2"]')).toHaveText('Break')
+  timing.mark('preview_ready')
   const editor = page.locator('.editor-fullscreen .cm-scroller')
   await editor.evaluate((el) => {
     el.dispatchEvent(new WheelEvent('wheel'))
@@ -71,18 +76,24 @@ ${filler}`)
     }, preview_y)
     await expect.poll(() => editor.evaluate((el, y) => Math.abs(el.scrollTop - y), source_y)).toBeLessThan(5)
   }
+  timing.finish('scroll_assertions')
 })
 
 test('fullscreen editor aligns with content below the pinned heading stack', async ({ page }) => {
+  const timing = start_case_timing(test.info().title)
   await login(page)
+  timing.mark('login')
   const { id, title } = await create_story(page)
+  timing.mark('create_story')
   await page.goto(`/content/${id}/edit`)
   await ready(page)
+  timing.mark('editor_ready')
   const paragraphs = Array.from({ length: 90 }, (_, index) => `${index === 40 ? '<h2>Next section</h2>\n\n<h3>Next detail</h3>\n\n' : ''}<p>Paragraph ${index}</p>`).join('\n\n')
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, `<h1>Chapter</h1>\n\n<h2>Subsection</h2>\n\n<h3>Detail</h3>\n\n${paragraphs}`))
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
   const preview = page.locator('.editor-fullscreen .story-body')
   await expect(preview.locator('h3').first()).toBeVisible()
+  timing.mark('preview_ready')
 
   await preview.evaluate((body) => {
     const pane = body.parentElement!
@@ -119,6 +130,7 @@ test('fullscreen editor aligns with content below the pinned heading stack', asy
       return paragraph && heading ? Math.abs(paragraph.getBoundingClientRect().top - heading.getBoundingClientRect().bottom) : Number.POSITIVE_INFINITY
     }, match[0])
   }).toBeLessThan(45)
+  timing.mark('initial_scroll_alignment')
 
   // Cross both heading changes while scrolling either pane up and down.
   // The opposite pane must not jump against the driver's direction.
@@ -161,9 +173,11 @@ test('fullscreen editor aligns with content below the pinned heading stack', asy
     pane.scrollTop = 0
   })
   await expect.poll(() => editor.evaluate(scroller => scroller.scrollTop)).toBeLessThanOrEqual(1)
+  timing.finish('scroll_assertions')
 })
 
 test('different source lines in one inline flow do not jump when scrolling past a private block', async ({ page }) => {
+  const timing = start_case_timing(test.info().title)
   await page.route('https://archive-scroll.test/**', (route) => {
     const height = route.request().url().endsWith('tall.svg') ? 224 : 128
     return route.fulfill({
@@ -171,10 +185,14 @@ test('different source lines in one inline flow do not jump when scrolling past 
       body: `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`,
     })
   })
+  timing.mark('fixture_route')
   await login(page)
+  timing.mark('login')
   const { id, title } = await create_story(page)
+  timing.mark('create_story')
   await page.goto(`/content/${id}/edit`)
   await ready(page)
+  timing.mark('editor_ready')
   const filler = (side: string) => Array.from({ length: 24 }, (_, index) => `<p>${side} ${index}</p>`).join('\n\n')
   const cards = [
     '<image-card src="https://archive-scroll.test/tall.svg" alt="Tall fixture" />',
@@ -203,6 +221,7 @@ test('different source lines in one inline flow do not jump when scrolling past 
     await document.fonts.ready
     await Promise.allSettled(frames.flatMap(frame => frame.getAnimations().map(animation => animation.finished)))
   })
+  timing.mark('preview_ready')
 
   const geometry = await preview.evaluate((body) => {
     const boxes = [
@@ -252,4 +271,5 @@ test('different source lines in one inline flow do not jump when scrolling past 
       expect(Math.max(... changes), `${label} caused a large jump`).toBeLessThan(35)
     }
   }
+  timing.finish('scroll_assertions')
 })
