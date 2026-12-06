@@ -18,18 +18,6 @@ export interface RedactionStroke {
 /** Redaction ink: opaque black, so nothing shows through whatever it covers. */
 const redaction_ink = '#000000'
 
-/** Paints every stroke onto a 2D context, replacing what is already there. */
-export function paint_redaction_strokes(ctx: CanvasRenderingContext2D, strokes: RedactionStroke[]) {
-  ctx.save()
-  ctx.fillStyle = redaction_ink
-  ctx.strokeStyle = redaction_ink
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  for (const stroke of strokes)
-    paint_redaction_stroke(ctx, stroke, 0)
-  ctx.restore()
-}
-
 /** Paints one stroke; `from` skips the leading segments already on the canvas. */
 export function paint_redaction_stroke(ctx: CanvasRenderingContext2D, stroke: RedactionStroke, from: number) {
   const { points, width } = stroke

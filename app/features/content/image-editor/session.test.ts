@@ -129,6 +129,27 @@ it('replays geometry and history while clear removes paint and a new edit replac
   expect(f.ink.context.clearRect).toHaveBeenCalled()
 })
 
+it('repaints a drag before a later tap when redoing a stroke', async () => {
+  const f = setup()
+  await f.api.load_source()
+  await f.api.commit_action({ kind: 'stroke', stroke: { width: 4, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } })
+  await f.api.commit_action({ kind: 'stroke', stroke: { width: 4, points: [{ x: 2, y: 2 }] } })
+  f.api.undo()
+  await settle()
+
+  const { arc, fill, stroke } = f.ink.context
+  arc.mockClear()
+  fill.mockClear()
+  stroke.mockClear()
+  f.api.redo()
+  await settle()
+
+  expect(stroke).toHaveBeenCalledOnce()
+  expect(arc).toHaveBeenCalledExactlyOnceWith(2, 2, 2, 0, Math.PI * 2)
+  expect(fill).toHaveBeenCalledOnce()
+  expect(stroke.mock.invocationCallOrder[0]).toBeLessThan(arc.mock.invocationCallOrder[0]!)
+})
+
 it('blocks history and export while busy and releases all owned resources', async () => {
   const f = setup()
   await f.api.load_source()

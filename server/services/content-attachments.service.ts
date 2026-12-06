@@ -107,11 +107,6 @@ export async function list_scope_attachments(story_id: number, executor: DbExecu
     .sort((a, b) => compare_attachment_names(a.file_name, b.file_name))
 }
 
-export async function get_scope_attachment_by_id(story_id: number, id: number) {
-  const [rows] = await db.execute<AttachmentRow[]>('SELECT * FROM content_story_attachments WHERE story_id = ? AND id = ? AND is_folder = 0', [story_id, id])
-  return rows[0] ? format_row(rows[0]) : null
-}
-
 /** Every object key owned by a story (delete_story collects before removing rows). */
 export async function get_story_object_keys(story_id: number, executor: DbExecutor = db) {
   const [rows] = await executor.execute<AttachmentRow[]>(

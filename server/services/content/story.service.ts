@@ -131,15 +131,6 @@ function format_desc_cover(story: Pick<StoryRow, 'description' | 'cover' | 'cove
   }
 }
 
-/** ETag for a cover pointing at a local attachment; the just-written object's etag wins over the pre-op listing. */
-export function cover_version_from(attachments: ContentStoryAttachment[], cover: string, written?: { file_name: string, version: string | null }) {
-  if (! cover)
-    return null
-  if (written && cover === written.file_name)
-    return written.version
-  return attachments.find(item => content_name_key(item.file_name) === content_name_key(cover))?.version ?? null
-}
-
 async function list_story_summaries(executor: Connection, title_revision: number, titles?: readonly string[]) {
   if (titles && ! titles.length)
     return []
