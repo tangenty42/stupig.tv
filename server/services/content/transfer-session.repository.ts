@@ -155,24 +155,6 @@ export async function attach_transfer_upload(connection: Connection, claim: Tran
   await touch(connection, claim)
 }
 
-export async function record_transfer_part(connection: Connection, claim: TransferClaim, attempt_id: string, part: { number: number, size: number, etag: string }) {
-  z.strictObject({ number: z.number().int().min(1).max(10_000), size: integer.positive(), etag: z.string().min(1).max(255) }).parse(part)
-  const { session, attempt } = await active_attempt(connection, claim, attempt_id)
-  const offset = (part.number - 1) * Number(attempt.part_size)
-  const expected = Math.min(Number(attempt.part_size), Number(session.expected_size) - offset)
-  if (! attempt.upload_id || attempt.status !== 'uploading' || expected <= 0 || part.size !== expected)
-    throw new ApiError(409, '分片与固定传输计划不符')
-  const [parts] = await connection.execute<RowDataPacket[]>('SELECT * FROM content_transfer_parts WHERE attempt_id = ? AND part_number = ?', [attempt_id, part.number])
-  if (parts[0]) {
-    if (parts[0].etag !== part.etag || Number(parts[0].byte_length) !== part.size || Number(parts[0].range_start) !== offset)
-      throw new ApiError(409, '已确认分片不能被不同结果覆盖')
-  }
-  else {
-    await connection.execute('INSERT INTO content_transfer_parts (attempt_id, part_number, range_start, byte_length, etag) VALUES (?, ?, ?, ?, ?)', [attempt_id, part.number, offset, part.size, part.etag])
-  }
-  await touch(connection, claim)
-}
-
 export async function verify_transfer_attempt(connection: Connection, claim: TransferClaim, attempt_id: string, identity: { size: number, etag: string, oss_version_id: string, sha256: string | null }) {
   z.strictObject({ size: integer, etag: z.string().min(1).max(255), oss_version_id: z.string().min(1).max(255), sha256: z.string().regex(/^[\da-f]{64}$/).nullable() }).parse(identity)
   const { session, attempt } = await active_attempt(connection, claim, attempt_id)
@@ -191,19 +173,6 @@ export async function verify_transfer_attempt(connection: Connection, claim: Tra
   const [result] = await connection.execute<ResultSetHeader>(`UPDATE content_transfer_sessions SET status = 'verifying', revision = revision + 1 WHERE ${fence}`, claim_values(claim))
   if (result.affectedRows !== 1)
     throw conflict()
-}
-
-/** Caller publishes attachment/reference changes in THIS SAME transaction. */
-export async function complete_transfer_in_transaction(connection: Connection, claim: TransferClaim, attempt_id: string, result: { attachment_id: number, object_key: string, version: string }) {
-  z.strictObject({ attachment_id: integer.positive(), object_key: z.string().min(1).max(512), version: z.string().min(1).max(255) }).parse(result)
-  const { attempt } = await active_attempt(connection, claim, attempt_id)
-  if (attempt.status !== 'verified' || attempt.target_key !== result.object_key || attempt.object_etag !== result.version)
-    throw conflict()
-  const [updated] = await connection.execute<ResultSetHeader>(`UPDATE content_transfer_sessions SET status = 'completed', result = CAST(? AS JSON),
-    executor_id = NULL, lease_until = NULL, revision = revision + 1 WHERE ${fence} AND status = 'verifying'`, [JSON.stringify(result), ... claim_values(claim)])
-  if (updated.affectedRows !== 1)
-    throw conflict()
-  await connection.execute('UPDATE content_transfer_attempts SET status = \'adopted\', cleanup_required = 0, revision = revision + 1 WHERE id = ?', [attempt_id])
 }
 
 /** Terminal cancellation invalidates the executor; cleanup is a separate fact. */

@@ -603,13 +603,16 @@ it.each([false, true])('publishes exactly the affected projections and replays t
   expect(resources()).toEqual(expected)
   expect(result.attachment_id).toBe(cover ? 2 : 3)
   expect(result).not.toHaveProperty('refresh')
-  expect(session.result).toMatchObject({ refresh: { attachments: true, ... (cover ? { story: true, stories: true } : {}) } })
+  expect(session.result).toMatchObject({ attachment_id: result.attachment_id, object_key: 'new-key', version: 'v2',
+    refresh: { attachments: true, ... (cover ? { story: true, stories: true } : {}) } })
+  const receipt = structuredClone(session.result)
   const adoption_write = boundary.execute.mock.calls.findIndex(([sql]) => sql.startsWith('UPDATE content_transfer_sessions SET status'))
   const adoption_commit = boundary.commit.mock.invocationCallOrder.find(order => order > boundary.execute.mock.invocationCallOrder[adoption_write]!)
   expect(adoption_commit).toBeLessThan(boundary.publish.mock.invocationCallOrder[0]!)
   const writes = boundary.execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO content_story_attachments') || sql.startsWith('UPDATE content_story_attachments')).length
   boundary.publish.mockClear()
-  await adopt_upload_session(session_id, 7)
+  expect((await adopt_upload_session(session_id, 7)).attachment_id).toBe(result.attachment_id)
+  expect(session.result).toEqual(receipt)
   expect(resources()).toEqual(expected)
   expect(boundary.execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO content_story_attachments') || sql.startsWith('UPDATE content_story_attachments'))).toHaveLength(writes)
   expect(boundary.storage.mock.results.every(result => result.value === undefined)).toBe(true)

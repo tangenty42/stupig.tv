@@ -9,7 +9,7 @@
 
 - [ ] **清理上传和档案的闲置帮助函数。** [附件与上传](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](2_domains/4_content/5_images/AGENT.md#已确认的清理范围) · [附件读取](2_domains/4_content/6_access/AGENT.md#文档注释和遗留代码盘点)
   - [x] 删除单件受理 `begin` 和旧句柄键函数 `upload_source_handle_key()`，复核批量受理和刷新续传。
-  - [ ] 将仍有价值的断言迁到现用分片封口及回执入口，再删除两只旧传输 helper。
+  - [x] 将分片冲突、迟到写入和发布回执身份的断言迁到现用入口，删除 `record_transfer_part()` 和 `complete_transfer_in_transaction()`。
   - [ ] 按所属模块清理档案的封面、附件按 ID 读取和仅供单测的图片 helper。
 - [ ] **简化档案写侧的重复机密检查。** 处理 `full` 已涵盖的二次检查和恒真入参，保留事务内身份与权限复核以及公开读取投影，复验权限降级、封禁和机密内容操作。 [档案总则](2_domains/4_content/AGENT.md#2026-12-04-文档与遗留代码盘点)
 - [ ] **更新已证实过时的技术说明和注释。** 按模块修正框架同步与心跳、普通页公共请求、控制台状态与复制入口、账号 JWT、草稿让权与共享列表、附件封口条件、图片和附件读取、预热和后台状态命令的说明。保留作者原话和历史验证记录。 [各域依据](2_domains/AGENT.md#文档注释和遗留代码盘点)

@@ -1,6 +1,6 @@
 import type { Connection } from 'mysql2/promise'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { accept_transfer, cancel_transfer, claim_transfer, complete_transfer_in_transaction, heartbeat_transfer, record_transfer_part, verify_transfer_attempt } from './transfer-session.repository'
+import { accept_transfer, cancel_transfer, claim_transfer, heartbeat_transfer, verify_transfer_attempt } from './transfer-session.repository'
 
 const execute = vi.fn()
 const connection = { execute } as unknown as Connection
@@ -39,36 +39,12 @@ it('does not grant a competing claim or heartbeat after its conditional update l
   await expect(heartbeat_transfer(connection, claim, 30)).rejects.toMatchObject({ statusCode: 409 })
 })
 
-it('refuses late checkpoint writes after the fenced session lookup fails', async () => {
-  execute.mockResolvedValueOnce([[]])
-  await expect(record_transfer_part(connection, claim, attempt, { number: 1, size: 262_144, etag: 'part' })).rejects.toMatchObject({ statusCode: 409 })
-  expect(execute).toHaveBeenCalledOnce()
-})
-
-it('refuses wrong-sized and conflicting confirmed parts', async () => {
-  const fixture = () => execute.mockResolvedValueOnce([[{ active_attempt_id: attempt, expected_size: 262_161 }]])
-    .mockResolvedValueOnce([[{ upload_id: 'upload', status: 'uploading', part_size: 262_144 }]])
-  fixture()
-  await expect(record_transfer_part(connection, claim, attempt, { number: 1, size: 17, etag: 'part' })).rejects.toMatchObject({ statusCode: 409 })
-  expect(execute).toHaveBeenCalledTimes(2)
-  fixture().mockResolvedValueOnce([[{ etag: 'old', byte_length: 262_144, range_start: 0 }]])
-  await expect(record_transfer_part(connection, claim, attempt, { number: 1, size: 262_144, etag: 'changed' })).rejects.toMatchObject({ statusCode: 409 })
-  expect(execute).toHaveBeenCalledTimes(5)
-})
-
 it('does not verify an assembled object when durable part coverage is incomplete', async () => {
   execute.mockResolvedValueOnce([[{ active_attempt_id: attempt, expected_size: 262_161, intent }]])
     .mockResolvedValueOnce([[{ upload_id: 'upload', status: 'uploading', part_size: 262_144 }]])
     .mockResolvedValueOnce([[{ count: 1, bytes: 262_144 }]])
   await expect(verify_transfer_attempt(connection, claim, attempt, { size: 262_161, etag: 'object', oss_version_id: 'version', sha256: 'a'.repeat(64) })).rejects.toMatchObject({ statusCode: 409 })
   expect(execute).toHaveBeenCalledTimes(3)
-})
-
-it.each([{ object_key: 'other-key', version: 'verified-version' }, { object_key: 'verified-key', version: 'wrong-version' }])('requires the verified target identity for terminal completion: %j', async (result) => {
-  execute.mockResolvedValueOnce([[{ active_attempt_id: attempt }]])
-    .mockResolvedValueOnce([[{ status: 'verified', target_key: 'verified-key', object_etag: 'verified-version' }]])
-  await expect(complete_transfer_in_transaction(connection, claim, attempt, { attachment_id: 1, ... result })).rejects.toMatchObject({ statusCode: 409 })
-  expect(execute).toHaveBeenCalledTimes(2)
 })
 
 it('does not verify bytes that differ from the fixed source digest', async () => {
