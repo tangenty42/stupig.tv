@@ -46,6 +46,10 @@
 | `pnpm exec vitest run --config vitest.component.config.ts` | 20 文件 97 项通过，其中包含根组件按 Esc 清掉全部提示的测试 |
 | `pnpm test:e2e tests/e2e/accounts-lifecycle.spec.ts tests/e2e/first-paint-mask.spec.ts tests/e2e/pages-plain.spec.ts tests/e2e/pages-render.spec.ts` | Playwright 的 `--list` 列出 4 项。实际运行在启动阶段连接本机 MySQL（127.0.0.1:3306）遇到 EACCES，尚未进入浏览器用例 |
 
+### 2026-12-06 应用版本更新提示
+
+人类确认版本更新提示已成功验收。 [实现说明](AGENT-DESIGN.md#应用版本更新) · [既有浏览器回归](../../../tests/e2e/app-version-update.spec.ts)
+
 ## 代码与 LAW 的出入
 
 逐节对照后没有发现未处理的出入。审阅 LAW 时发现的三处已处理：确认方式补了对话框、错误处理放宽为“告知用户”（两处由人类改 LAW），删除确认框改了代码。
