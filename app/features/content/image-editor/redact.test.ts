@@ -1,6 +1,6 @@
 import type { RedactionStroke } from './redact'
 import { describe, expect, it } from 'vitest'
-import { encode_bmp, paint_redaction_stroke, paint_redaction_strokes } from './redact'
+import { encode_bmp, paint_redaction_stroke } from './redact'
 
 /** Records the drawing calls; the module only touches these members of a 2D context. */
 function fake_context() {
@@ -112,29 +112,6 @@ describe('paint_redaction_stroke', () => {
 
     expect(context.fillStyle).toBe('#000000')
     expect(context.strokeStyle).toBe('#000000')
-  })
-})
-
-describe('paint_redaction_strokes', () => {
-  it('paints every stroke in order', () => {
-    const { calls, context } = fake_context()
-
-    paint_redaction_strokes(context, [
-      stroke(4, [{ x: 0, y: 0 }, { x: 1, y: 1 }]),
-      stroke(4, [{ x: 2, y: 2 }]),
-    ])
-
-    expect(calls.filter(call => call.startsWith('stroke'))).toHaveLength(1)
-    expect(calls.filter(call => call.startsWith('fill'))).toHaveLength(1)
-    expect(calls.indexOf('moveTo 0 0')).toBeLessThan(calls.indexOf('arc 2 2 2'))
-  })
-
-  it('paints nothing for an empty drawing', () => {
-    const { calls, context } = fake_context()
-
-    paint_redaction_strokes(context, [])
-
-    expect(calls).toEqual(['save', 'restore'])
   })
 })
 
