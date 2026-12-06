@@ -90,10 +90,12 @@ test('fullscreen editor aligns with content below the pinned heading stack', asy
   timing.mark('editor_ready')
   const paragraphs = Array.from({ length: 90 }, (_, index) => `${index === 40 ? '<h2>Next section</h2>\n\n<h3>Next detail</h3>\n\n' : ''}<p>Paragraph ${index}</p>`).join('\n\n')
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, `<h1>Chapter</h1>\n\n<h2>Subsection</h2>\n\n<h3>Detail</h3>\n\n${paragraphs}`))
+  timing.mark('fill_editor')
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
+  timing.mark('open_fullscreen')
   const preview = page.locator('.editor-fullscreen .story-body')
   await expect(preview.locator('h3').first()).toBeVisible()
-  timing.mark('preview_ready')
+  timing.mark('preview_visible')
 
   await preview.evaluate((body) => {
     const pane = body.parentElement!

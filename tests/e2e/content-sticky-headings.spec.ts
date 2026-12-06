@@ -14,9 +14,11 @@ test('a higher-level heading covers an exiting lower-level heading', async ({ pa
   const levels = ['Third', 'Fourth', 'Fifth', 'Sixth'].map((label, index) => `<h${index + 3}>${label} level</h${index + 3}>`).join('\n\n')
   const body = `<h1>First chapter</h1>\n\n<h2>Exiting subsection</h2>\n\n${levels}\n\n${paragraphs}\n\n<h2>Next subsection</h2>\n\n${paragraphs}`
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, body))
+  timing.mark('fill_editor')
   await page.getByRole('button', { name: '发布', exact: true }).click()
+  timing.mark('click_publish')
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
-  timing.mark('publish')
+  timing.mark('publish_confirmation')
   await page.goto(`/content/${id}`)
   await ready(page)
   timing.mark('story_ready')
