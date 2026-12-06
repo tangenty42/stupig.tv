@@ -41,7 +41,7 @@ vi.mock('@server/lib/sync', async importOriginal => ({
 const get_request_header = vi.fn()
 vi.stubGlobal('getRequestHeader', get_request_header)
 
-const { require_admin_user, require_auth_user, resolve_operate_target } = await import('@server/services/auth-guards.service')
+const { require_auth_user, resolve_operate_target } = await import('@server/services/auth-guards.service')
 
 function create_event() {
   return {
@@ -230,18 +230,6 @@ describe('require_auth_user token renewal', () => {
 
     expect(mocks.sessions.refresh_login_session).not.toHaveBeenCalled()
     expect(mocks.session.set_auth_token_cookie).not.toHaveBeenCalled()
-  })
-})
-
-describe('require_admin_user', () => {
-  it('rejects an authenticated non-admin', async () => {
-    await expect(require_admin_user(create_event())).rejects.toMatchObject({ statusCode: 403, message: '需要管理员权限' })
-  })
-
-  it('passes an admin through', async () => {
-    use_record(create_record({ is_admin: 1 }))
-
-    await expect(require_admin_user(create_event())).resolves.toMatchObject({ id: 7, is_admin: true })
   })
 })
 

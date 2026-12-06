@@ -11,7 +11,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth_mocks = vi.hoisted(() => ({
   require_auth_user: vi.fn(),
-  require_admin_user: vi.fn(),
   resolve_operate_target: vi.fn(),
 }))
 
@@ -201,7 +200,6 @@ describe('tRPC router contracts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     auth_mocks.require_auth_user.mockResolvedValue(auth_user)
-    auth_mocks.require_admin_user.mockResolvedValue(auth_user)
   })
   it('binds upload discovery and publication to the current authenticated actor', async () => {
     const caller = app_router.createCaller({ event: create_event() })
