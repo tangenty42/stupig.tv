@@ -7,7 +7,13 @@
 
 ## 近期
 
-- [ ] **清理框架、账号与页面的闲置入口。** 分范围移除框架闲置 getter、旧全量失效方法、账号闲置鉴权 helper、同步类型分支和联系页空脚本。控制台的目标用户查询可独立改名以反映它只检查用户存在。将在途旧身份结果断言移到现用失效入口，复核自动导入和权限。 [框架](2_domains/0_framework/AGENT.md#文档注释和遗留代码盘点) · [账号](2_domains/1_accounts/AGENT.md#2026-12-04-文档与遗留代码盘点) · [平凡页面](2_domains/2_pages/AGENT.md#文档注释和遗留代码盘点) · [控制台](2_domains/3_admin/AGENT.md#说明与使用者)
+- [ ] **清理框架、账号与页面的闲置入口。** [框架](2_domains/0_framework/AGENT.md#文档注释和遗留代码盘点) · [账号](2_domains/1_accounts/AGENT.md#2026-12-04-文档与遗留代码盘点) · [平凡页面](2_domains/2_pages/AGENT.md#文档注释和遗留代码盘点) · [控制台](2_domains/3_admin/AGENT.md#说明与使用者)
+  - [x] 删除框架闲置 getter `get_last_trpc_request_at()`，复核 Nuxt 自动导入。
+  - [x] 删除账号闲置鉴权 helper `require_admin_user()` 及其专属测试和旧 mock，复核管理入口权限。
+  - [x] 删除联系页空的 `<script setup>`。
+  - [ ] 先将身份切换后丢弃在途旧结果的断言移到现用失效入口，再删除 `QueryClient.invalidate_all()`。
+  - [ ] 清理闲置同步类型分支，复核相关调用。
+  - [ ] 控制台的目标用户查询可独立改名，以反映它只检查用户存在。
 - [ ] **清理上传和档案的闲置帮助函数。** 上传可单独删除单件受理 `begin`、两只旧传输 helper 和旧句柄键函数，复核分片封口、续传及回执。档案的封面、附件按 ID 读取和仅供单测的图片 helper 可按所属模块处理。 [附件与上传](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](2_domains/4_content/5_images/AGENT.md#已确认的清理范围) · [附件读取](2_domains/4_content/6_access/AGENT.md#文档注释和遗留代码盘点)
 - [ ] **简化档案写侧的重复机密检查。** 处理 `full` 已涵盖的二次检查和恒真入参，保留事务内身份与权限复核以及公开读取投影，复验权限降级、封禁和机密内容操作。 [档案总则](2_domains/4_content/AGENT.md#2026-12-04-文档与遗留代码盘点)
 - [ ] **更新已证实过时的技术说明和注释。** 按模块修正框架同步与心跳、普通页公共请求、控制台状态与复制入口、账号 JWT、草稿让权与共享列表、附件每文件大小上限和封口条件、图片和附件读取、预热和后台状态命令的说明。保留作者原话和历史验证记录。 [各域依据](2_domains/AGENT.md#文档注释和遗留代码盘点)

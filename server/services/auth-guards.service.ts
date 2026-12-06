@@ -170,14 +170,6 @@ export async function require_auth_user(event: H3Event) {
   return auth_user
 }
 
-export async function require_admin_user(event: H3Event) {
-  const user = await require_auth_user(event)
-  if (! user.is_admin) {
-    throw new ApiError(403, '需要管理员权限')
-  }
-  return user
-}
-
 /**
  * 省略 operate_for 或等于自己时操作自己；否则按 level 校验『控制台』权限：
  * 修改用默认的 full（管理员特有），只读查看传 readonly。

@@ -62,10 +62,6 @@ function stamp_request_activity() {
   }
 }
 
-export function get_last_trpc_request_at() {
-  return last_request_at
-}
-
 export function useTrpcClient() {
   const nuxt_app = useNuxtApp()
   const { logout, user } = useAuth()
