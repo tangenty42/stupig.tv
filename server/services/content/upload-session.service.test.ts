@@ -53,6 +53,7 @@ function seal_fixture(bytes = Buffer.from('abc')) {
   })
   const remote_parts = [{ part_number: 1, size: bytes.length, etag }]
   const access = vi.fn().mockResolvedValue('private')
+  const on_sealed = vi.fn()
   const sql = vi.fn(async (query: string, args: unknown[] = []): Promise<unknown[]> => {
     if (query.startsWith('SELECT intent'))
       return [[{ intent: session.intent }]]
@@ -70,6 +71,8 @@ function seal_fixture(bytes = Buffer.from('abc')) {
       session.status = 'running'
       session.execution_epoch = Number(args[1])
     }
+    if (query.includes('SET lease_until = LEAST('))
+      return [{ affectedRows: session.execution_epoch === args[3] ? 1 : 0 }]
     if (query.includes('SET result = CAST'))
       session.result = JSON.parse(String(args[0]))
     if (query.includes('SET status = ?, executor_id = NULL'))
@@ -80,8 +83,9 @@ function seal_fixture(bytes = Buffer.from('abc')) {
     pool: { getConnection: async () => ({ execute: sql, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() }) } as unknown as Pool,
     storage: { ... dependencies.storage, list_multipart_parts: vi.fn(async () => ({ parts: remote_parts, next_marker: null })),
       head_object: head, complete_multipart_upload: complete, get_object_access: access, get_object_stream: stream },
+    on_sealed,
   })
-  return { uploads, session, head, complete, stream, sql, metadata, remote_parts, access }
+  return { uploads, session, head, complete, stream, sql, metadata, remote_parts, confirmed, access, on_sealed }
 }
 
 it('completes ordinary uploads using committed parts and object metadata without downloading their bytes', async () => {
@@ -92,12 +96,36 @@ it('completes ordinary uploads using committed parts and object metadata without
   expect(f.session.result).toMatchObject({ sha256: null, size: 3, oss_version_id: 'version' })
 })
 
-it('does not complete when OSS parts disagree with the durable MD5 commitments', async () => {
+it.each([
+  { field: 'size', part: { size: 1 } },
+  { field: 'ETag', part: { etag: '0'.repeat(32) } },
+])('does not complete when the OSS part $field disagrees with its grant', async ({ part }) => {
   const f = seal_fixture()
-  f.remote_parts[0]!.etag = '0'.repeat(32)
+  Object.assign(f.remote_parts[0]!, part)
   await expect(f.uploads.seal(id, 1)).rejects.toMatchObject({ statusCode: 409 })
   expect(f.complete).not.toHaveBeenCalled()
   expect(f.session.result).toBeNull()
+})
+
+it('does not replace a previously confirmed part when OSS returns different bytes', async () => {
+  const f = seal_fixture()
+  f.confirmed.etag = '0'.repeat(32)
+  await expect(f.uploads.seal(id, 1)).rejects.toMatchObject({ statusCode: 409 })
+  expect(f.sql.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_transfer_parts/.test(sql))).toBe(false)
+  expect(f.complete).not.toHaveBeenCalled()
+  expect(f.session.result).toBeNull()
+})
+
+it('does not seal an object if another executor takes over during OSS completion', async () => {
+  const f = seal_fixture()
+  f.complete.mockImplementationOnce(async () => {
+    f.session.execution_epoch ++
+    return f.metadata
+  })
+  await expect(f.uploads.seal(id, 1)).rejects.toMatchObject({ statusCode: 409 })
+  expect(f.sql.mock.calls.some(([sql]) => sql.includes('SET status = \'verified\''))).toBe(false)
+  expect(f.session.result).toBeNull()
+  expect(f.on_sealed).not.toHaveBeenCalled()
 })
 
 it.each(['etag', 'version_id'])('rejects a completed object whose %s disagrees with the completion receipt', async (field) => {

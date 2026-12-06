@@ -39,10 +39,21 @@ it('does not steal a live completion lease or complete a cancelled upload', asyn
   expect(execute).not.toHaveBeenCalled()
 })
 
-it('does not adopt an unverified or mismatched object', async () => {
+it('does not adopt an unverified object', async () => {
   execute.mockResolvedValue([[attempt]])
-  await expect(adopt_upload_in_transaction(connection, session, { attachment_id: 1, object_key: 'other', version: 'etag' })).rejects.toMatchObject({ statusCode: 409 })
+  await expect(adopt_upload_in_transaction(connection, session, { attachment_id: 1, object_key: 'stage', version: 'etag' })).rejects.toMatchObject({ statusCode: 409 })
   expect(execute).toHaveBeenCalledOnce()
+})
+
+it.each([
+  { object_key: 'other-key', version: 'verified-etag' },
+  { object_key: 'stage', version: 'other-etag' },
+])('rejects a publication receipt that differs from the verified key or ETag: %j', async (identity) => {
+  const ready = { ... session, status: 'verifying', intent: {}, result: { key: 'stage', etag: 'verified-etag', oss_version_id: 'object-version', size: 262161, sha256: null } } as UploadRow
+  execute.mockResolvedValueOnce([[attempt]])
+
+  await expect(adopt_upload_in_transaction(connection, ready, { attachment_id: 1, ... identity })).rejects.toMatchObject({ statusCode: 409 })
+  expect(execute).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^SELECT /), [attempt.id, session.id])
 })
 
 it('requires the completed linked image receipt before adopting WebP instead of the uploaded PNG', async () => {
