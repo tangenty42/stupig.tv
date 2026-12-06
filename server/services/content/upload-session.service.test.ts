@@ -29,7 +29,7 @@ const dependencies: Parameters<typeof create_upload_sessions>[0] = {
   pool: { getConnection: async () => connection } as Pick<Pool, 'getConnection'>,
   storage: { list_multipart_parts: list } as unknown as Parameters<typeof create_upload_sessions>[0]['storage'],
   target: { bucket: 'test', region: 'test', endpoint: 'https://test' }, authorize,
-  limits: { part_size: 262144, max_size: 1048576, lifetime_seconds: 3600, lease_seconds: 60, heartbeat_seconds: 10, url_ttl_seconds: 60 },
+  limits: { part_size: 262144, lease_seconds: 60, heartbeat_seconds: 10, url_ttl_seconds: 60 },
 }
 const service = create_upload_sessions(dependencies)
 

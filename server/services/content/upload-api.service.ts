@@ -42,8 +42,7 @@ async function service() {
       await require_workspace_actor(actor, intent.target_access === 'private' || intent.purpose === 'redact', connection)
     },
     limits: {
-      part_size: settings.app.content.upload.partSizeMb * 1024 ** 2, max_size: settings.app.content.upload.maxSizeMb * 1024 ** 2,
-      lifetime_seconds: settings.app.content.workspace.sessionHours * 3600, lease_seconds: settings.app.content.workspace.leaseSeconds,
+      part_size: settings.app.content.upload.partSizeMb * 1024 ** 2, lease_seconds: settings.app.content.workspace.leaseSeconds,
       heartbeat_seconds: settings.app.content.workspace.heartbeatSeconds, url_ttl_seconds: settings.app.content.upload.urlTtlSeconds,
     },
   })

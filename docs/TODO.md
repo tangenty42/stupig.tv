@@ -7,9 +7,12 @@
 
 ## 近期
 
-- [ ] **清理上传和档案的闲置帮助函数。** 上传可单独删除单件受理 `begin`、两只旧传输 helper 和旧句柄键函数，复核分片封口、续传及回执。档案的封面、附件按 ID 读取和仅供单测的图片 helper 可按所属模块处理。 [附件与上传](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](2_domains/4_content/5_images/AGENT.md#已确认的清理范围) · [附件读取](2_domains/4_content/6_access/AGENT.md#文档注释和遗留代码盘点)
+- [ ] **清理上传和档案的闲置帮助函数。** [附件与上传](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](2_domains/4_content/5_images/AGENT.md#已确认的清理范围) · [附件读取](2_domains/4_content/6_access/AGENT.md#文档注释和遗留代码盘点)
+  - [x] 删除单件受理 `begin` 和旧句柄键函数 `upload_source_handle_key()`，复核批量受理和刷新续传。
+  - [ ] 将仍有价值的断言迁到现用分片封口及回执入口，再删除两只旧传输 helper。
+  - [ ] 按所属模块清理档案的封面、附件按 ID 读取和仅供单测的图片 helper。
 - [ ] **简化档案写侧的重复机密检查。** 处理 `full` 已涵盖的二次检查和恒真入参，保留事务内身份与权限复核以及公开读取投影，复验权限降级、封禁和机密内容操作。 [档案总则](2_domains/4_content/AGENT.md#2026-12-04-文档与遗留代码盘点)
-- [ ] **更新已证实过时的技术说明和注释。** 按模块修正框架同步与心跳、普通页公共请求、控制台状态与复制入口、账号 JWT、草稿让权与共享列表、附件每文件大小上限和封口条件、图片和附件读取、预热和后台状态命令的说明。保留作者原话和历史验证记录。 [各域依据](2_domains/AGENT.md#文档注释和遗留代码盘点)
+- [ ] **更新已证实过时的技术说明和注释。** 按模块修正框架同步与心跳、普通页公共请求、控制台状态与复制入口、账号 JWT、草稿让权与共享列表、附件封口条件、图片和附件读取、预热和后台状态命令的说明。保留作者原话和历史验证记录。 [各域依据](2_domains/AGENT.md#文档注释和遗留代码盘点)
 - [ ] **移除闲置 Markdown 入口并迁移仍在用的测试夹具。** 可先删 `create_markdown_lint()`。迁移仍使用旧 Markdown 渲染和旧语言扩展的 CSS、浏览器和草稿回放测试后，再处理旧复制、补全与正文回放。用当前版 STML 的渲染和编辑入口承接断言，保留共用 CSS、现用迁移投影和冻结历史。 [STML](2_domains/4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [附件复制](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [引用重放](2_domains/4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点)
 - [ ] **测量并缩短测试耗时。** #95 的生产 CSS 和懒加载样式验收用时 8 分 41 秒。先分开测量 E2E 的构建、应用启动和用例执行，以及 Vitest 的准备和执行。用相同测试范围对比改动前后。 [CI 记录](https://github.com/tangenty42/stupig.tv/actions/runs/47496714875) · [测试流程](1_workflows/2_test/DESIGN.md)
 - [ ] **核对关键流程的测试覆盖。** 按实际行为审查草稿、上传、权限和更新提示，保留关键端到端场景及浏览器特有行为，把重复规则验证归到单测或组件测试。检查照抄源码步骤的单测和写死组件内部实现的断言。 [测试编写](1_workflows/2_test/AGENT-DESIGN.md#编写与定向运行)

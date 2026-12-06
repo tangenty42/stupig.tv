@@ -6,10 +6,10 @@ import { randomUUID } from 'node:crypto'
 import { ApiError } from '@server/errors/ApiError'
 import { verify_private_oss_object } from '@server/lib/oss-object-identity'
 import { observe_upload } from '@server/lib/upload-observation'
-import { attachment_path_violation, redactable_attachment_mime } from '@shared/content-markdown'
+import { redactable_attachment_mime } from '@shared/content-markdown'
 import { redaction_image_mime } from '@shared/content-upload'
 import { z } from 'zod'
-import { accept_transfer, attach_transfer_upload, cancel_transfer, claim_transfer, create_transfer_attempt, expire_transfer, heartbeat_transfer, upload_intent_schema, verify_transfer_attempt } from './transfer-session.repository'
+import { attach_transfer_upload, cancel_transfer, claim_transfer, create_transfer_attempt, heartbeat_transfer, upload_intent_schema, verify_transfer_attempt } from './transfer-session.repository'
 import { adopt_upload_in_transaction, claim_upload_completion, confirm_upload_parts, get_upload, get_upload_attempt, release_upload, reserve_upload_part, upload_publication_schema } from './upload-session.repository'
 import { legacy_workspace_change } from './workspace-change'
 import { enqueue_workspace_change } from './workspace-sync.service'
@@ -20,15 +20,14 @@ interface Dependencies {
   target: ContentUploadSession['target']
   /** Rechecks current actor grants and locks the scope, before locking the session. */
   authorize: (connection: Connection, actor: number, intent: Pick<UploadIntent, 'scope_id' | 'target_access'> & Partial<Pick<UploadIntent, 'source' | 'replacement' | 'purpose'>>) => Promise<void>
-  limits: { part_size: number, max_size: number, lifetime_seconds: number, lease_seconds: number, heartbeat_seconds: number, url_ttl_seconds: number }
+  limits: { part_size: number, lease_seconds: number, heartbeat_seconds: number, url_ttl_seconds: number }
   on_sealed?: (connection: Connection, row: UploadRow) => Promise<void>
   on_cancel?: (connection: Connection, row: UploadRow) => Promise<void>
 }
 
 /** Request-independent state; no in-memory map owns an upload or its receipts. */
 export function create_upload_sessions({ pool, storage, target, authorize, limits, on_sealed, on_cancel }: Dependencies) {
-  z.object({ part_size: z.number().int().min(100 * 1024).max(5 * 1024 ** 3), max_size: z.number().int().positive(),
-    lifetime_seconds: z.number().int().min(1).max(604_800), lease_seconds: z.number().int().min(1).max(600),
+  z.object({ part_size: z.number().int().min(100 * 1024).max(5 * 1024 ** 3), lease_seconds: z.number().int().min(1).max(600),
     heartbeat_seconds: z.number().positive(), url_ttl_seconds: z.number().int().min(1).max(604_800) })
     .refine(value => value.heartbeat_seconds < value.lease_seconds).parse(limits)
   async function transaction<T>(action: (connection: Connection) => Promise<T>) {
@@ -151,24 +150,6 @@ export function create_upload_sessions({ pool, storage, target, authorize, limit
     }
     const current = await snapshot(session, actor)
     return public_state(current.row, current.attempt)
-  }
-  async function begin(actor: number, request_id: string, input: UploadIntent) {
-    const intent = upload_intent_schema.parse(input)
-    if (intent.expected_size > limits.max_size || attachment_path_violation(intent.target_path))
-      throw new ApiError(400, '上传名称或大小无效')
-    const id = await transaction(async (connection) => {
-      await authorize(connection, actor, intent)
-      const [expired] = await connection.execute<RowDataPacket[]>(`SELECT id FROM content_transfer_sessions WHERE scope_id = ? AND target_path = ?
-        AND status IN ('uploading', 'queued', 'running', 'verifying') AND expires_at <= CURRENT_TIMESTAMP(3) FOR UPDATE`, [intent.scope_id, intent.target_path])
-      for (const previous of expired) {
-        if (await expire_transfer(connection, previous.id))
-          await enqueue_workspace_change(connection, intent.scope_id, { upload_sessions: [String(previous.id)] })
-      }
-      const row = await accept_transfer(connection, actor, request_id, intent, limits.lifetime_seconds)
-      await enqueue_workspace_change(connection, intent.scope_id, { upload_sessions: [row.id] })
-      return row.id
-    })
-    return initialize(id, actor)
   }
   async function sign(session: string, actor: number, part: number, md5: string) {
     const plan = await owned(session, actor, async (connection, row) => {
@@ -312,6 +293,6 @@ export function create_upload_sessions({ pool, storage, target, authorize, limit
       return result
     })
   }
-  return { begin, get, list, reservations, initialize, sign, resume, seal, cancel,
+  return { get, list, reservations, initialize, sign, resume, seal, cancel,
     adopt: (session: string, actor: number, publish: Parameters<typeof adopt>[2]) => observe_upload('upload_adopt_commit', () => adopt(session, actor, publish), { session_id: session }) }
 }

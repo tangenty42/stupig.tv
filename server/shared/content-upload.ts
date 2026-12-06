@@ -50,7 +50,6 @@ export function upload_content_mime(entry: Pick<UploadBatch['entries'][number], 
   const declared = entry.content_type?.split(';')[0]?.trim().toLowerCase()
   return mime_type_schema.safeParse(declared).success && declared !== 'application/octet-stream' ? declared! : attachment_mime_type(attachment_name_without_private_suffix(entry.original_name ?? entry.path))
 }
-export const upload_begin_schema = z.strictObject({ request_id: z.uuid(), intent: upload_intent_schema })
 export const upload_session_schema = z.strictObject({ session_id: z.string().regex(/^[\da-f]{32}$/) })
 export const upload_part_schema = upload_session_schema.extend({ part: z.number().int().min(1).max(10_000), md5: z.string().regex(/^[A-Z0-9+/]{22}==$/i) })
 

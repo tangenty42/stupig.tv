@@ -3,6 +3,7 @@
  * its source file after a refresh without copying the blob. Handles are a few
  * hundred bytes and point back at the user's on-disk file, so this avoids the
  * GoldenRetriever blob store's 10MB/300MB caps entirely.
+ * Those caps describe the former blob-based upload implementation.
  */
 
 export interface UploadFileHandleRecord {
@@ -14,12 +15,10 @@ export interface UploadFileHandleRecord {
 
 const OBJECT_STORE = 'handles'
 
-/** Source identity survives destination rename/resolve and duplicate file names. */
-export function upload_source_handle_key(story_id: number, item_id: number) {
-  return `${story_id}:item:${item_id}`
-}
-
-/** New sessions never consume legacy task handles or another account's sources. */
+/**
+ * Source identity survives destination rename/resolve and duplicate file names.
+ * New sessions never consume legacy task handles or another account's sources.
+ */
 export function upload_session_handle_key(actor_id: number, scope_id: number, session_id: string) {
   return `${actor_id}:${scope_id}:session:${session_id}`
 }
