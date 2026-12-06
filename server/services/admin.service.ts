@@ -22,7 +22,7 @@ interface UserAdminRow extends RowDataPacket {
   is_admin: number
 }
 
-async function require_non_admin_target(target_id: number) {
+async function require_target_user(target_id: number) {
   const [rows] = await db.execute<UserAdminRow[]>(
     'SELECT is_admin FROM users WHERE id = ?',
     [target_id],
@@ -116,7 +116,7 @@ export async function set_user_admin_role(actor_id: number, target_id: number, i
   if (! is_admin && actor_id === target_id) {
     throw new ApiError(400, '不能移除自己的管理员身份', { code: 'ADMIN_TARGET_REJECTED' })
   }
-  await require_non_admin_target(target_id)
+  await require_target_user(target_id)
   await db.execute(
     // 提升为管理员时清空权限列表：is_admin 等价于全部权限
     'UPDATE users SET is_admin = ?, permissions = IF(?, NULL, permissions) WHERE id = ?',
@@ -126,7 +126,7 @@ export async function set_user_admin_role(actor_id: number, target_id: number, i
 }
 
 export async function set_user_permissions(target_id: number, grants: PermissionGrant[]) {
-  const target = await require_non_admin_target(target_id)
+  const target = await require_target_user(target_id)
   if (target.is_admin) {
     throw new ApiError(400, '管理员拥有全部权限，无需编辑权限', { code: 'ADMIN_TARGET_REJECTED' })
   }
