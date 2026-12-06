@@ -102,7 +102,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
           return attachment_path_is_private(path) || requested_private ? 'private' : 'public'
         }
         let access = access_for(target)
-        await require_workspace_actor(actor, access === 'private' || Boolean(source?.is_private) || Boolean(replacement?.is_private), connection)
+        await require_workspace_actor(actor, connection)
         if (entry.size <= 0 || entry.size > settings.app.content.upload.maxSizeMb * 1024 ** 2)
           issue = workspace_issue(target, 'other', 'INVALID_SIZE', '文件为空或超过上传大小上限')
         if (entry.image_mode || processable_image_mime(upload_content_mime(entry))) {
@@ -136,7 +136,7 @@ export async function admit_upload_batch(actor: number, input: UploadBatch) {
         // renumbering can leave the 删减版 name. Recheck the resolved path.
         access = access_for(resolved.path)
         if (access === 'private')
-          await require_workspace_actor(actor, true, connection)
+          await require_workspace_actor(actor, connection)
         issue = resolved.issue ?? issue
         if (! issue && link_file_name_byte_length(stored_path(resolved.path)) > settings.app.content.link.fileNameMaxBytes)
           issue = workspace_issue(target, 'other', 'INVALID_NAME', '完整路径过长')

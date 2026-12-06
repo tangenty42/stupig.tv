@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | 草稿、附件管理、上传、删除影响、图片编辑器等写接口 | `content_access` 达到 `full` | 路由层 `content_admin_procedure` |
 | 草稿操作 | 在事务里加锁重读用户、会话、令牌，再查 `full` | `draft-auth.service.ts` 的 `require_draft_actor` |
-| 附件操作 | 在事务里重读用户，查 `full`；涉及机密时再查 `private_read` | `workspace-auth.service.ts` 的 `require_workspace_actor` |
+| 附件操作 | 在事务里重读用户，查 `full` | `workspace-auth.service.ts` 的 `require_workspace_actor` |
 | 列表、正文、附件目录、下载签名 | 公开；按 `private_read` 决定返回范围 | `story.service.ts`、`attachment-workspace.service.ts`、`upload.service.ts` |
 
 路由层的检查用的是请求时的身份；写操作在服务层事务里重读一次数据库，防止检查之后权限被撤销。

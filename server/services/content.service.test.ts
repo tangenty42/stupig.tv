@@ -23,7 +23,7 @@ describe('strict Content cutover', () => {
     const markdown = '---\ntitle: 测试\ntime: 2026/10/14\n---\n[](old.png)\n[](@其他档案)'
     const failure = new Error('database boundary unavailable')
     mocks.connection.mockRejectedValueOnce(failure)
-    await expect(operation === 'create' ? create_story(7, markdown, true) : update_story(1, markdown, 2, true)).rejects.toBe(failure)
+    await expect(operation === 'create' ? create_story(7, markdown) : update_story(1, markdown, 2)).rejects.toBe(failure)
     expect(mocks.execute).not.toHaveBeenCalled()
     expect(mocks.connection).toHaveBeenCalledOnce()
   })

@@ -51,7 +51,7 @@ it('returns an adopted receipt and current workspace in the completed-session re
   const result = await operate_upload_session('get', 'session', 7)
   expect(result.completion).toMatchObject({ attachment_id: 9, attachment: { id: 9, file_name: 'current-name.png' }, workspace: { namespace_revision: 4, viewer_key: 'current-viewer' } })
   expect(state.get).toHaveBeenCalledExactlyOnceWith('session', 7)
-  expect(state.actor).toHaveBeenCalledExactlyOnceWith(7, false)
+  expect(state.actor).toHaveBeenCalledExactlyOnceWith(7)
   expect(state.workspace).toHaveBeenCalledExactlyOnceWith(24, { id: 7 })
   expect(state.adopt).not.toHaveBeenCalled()
   expect(state.image_state).not.toHaveBeenCalled()
@@ -163,7 +163,7 @@ it('rechecks the current actor and private grant inside the scope transaction', 
   const connection = { execute: vi.fn().mockResolvedValue([[{ id: 1 }]]) }
   const authorize = state.create.mock.calls[0]![0].authorize
   await authorize(connection, 7, { scope_id: 1, target_access: 'private' })
-  expect(state.actor).toHaveBeenCalledWith(7, true, connection)
+  expect(state.actor).toHaveBeenCalledWith(7, connection)
   connection.execute.mockResolvedValue([[]])
   await expect(authorize(connection, 7, { scope_id: 1, target_access: 'private' })).rejects.toMatchObject({ statusCode: 404 })
 })

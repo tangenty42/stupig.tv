@@ -39,7 +39,7 @@ async function service() {
       if (! rows[0])
         throw new ApiError(404, '档案不存在或已被删除')
       // Redaction reads a confidential source even though its output is public.
-      await require_workspace_actor(actor, intent.target_access === 'private' || intent.purpose === 'redact', connection)
+      await require_workspace_actor(actor, connection)
     },
     limits: {
       part_size: settings.app.content.upload.partSizeMb * 1024 ** 2, lease_seconds: settings.app.content.workspace.leaseSeconds,
@@ -63,7 +63,7 @@ export async function begin_upload_batch(actor: number, input: UploadBatch) {
 async function completed_workspace(scope: number, attachment_id: number, actor: number): Promise<ContentUploadCompletion> {
   // Project current permissions/names/revisions rather than replaying a stale
   // workspace stored at publication time or enqueueing another invalidation.
-  const viewer = await require_workspace_actor(actor, false)
+  const viewer = await require_workspace_actor(actor)
   const workspace = await get_attachment_workspace(scope, viewer)
   return { attachment_id, attachment: workspace.attachments.find(file => file.id === attachment_id) ?? null, workspace }
 }
