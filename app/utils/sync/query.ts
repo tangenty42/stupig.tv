@@ -319,12 +319,6 @@ export class QueryClient {
     return query
   }
 
-  invalidate_all() {
-    for (const query of this.queries) {
-      void query.invalidate()
-    }
-  }
-
   async invalidate_shared(key_prefix: string) {
     const matching = [... this.shared].filter(([key]) => key.startsWith(key_prefix))
     await Promise.all(matching.map(([, query]) => query.invalidate()))

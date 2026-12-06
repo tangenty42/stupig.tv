@@ -127,6 +127,36 @@ describe('useSyncedData hydration updates', () => {
     expect(subscribe).not.toHaveBeenCalled()
   })
 
+  it('discards an in-flight result from the previous identity for a query without a resource subscription', async () => {
+    const app = { isHydrating: false, hook: vi.fn() }
+    vi.stubGlobal('useNuxtApp', () => app)
+    vi.stubGlobal('useMyToast', () => ({ error: vi.fn() }))
+    const subscribe = vi.fn(() => () => {})
+    vi.stubGlobal('useDataSync', () => ({ subscribe }))
+    const { invalidate_unsignalled_queries, useSyncedData } = await import('./useSyncedData')
+    const request = Promise.withResolvers<string>()
+    const fetcher = vi.fn().mockReturnValueOnce(request.promise).mockResolvedValue('new identity')
+    const data = ref<string | null>(null)
+    const on_data = vi.fn()
+    const { refresh } = await useSyncedData(null, fetcher, data, {
+      share: false,
+      fetch_without_resource: true,
+      immediate: false,
+      on_data,
+    })
+
+    const task = refresh()
+    invalidate_unsignalled_queries(app)
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledOnce()
+    request.resolve('old identity')
+    await task
+
+    expect(on_data).toHaveBeenCalledExactlyOnceWith('new identity')
+    expect(data.value).toBe('new identity')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
   it('shares literal and ref query keys, tracks key changes and respects explicit null', async () => {
     const app = { isHydrating: false, hook: vi.fn() }
     vi.stubGlobal('useNuxtApp', () => app)

@@ -11,7 +11,7 @@
   - [x] 删除框架闲置 getter `get_last_trpc_request_at()`，复核 Nuxt 自动导入。
   - [x] 删除账号闲置鉴权 helper `require_admin_user()` 及其专属测试和旧 mock，复核管理入口权限。
   - [x] 删除联系页空的 `<script setup>`。
-  - [ ] 先将身份切换后丢弃在途旧结果的断言移到现用失效入口，再删除 `QueryClient.invalidate_all()`。
+  - [x] 将身份切换后丢弃在途旧结果的断言移到现用失效入口，并删除 `QueryClient.invalidate_all()`。
   - [ ] 清理闲置同步类型分支，复核相关调用。
   - [ ] 控制台的目标用户查询可独立改名，以反映它只检查用户存在。
 - [ ] **清理上传和档案的闲置帮助函数。** 上传可单独删除单件受理 `begin`、两只旧传输 helper 和旧句柄键函数，复核分片封口、续传及回执。档案的封面、附件按 ID 读取和仅供单测的图片 helper 可按所属模块处理。 [附件与上传](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [封面](2_domains/4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](2_domains/4_content/5_images/AGENT.md#已确认的清理范围) · [附件读取](2_domains/4_content/6_access/AGENT.md#文档注释和遗留代码盘点)

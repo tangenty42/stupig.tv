@@ -343,21 +343,6 @@ describe('queryClient', () => {
     expect(client.acquire('query:1')).not.toBe(query)
   })
 
-  it('invalidates unkeyed identity-dependent queries as well as shared queries', async () => {
-    const { client, subscriber } = setup()
-    const request = deferred<string>()
-    const fetcher = vi.fn().mockReturnValueOnce(request.promise).mockResolvedValue('new identity')
-    const consumer = subscriber(fetcher)
-    consumer.resources = []
-    const query = client.acquire<string>(null)
-    query.add(consumer)
-    const task = query.refresh()
-    client.invalidate_all()
-    request.resolve('old identity')
-    await task
-    expect(consumer.data).toHaveBeenCalledExactlyOnceWith('new identity')
-  })
-
   it('does not share queries between application clients', async () => {
     const first = setup()
     const second = setup()
