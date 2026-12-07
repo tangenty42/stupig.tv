@@ -114,6 +114,10 @@ function has_table(node: ContentHtmlNode): boolean {
   )
 }
 
+function carousel_snapshot_key(node: ElementNode, path: string) {
+  return JSON.stringify([path, node], (key, value) => ['line', 'endLine', 'lqip'].includes(key) ? undefined : value)
+}
+
 function carousel_items(nodes: readonly ContentHtmlNode[], path: string): VNodeChild[] {
   return layoutCarouselItems(nodes, node => node.type === 'element' && node.block).map((item) => {
     if (item.type === 'gap')
@@ -229,7 +233,7 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
     case 'good':
       return h(PrivateContent, { ... attrs, block: node.block, line }, { default: children })
     case 'carousel':
-      return h(HtmlCarousel, { ... attrs, block: node.block, line, endLine: props.flowSpans ? undefined : node.endLine }, { default: () => carousel_items(node.children, path) })
+      return h(HtmlCarousel, { ... attrs, block: node.block, line, endLine: props.flowSpans ? undefined : node.endLine, snapshotKey: carousel_snapshot_key(node, path) }, { default: () => carousel_items(node.children, path) })
     case 'img':
       return resource.status === 'ready'
         ? h('img', { ... attrs, src: resource.url })

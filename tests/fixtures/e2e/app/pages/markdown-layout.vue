@@ -19,8 +19,7 @@
       重新挂载
     </button>
     <div data-testid="layout-preview" :style="{ width: narrow ? '288px' : '640px', maxWidth: '100%' }">
-      <MyContentHtmlDraftPreview v-if="visible && (nested_links_fixture || spacing_fixture)" :source="nested_links_fixture ? nested_links_source : spacing_source" :attachments="attachments" :stories="stories" :folders="['empty']" :public-view="false" />
-      <MyContentMarkdownPreview v-else-if="visible" :markdown="markdown" :attachments="attachments" :stories="stories" :folders="['empty']" can-read-private folder-openable />
+      <MyContentHtmlDraftPreview v-if="visible" :source="nested_links_fixture ? nested_links_source : spacing_fixture ? spacing_source : source" :attachments="attachments" :stories="stories" :folders="['empty']" :public-view="false" />
     </div>
     <button data-testid="layout-narrow" @click="narrow = ! narrow">
       切换窄屏
@@ -83,26 +82,43 @@ const spacing_source = `
 
 <p>起始 <carousel id="inline-carousel-fixture" class="author-carousel" title="A > B"><file-card src="att://four.txt" /><file-card src="att://five.txt" /><file-card src="att://six.txt" /></carousel> 结尾</p>
 `
-const markdown = `# Markdown layout
+const source = `<h1>STML layout</h1>
 
-Before **normal prose**.
+<p>Before <strong>normal prose</strong>.</p>
 
 <carousel>
-![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](https://player.bilibili.com/player.html?bvid=fixture)
+  <image-card src="att://public.png">Public <strong>caption</strong></image-card>
+  <file-card src="att://restricted.txt.good" />
+  <file-card src="att://restricted.txt" />
+  <file-card src="att://empty" />
+  <story-card src="content://Known" />
+  <image-card src="att://private.png">Private caption</image-card>
+  <image-card src="att://denied.png">Denied caption</image-card>
+  <image-card src="att://redacted.png">Redacted caption</image-card>
+  <iframe-card src="https://player.bilibili.com/player.html?bvid=fixture">Player caption</iframe-card>
 </carousel>
 
-after *normal prose*.
+<p>after <em>normal prose</em>.</p>
 
-[Private ordinary link](att://restricted.txt.good) [Redacted ordinary link](att://restricted.txt) [Public ordinary link](att://one.txt)
+<p>
+  <link-card src="att://restricted.txt.good">Private ordinary link</link-card>
+  <link-card src="att://restricted.txt">Redacted ordinary link</link-card>
+  <link-card src="att://one.txt">Public ordinary link</link-card>
+</p>
 
-Inline prose ![Inline caption](att://public.png) stays outside the strip and wraps normally across the available width.
+<p>Inline prose <image-card src="att://public.png">Inline caption</image-card> stays outside the strip and wraps normally across the available width.</p>
 
 <carousel>
-[](att://one.txt) [](att://two.txt) [](att://private-note.txt.good) [](att://three.txt)
+  <file-card src="att://one.txt" />
+  <file-card src="att://two.txt" />
+  <file-card src="att://private-note.txt.good" />
+  <file-card src="att://three.txt" />
 </carousel>
 
 <carousel>
-[](att://four.txt) [](att://five.txt) [](att://six.txt)
+  <file-card src="att://four.txt" />
+  <file-card src="att://five.txt" />
+  <file-card src="att://six.txt" />
 </carousel>
 `
 const nested_links_source = '<p><link-card src="att://public.png"><strong>外层标题</strong> <link-card src="att://private.png">内层链接</link-card> 外层说明</link-card></p>'

@@ -4,9 +4,8 @@
       HTML
     </button>
     <section data-testid="preview-parity" class="mt-4">
-      <MyContentHtmlDraftPreview v-if="draft_source" :source="draft_source" :attachments="nested_surfaces_fixture || caption_padding_fixture ? surface_attachments : []" :folders="[]" :stories="caption_padding_fixture ? caption_stories : []" :public-view="carousel_fixture" />
-      <MyContentHtmlPreview v-else-if="html" :view="html_view" />
-      <MyContentMarkdownPreview v-else :markdown="cover_fixture ? cover_markdown : markdown" :attachments="attachments" :stories="cover_fixture ? cover_stories : []" public-view />
+      <MyContentHtmlDraftPreview v-if="draft_source && ! html" :source="draft_source" :attachments="nested_surfaces_fixture || caption_padding_fixture ? surface_attachments : attachments" :folders="[]" :stories="caption_padding_fixture ? caption_stories : cover_fixture ? cover_stories : []" :public-view="carousel_fixture || default_fixture" />
+      <MyContentHtmlPreview v-else :view="html_view" />
     </section>
   </main>
 </template>
@@ -16,6 +15,7 @@ import type { ContentHtmlElement, ContentHtmlNode, ContentHtmlResource, ContentH
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 
 const route = useRoute()
+const default_fixture = ! route.query.fixture
 const cover_fixture = route.query.fixture === 'story-cover'
 const iframe_fixture = route.query.fixture === 'iframe'
 const carousel_fixture = route.query.fixture === 'wide-carousel'
@@ -23,17 +23,20 @@ const fit_width_fixture = route.query.fixture === 'fit-width'
 const nested_surfaces_fixture = route.query.fixture === 'nested-surfaces'
 const caption_padding_fixture = route.query.fixture === 'caption-padding'
 const html = ref(iframe_fixture || (cover_fixture && route.query.renderer === 'html'))
-const markdown = `先读 <good>机密原文</good> 后读。
+const source = `---
+title: 占位对照
+---
+<p>先读 <good>机密原文</good> 后读。</p>
 
-> ![成功图注](https://example.test/parity/ok.png)
+<blockquote><p><image-card src="https://example.test/parity/ok.png">成功图注</image-card></p></blockquote>
 
-![加载失败图注](https://example.test/parity/fail.png)
+<p><image-card src="https://example.test/parity/fail.png">加载失败图注</image-card></p>
 
-![无效图注](att://missing.png)
+<p><image-card src="att://missing.png">无效图注</image-card></p>
 
-![公开图注](att://private.png.good)
+<p><image-card src="att://private.png.good">公开图注</image-card></p>
 
-[](att://private.png.good)`
+<p><file-card src="att://private.png.good" /></p>`
 
 const carousel_source = `---
 title: 宽表格和代码块
@@ -131,13 +134,6 @@ title: 图注内的表格
 <p><story-card id="captioned-story" src="content://示例档案">档案图注 <a href="#captioned-file">附件说明</a></story-card></p>
 
 <p><link-card id="plain-story-link" src="content://示例档案" /></p>`
-const draft_source = carousel_fixture
-  ? carousel_source
-  : fit_width_fixture
-    ? fit_width_source
-    : nested_surfaces_fixture
-      ? nested_surfaces_source
-      : caption_padding_fixture ? caption_padding_source : null
 const surface_attachments: ContentStoryAttachment[] = [
   { id: 2, file_name: 'palette.txt', version: 'fixture', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: false, url: 'https://example.test/palette.txt' },
   { id: 3, file_name: 'restricted.txt.good', version: 'fixture', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: true, url: 'https://example.test/restricted-original.txt' },
@@ -179,7 +175,7 @@ const cover_stories = covers.map(({ title, width, height, lqip }, index) => ({
   cover_image: { revision: 1, width, height, lqip, has_original: false },
   cover_label: null,
   cover_version: null,
-  cover_url: null,
+  cover_url: `https://example.test/parity/story-${index}.png`,
   event_dates: [],
   event_precision: 'day' as const,
   created_at: '',
@@ -192,7 +188,16 @@ const caption_stories: ContentStorySummary[] = [{
   cover: null,
   cover_image: null,
 }]
-const cover_markdown = cover_stories.map(story => `[](content://${story.title})`).join('\n\n')
+const cover_source = cover_stories.map(story => `<story-card src="content://${story.title}" />`).join('\n\n')
+const draft_source = computed(() => carousel_fixture
+  ? carousel_source
+  : fit_width_fixture
+    ? fit_width_source
+    : nested_surfaces_fixture
+      ? nested_surfaces_source
+      : caption_padding_fixture
+        ? caption_padding_source
+        : cover_fixture ? cover_source : source)
 const cover_view: ContentHtmlView = {
   meta: { title: '档案封面对照' },
   nodes: cover_stories.map(story => paragraph({

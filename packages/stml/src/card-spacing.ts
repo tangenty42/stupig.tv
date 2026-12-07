@@ -4,7 +4,12 @@ import { literalTags } from './source-format.ts'
 export const cardTags = new Set(['a', 'carousel', 'file-card', 'good', 'iframe', 'iframe-card', 'image-card', 'img', 'link-card', 'story-card'])
 export const fullwidthPunctuation = /[‘’“”·—…–・～]|(?=\p{P})[\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFF01-\uFF60]/u
 export const emoji = /^\p{RGI_Emoji}$/v
-export const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+let cached_segmenter: Intl.Segmenter | undefined
+// Legacy engines have no native Segmenter; the client polyfill loads before
+// prose spacing first runs, so construct lazily instead of at module scope.
+export function graphemes() {
+  return cached_segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+}
 
 type Boundary = 'card' | 'separator' | { text: string, index: number, checked?: true }
 
@@ -23,7 +28,7 @@ function needsGap(boundary: Boundary) {
   const char = text[index]!
   if (/\s/u.test(char) || fullwidthPunctuation.test(char))
     return false
-  const cluster = graphemes.segment(text).containing(index)?.segment
+  const cluster = graphemes().segment(text).containing(index)?.segment
   return ! cluster || ! emoji.test(cluster)
 }
 

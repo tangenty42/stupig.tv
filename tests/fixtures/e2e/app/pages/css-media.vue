@@ -22,7 +22,7 @@
       切换公开视图
     </button>
     <div data-testid="media-preview" :style="{ width: narrow ? '288px' : '640px', maxWidth: '100%' }">
-      <MyContentMarkdownPreview v-if="visible" :markdown="markdown" :attachments="attachments" can-read-private :public-view="public_view" />
+      <MyContentHtmlDraftPreview v-if="visible" :source="source" :attachments="attachments" :folders="[]" :stories="[]" :public-view="public_view" />
     </div>
   </section>
 </template>
@@ -43,16 +43,19 @@ const attachments: ContentStoryAttachment[] = ['one', 'two', 'three', 'loading',
   url: `/api/e2e-css-image?name=${name}`,
   image: { revision: 1, width: 800, height: 320, lqip: 'data:image/jpeg;base64,/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ALABln//2Q==', has_original: false },
 }))
-const markdown = computed(() => `# Media compatibility
+const source = computed(() => `---
+title: Media compatibility
+---
+<h1>Media compatibility</h1>
 
 <carousel>
-  ![First](att://one.png)
-  ![Second](att://two.png)
-  ![Third](att://three.png)
+  <image-card src="att://one.png">First</image-card>
+  <image-card src="att://two.png">Second</image-card>
+  <image-card src="att://three.png">Third</image-card>
 </carousel>
 
-Revision ${revision.value}
-${loading.value ? '\n![Loading](att://loading.png)\n\n![Failed](att://failed.png)' : ''}`)
+<p>Revision ${revision.value}</p>
+${loading.value ? '\n<p><image-card src="att://loading.png">Loading</image-card></p>\n\n<p><image-card src="att://failed.png">Failed</image-card></p>' : ''}`)
 
 onMounted(() => mounted.value = true)
 async function remount() {

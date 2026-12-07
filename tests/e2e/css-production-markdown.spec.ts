@@ -23,11 +23,16 @@ test('mixed media retains captions, bottom alignment and independent card-only s
   await expect(mixed.locator('.story-card-desc')).toHaveText('Story card')
   await expect(mixed.locator('.file-card > .attachment-privacy-brand')).toHaveText(['机密附件', '机密附件删减版'])
   await expect(mixed.locator('.content-placeholder-denied.content-placeholder-media')).toHaveCount(1)
-  await expect(mixed.locator('.private-image-block-brand-text')).toHaveText(['机密附件', '机密附件删减版'])
+  await expect(mixed.locator('.private-image-block-brand')).toHaveText(['机密附件', '机密附件删减版'])
   for (const image of await mixed.locator('.img-frame > img').all()) {
     await image.scrollIntoViewIfNeeded()
     await expect(image.locator('..')).toHaveAttribute('data-image-loaded', '')
   }
+  // STML players keep the browser-native lazy loading, so the out-of-view
+  // iframe only finishes once scrolled into the strip.
+  const player = mixed.locator('.iframe-frame > iframe')
+  await player.scrollIntoViewIfNeeded()
+  await expect(player.locator('..')).toHaveAttribute('data-image-loaded', '')
   await mixed.evaluate((strip) => {
     strip.scrollLeft = 0
   })
@@ -38,7 +43,7 @@ test('mixed media retains captions, bottom alignment and independent card-only s
   const ordinary_links = root.locator('p').filter({ hasText: 'Public ordinary link' }).locator('a')
   await expect(ordinary_links).toHaveCount(3)
   await expect(ordinary_links.locator(':scope > .link-card-label + .link-card-open:last-child')).toHaveCount(3)
-  await expect(ordinary_links.locator('.link-card-icon, .link-card-tag')).toHaveCount(0)
+  await expect(ordinary_links.locator('.file-card-icon, .card-brand, .story-card-content')).toHaveCount(0)
   await expect(ordinary_links.nth(0)).toHaveAttribute('href', '/api/links/attachments/9001?version=fixture')
   await expect(ordinary_links.nth(1)).toHaveAttribute('href', '/api/links/attachments/9002?version=fixture')
   await expect(ordinary_links.nth(2)).toHaveAttribute('href', '/api/links/attachments/9201?version=fixture')
@@ -77,16 +82,18 @@ test('mixed media retains captions, bottom alignment and independent card-only s
         const style = getComputedStyle(link)
         return [style.color, style.backgroundColor, style.borderBottomColor, style.borderBottomWidth]
       }))
-      expect(link_colors[0]).toEqual(link_colors[2])
-      expect(link_colors[1]).toEqual(link_colors[2])
-      expect(link_colors[0]?.[3]).toBe('4px')
+      // STML link cards expose their privacy through the bottom border: the
+      // private, redacted and public references keep three distinct accents,
+      // unlike the retired Markdown renderer's uniform ordinary-link color.
+      expect(link_colors.map(colors => colors[3])).toEqual(['4px', '4px', '4px'])
+      expect(new Set(link_colors.map(colors => colors[2])).size).toBe(3)
       const card_lines = await mixed.locator('.link-card').evaluateAll(cards => cards.map((card) => {
         const style = getComputedStyle(card)
         return { width: style.borderBottomWidth, border: style.borderBottomColor }
       }))
       expect(card_lines.map(line => line.width)).toEqual(['4px', '4px', '4px', '4px'])
       expect(new Set(card_lines.map(line => line.border)).size).toBe(4)
-      const story_line_matches = await mixed.locator('.story-card').evaluate(card => getComputedStyle(card).borderBottomColor === getComputedStyle(card.querySelector('.story-card-brand')!).backgroundColor)
+      const story_line_matches = await mixed.locator('.story-card').evaluate(card => getComputedStyle(card).borderBottomColor === getComputedStyle(card.querySelector('.card-brand')!).backgroundColor)
       expect(story_line_matches).toBe(true)
       const geometry = await mixed.evaluate((strip) => {
         const items = [... strip.children].filter(element => ! element.classList.contains('carousel-space')).map((element) => {

@@ -15,18 +15,17 @@
 </template>
 
 <script setup lang="ts">
-import { create_carousel_snapshot_store, setup_carousel } from '~/features/content/markdown/preview/carousel'
+import { setup_carousel } from '~/features/content/markdown/preview/carousel'
 
 defineOptions({ name: 'MyContentHtmlCarousel', inheritAttrs: false })
-const props = defineProps<{ block?: boolean, line?: number, endLine?: number }>()
+const props = defineProps<{ block?: boolean, line?: number, endLine?: number, snapshotKey?: string }>()
 const tag = computed(() => props.block ? 'div' : 'span')
 const strip = useTemplateRef<HTMLElement>('strip')
-const snapshots = create_carousel_snapshot_store()
 let dispose: (() => void) | undefined
 
 function wire() {
   dispose?.()
-  dispose = strip.value ? setup_carousel(strip.value, snapshots) : undefined
+  dispose = strip.value ? setup_carousel(strip.value, undefined, props.snapshotKey) : undefined
 }
 
 onMounted(wire)
