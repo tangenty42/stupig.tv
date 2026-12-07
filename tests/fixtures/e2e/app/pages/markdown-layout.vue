@@ -9,7 +9,7 @@
       <MyImagePreview v-model:visible="large_preview" :images="[large_preview_source]" />
     </ClientOnly>
     <div class="h-[4000px]" aria-hidden="true" />
-    <MyContentMarkdownPreview markdown="![Lazy body](att://lazy.png)" :attachments="lazy_attachments" can-read-private />
+    <MyContentHtmlDraftPreview :source="lazy_source" :attachments="lazy_attachments" :folders="[]" :stories="[]" :public-view="false" />
   </section>
   <section v-else class="p-4">
     <button data-testid="layout-theme" @click="color_mode.preference = color_mode.value === 'dark' ? 'light' : 'dark'">
@@ -57,6 +57,7 @@ const large_preview_source = useRoute().query.preview === 'fade'
 const lqip = 'data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCEAHUh/9k='
 const loading_story = { ... stories[0]!, title: 'Loading list cover', cover: '/api/e2e-css-image?name=lqip-cover', cover_image: { ... image, lqip } }
 const lazy_attachments = [{ ... attachments[0]!, file_name: 'lazy.png', url: '/api/e2e-css-image?name=lazy-body', is_private: true }]
+const lazy_source = '<image-card src="att://lazy.png" alt="Lazy body" />'
 const spacing_markdown = `
 [\`测试\`](att://one.txt)
 [](att://${wide_file})

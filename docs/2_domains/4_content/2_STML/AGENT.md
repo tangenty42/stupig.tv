@@ -175,6 +175,8 @@ PR #79 的 CI 发现两版切换产物的变量名压缩结果随构建环境变
 
 后续已删除闲置的 `create_markdown_lint()` 包装，保留旧测试使用的诊断函数和现行 STML 编辑器接线。以下为盘点时的原始记录。
 
+媒体加载夹具的懒加载正文图片已迁到 STML 草稿预览；其余旧 Markdown 布局和对照夹具仍待迁移。
+
 核对基线为 2026-12-04 22:30:23 +08:00（Asia/Shanghai），工作区起始提交 `52c936a0b2be980360c4834d95adfd517779b182`，与 PR #92 合入提交 `fb379525dcb6fcdf71758d59ef9be46aa4db501f` 的树相同，基线无未提交改动。本节静态核对 LAW、摘要和正文投影、自动注册组件、编辑器入口、生产 CSS 及历史浏览器夹具、旧 Markdown CLI 与迁移清单。生产切换沿用[已有验收记录](#生产切换与基线)。[全站待办](../../../TODO.md)
 
 - **`create_markdown_lint()` 可独立清理。** 全仓仅见函数定义。现行 STML 编辑器组合 `parseArchiveForEditor`、`create_story_lint` 和 CodeMirror 的 lint 扩展；`build_diagnostics` 仍由旧 Markdown 单测调用，`lint-legacy.test.ts` 还验证旧浏览器 `Intl.Segmenter` 补丁。删除空置包装后，保留现行 lint、旧测试所需函数与配置。 [旧包装](../../../../app/features/content/markdown/editor/lint.ts#L107) · [现行诊断](../../../../app/features/content/markdown/editor.ts#L244) · [现行编辑器扩展](../../../../app/features/content/markdown/editor.ts#L351) · [旧引擎测试](../../../../app/features/content/markdown/editor/lint-legacy.test.ts#L21) · [现行 STML 字素分割](../../../../packages/stml/src/card-spacing.ts#L7)
