@@ -226,7 +226,7 @@ test('keeps inline link boxes and wrapped media separated while retaining author
   expect(c!.left - b!.right).toBeCloseTo(space!.width, 0)
 })
 
-test('renders mixed Markdown in a scrollable carousel and keeps nested navigation separate', async ({ page }) => {
+test('renders mixed STML in a scrollable carousel and keeps nested navigation separate', async ({ page }) => {
   await page.goto('/markdown-layout?spacing=1')
   await ready(page)
   await page.getByTestId('layout-narrow').click()
