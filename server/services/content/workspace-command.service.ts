@@ -126,7 +126,7 @@ export async function execute_workspace_command(actor: number, command: Workspac
         record(0, { ... resolved.issue, target: resolved.path })
       }
       else {
-        await require_workspace_actor(actor, attachment_path_is_private(resolved.path), connection)
+        await require_workspace_actor(actor, connection)
         const name = attachment_base_name(resolved.path)
         await connection.execute(`INSERT INTO content_story_attachments (story_id, parent_id, name, name_key, file_name, is_folder, is_private, version, storage_provider)
           VALUES (?, ?, ?, ?, ?, 1, ?, '', 'aliyun')`, [command.scope_id, parent!.id, name, attachment_name_key(name), resolved.path, attachment_path_is_private(resolved.path) ? 1 : 0])
@@ -152,7 +152,7 @@ export async function execute_workspace_command(actor: number, command: Workspac
       }
       let issue: WorkspaceIssue | null = null
       const descendants = subtree(rows, node)
-      await require_workspace_actor(actor, descendants.some(row => Boolean(row.is_private) || attachment_path_is_private(row.file_name)) || (command.operation === 'set_private'), connection)
+      await require_workspace_actor(actor, connection)
       const ids = new Set(descendants.map(row => Number(row.id)))
       const protected_source = (id: unknown) => command.operation === 'delete' ? ids.has(Number(id)) : Number(id) === Number(node.id)
       if (reservations.some(item => protected_source(item.source_attachment_id) || protected_source(item.replacement_attachment_id) || (command.operation === 'delete' && ids.has(Number(item.target_parent_id)))))
@@ -180,7 +180,7 @@ export async function execute_workspace_command(actor: number, command: Workspac
       }
       else {
         const effective_private = attachment_path_is_private(resolved.path)
-        await require_workspace_actor(actor, effective_private, connection)
+        await require_workspace_actor(actor, connection)
         const merge_into = node.is_folder
           ? rows.find(row => row.is_folder && row.id !== node.id && Number(row.parent_id) === Number(destination.id) && row.name_key === attachment_name_key(attachment_base_name(resolved.path)))
           : undefined

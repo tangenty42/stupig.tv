@@ -295,8 +295,8 @@ it('rejects publishing a malformed private region even with a lint directive', a
   const markdown = '---\ntitle: new-story # suppress: E24 E28\n---\n\n<good>\nPRIVATE_TEXT\n'
   const error = { statusCode: 400, message: expect.stringContaining('good') }
 
-  await expect(create_story(7, markdown, true)).rejects.toMatchObject(error)
-  await expect(update_story(1, markdown, 9, true)).rejects.toMatchObject(error)
+  await expect(create_story(7, markdown)).rejects.toMatchObject(error)
+  await expect(update_story(1, markdown, 9)).rejects.toMatchObject(error)
 
   expect(mocks.execute.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_stories\b/.test(sql))).toBe(false)
   expect(mocks.commit).not.toHaveBeenCalled()
@@ -310,8 +310,8 @@ it.each([
   const source = `---\ntitle: new-story\n---\n${body}`
   const error = { statusCode: 400, message }
 
-  await expect(create_story(7, source, true)).rejects.toMatchObject(error)
-  await expect(update_story(1, source, 9, true)).rejects.toMatchObject(error)
+  await expect(create_story(7, source)).rejects.toMatchObject(error)
+  await expect(update_story(1, source, 9)).rejects.toMatchObject(error)
   expect(mocks.execute.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_stories\b/.test(sql))).toBe(false)
   expect(mocks.commit).not.toHaveBeenCalled()
 })
@@ -339,8 +339,8 @@ describe('story publication', () => {
     if (! time)
       mocks.story.markdown = markdown
     mocks.story.body_revision = '9007199254740993'
-    expect(await create_story(7, markdown, true)).toBe(2)
-    await update_story(1, markdown, 9, true)
+    expect(await create_story(7, markdown)).toBe(2)
+    await update_story(1, markdown, 9)
     const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
     expect(inserted[1].slice(5, 7)).toEqual([precision, JSON.stringify(dates)])
@@ -364,8 +364,8 @@ describe('story publication', () => {
     }
     vi.mocked(replay_locked_references).mockResolvedValueOnce(replay).mockResolvedValueOnce(replay)
 
-    expect(await create_story(7, submitted, true)).toBe(2)
-    await expect(update_story(1, submitted, 9, true)).resolves.toMatchObject({ markdown: published, revision: 10 })
+    expect(await create_story(7, submitted)).toBe(2)
+    await expect(update_story(1, submitted, 9)).resolves.toMatchObject({ markdown: published, revision: 10 })
 
     expect(vi.mocked(replay_locked_references).mock.calls.map(([, , markdown]) => markdown)).toEqual([submitted, submitted])
     const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
@@ -397,7 +397,7 @@ describe('story publication cover access', () => {
   it.each(['DOCS.GOOD/COVER.PNG.GOOD', 'docs.good/photo.png'])('rejects the confidential attachment named by the cover (%s)', async (path) => {
     const markdown = `---\ntitle: story\ncover: att://${path}\n---\n<p>正文</p>`
 
-    await expect(update_story(1, markdown, 9, true)).rejects.toMatchObject({ statusCode: 400, message: private_cover_error_message })
+    await expect(update_story(1, markdown, 9)).rejects.toMatchObject({ statusCode: 400, message: private_cover_error_message })
     expect(mocks.execute.mock.calls.some(([sql]) => sql.startsWith('UPDATE content_stories'))).toBe(false)
     expect(mocks.commit).not.toHaveBeenCalled()
     expect(mocks.rollback).toHaveBeenCalledOnce()
@@ -409,7 +409,7 @@ describe('story publication cover access', () => {
   ])('publishes a readable cover ($link)', async ({ link, version }) => {
     const markdown = `---\ntitle: story\ncover: ${link}\n---\n<p>正文</p>`
 
-    await expect(update_story(1, markdown, 9, true)).resolves.toMatchObject({ revision: 10 })
+    await expect(update_story(1, markdown, 9)).resolves.toMatchObject({ revision: 10 })
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
     expect(updated[1][5]).toBe(version)
     expect(mocks.commit).toHaveBeenCalledOnce()

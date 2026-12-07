@@ -259,10 +259,7 @@ function reference_review_token(story_id: number, markdown: string, publication_
   return createHash('sha256').update(JSON.stringify([story_id, markdown, publication_revision, baseline.base_namespace_revision, baseline.base_title_revision, namespace_revision, title_revision])).digest('hex')
 }
 
-export async function create_story(created_by: number, markdown: string, can_private: boolean, base_title_revision: number | null = null, confirm_reference_history?: string, transaction?: StoryTransaction) {
-  if (! can_private && has_private_story_html(markdown)) {
-    throw new ApiError(403, '内容包含机密内容，你没有机密内容的编辑权限')
-  }
+export async function create_story(created_by: number, markdown: string, base_title_revision: number | null = null, confirm_reference_history?: string, transaction?: StoryTransaction) {
   const owned_connection = transaction ? null : await db.getConnection()
   const connection = transaction?.connection ?? owned_connection!
   let story_id: number
@@ -304,7 +301,7 @@ export async function create_story(created_by: number, markdown: string, can_pri
 }
 
 /** Save under title then scope locks; mechanical changes never consume body revisions. */
-export async function update_story(id: number, markdown: string, base_revision: number, can_private: boolean, baseline: ContentReferenceBaseline = { base_namespace_revision: null, base_title_revision: null }, confirm_reference_history?: string, transaction?: StoryTransaction) {
+export async function update_story(id: number, markdown: string, base_revision: number, baseline: ContentReferenceBaseline = { base_namespace_revision: null, base_title_revision: null }, confirm_reference_history?: string, transaction?: StoryTransaction) {
   const owned_connection = transaction ? null : await db.getConnection()
   const connection = transaction?.connection ?? owned_connection!
   const rewritten_referrers: number[] = []
@@ -324,8 +321,6 @@ export async function update_story(id: number, markdown: string, base_revision: 
         throw new ApiError(404, '档案不存在或已被删除')
       if (story.revision !== base_revision)
         throw new ApiError(409, '档案已被其他编辑更新，请先处理版本冲突')
-      if (! can_private && (has_private_story_html(markdown) || has_private_story_html(story.markdown)))
-        throw new ApiError(403, '内容包含机密内容，你没有机密内容的编辑权限')
       const replayed = await replay_locked_references(connection, id, markdown, baseline, title_namespace)
       const review_token = reference_review_token(id, submitted_markdown, base_revision, baseline, replayed.namespace_revision, title_namespace.revision)
       if ((replayed.baseline_unavailable.namespace || replayed.baseline_unavailable.title) && confirm_reference_history !== review_token)
@@ -394,8 +389,7 @@ export async function delete_story(id: number, actor_id: number, transaction?: S
     const [stories] = await connection.execute<StoryRow[]>('SELECT id, title, markdown FROM content_stories WHERE id = ? FOR UPDATE', [id])
     if (! stories[0])
       throw new ApiError(404, '档案不存在或已被删除')
-    const [private_files] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_story_attachments WHERE story_id = ? AND is_private = 1 LIMIT 1', [id])
-    await require_workspace_actor(actor_id, has_private_story_html(stories[0].markdown) || private_files.length > 0, connection)
+    await require_workspace_actor(actor_id, connection)
     const { rows: active, expired_sessions } = await active_reservations(connection, id)
     if (active.length)
       throw new ApiError(409, '档案还有未完成的上传，请先取消或完成')

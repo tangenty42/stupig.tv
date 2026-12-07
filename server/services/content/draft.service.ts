@@ -178,7 +178,7 @@ export async function command_draft(actor: AuthUser, input: DraftCommand): Promi
       if (receipt.ok && ['publish', 'reset'].includes(input.kind) && input.expected_revision !== Number(row.draft_revision))
         receipt = { ... receipt, ok: false, error: 'snapshot_changed', message: '云端草稿已变化，请重新核对后操作' }
       if (receipt.ok && input.kind === 'publish') {
-        const story_id = row.story_id ?? await create_story(actor.id, row.markdown, true, row.title_revision, undefined, { connection, title: title! })
+        const story_id = row.story_id ?? await create_story(actor.id, row.markdown, row.title_revision, undefined, { connection, title: title! })
         if (row.story_id === null) {
           receipt = { ... receipt, story_id, main_revision: 1 }
         }
@@ -186,7 +186,7 @@ export async function command_draft(actor: AuthUser, input: DraftCommand): Promi
           const [mains] = await connection.execute<RowDataPacket[]>('SELECT revision FROM content_stories WHERE id = ? FOR UPDATE', [row.story_id])
           if (Number(mains[0]!.revision) !== Number(row.published_main_revision))
             throw new ApiError(409, '正式正文与草稿发布基线不一致，请联系管理员')
-          const result = await update_story(Number(row.story_id), row.markdown, Number(row.published_main_revision), true, { base_namespace_revision: Number(row.namespace_revision), base_title_revision: Number(row.title_revision) }, undefined, { connection, title: title! })
+          const result = await update_story(Number(row.story_id), row.markdown, Number(row.published_main_revision), { base_namespace_revision: Number(row.namespace_revision), base_title_revision: Number(row.title_revision) }, undefined, { connection, title: title! })
           receipt = { ... receipt, main_revision: result.revision }
         }
         await connection.execute(`UPDATE content_story_drafts d JOIN content_stories s ON s.id = ?
