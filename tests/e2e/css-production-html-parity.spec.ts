@@ -460,7 +460,7 @@ test('HTML preview insets caption content and separates card captions from their
   await expect(page).toHaveURL(/#captioned-file$/u)
 })
 
-test('HTML preview keeps the same image and permission fallback layout as Markdown', async ({ page }, info) => {
+test('STML draft and HTML previews keep the same image and permission fallback layout', async ({ page }, info) => {
   test.skip(! info.config.metadata.productionCss, 'Run with tests/css-production.config.ts')
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="90"><rect width="180" height="90" fill="#529967"/></svg>'
   await page.route('https://example.test/parity/ok.png', route => route.fulfill({ contentType: 'image/svg+xml', body: svg }))
@@ -510,7 +510,7 @@ test('HTML preview keeps the same image and permission fallback layout as Markdo
         })
       }
       const baseline = await capture()
-      await info.attach(`markdown-${theme}-${width}`, { body: await root.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
+      await info.attach(`stml-${theme}-${width}`, { body: await root.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
       await page.getByTestId('use-html').click()
       expect(await capture()).toEqual(baseline)
       await info.attach(`html-${theme}-${width}`, { body: await root.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
@@ -612,7 +612,7 @@ test('HTML iframe cards keep the same 16:9 frame with a centered unavailable pla
   }
 })
 
-for (const renderer of ['markdown', 'html']) {
+for (const renderer of ['draft', 'html']) {
   test(`${renderer} story reference covers retain their dimensions when the image request fails`, async ({ page }, info) => {
     test.skip(! info.config.metadata.productionCss, 'Run with tests/css-production.config.ts')
     await page.setViewportSize({ width: 760, height: 1700 })

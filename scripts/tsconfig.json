@@ -18,6 +18,7 @@
     "types": ["node"],
     "allowImportingTsExtensions": true,
     "strict": true,
+    "noEmit": true,
     "skipLibCheck": true
   },
   // 收维护工具与版本化 TS 迁移；被 import 的 server 模块由 paths 解析并作为依赖

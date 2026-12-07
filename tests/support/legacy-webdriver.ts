@@ -94,10 +94,13 @@ export async function legacy_browser(engine: string, artifacts: string) {
           // normal input events rather than Element Clear's DOM mutation.
           await call('POST', `/session/${session}/element/${encodeURIComponent(element)}/click`, {})
           await call('POST', `/session/${session}/element/${encodeURIComponent(element)}/value`, { text: '\uE009a\uE000\uE003' })
+          // STML auto-closes tags and continues YAML lists per keystroke, so
+          // per-character entry corrupts whole-document text and stalls long
+          // input under emulation. Paste as one native input event instead.
+          await execute('arguments[0].focus(); document.execCommand("insertText", false, arguments[1])', [node, text])
+          return
         }
-        else {
-          await call('POST', `/session/${session}/element/${encodeURIComponent(element)}/clear`, {})
-        }
+        await call('POST', `/session/${session}/element/${encodeURIComponent(element)}/clear`, {})
         // Bulk historical Send Keys loses form characters and stalls long
         // documents. Yield between native edits, preserving the full text.
         for (const character of text)

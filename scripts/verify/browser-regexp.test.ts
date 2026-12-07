@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import legacy from '@vitejs/plugin-legacy'
 import { transform } from 'esbuild'
@@ -25,8 +25,9 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
   const directory = await mkdtemp(prefix)
   try {
     const entry = join(directory, 'entry.mjs')
-    const emoji_matcher = await readFile(new URL('../../app/features/content/markdown/editor/emoji-boundaries.mjs', import.meta.url), 'utf8')
-    await writeFile(entry, `${emoji_matcher}\n${String.raw`globalThis.result = [[...match_emoji(input.text)].map(match => [match.index, match[0]]), /^[\p{Mark}\p{Control}]+$/v.test(input.combining)]`}`)
+    const matcher_path = relative(directory, resolve('app/features/content/markdown/editor/emoji-boundaries.mjs')).replaceAll('\\', '/')
+    const spacing_path = relative(directory, resolve('packages/stml/src/card-spacing.ts')).replaceAll('\\', '/')
+    await writeFile(entry, `import { match_emoji } from '${matcher_path}'\nimport { emoji } from '${spacing_path}'\nglobalThis.result = [[...match_emoji(input.text)].map(match => [match.index, match[0]]), emoji.test('👨‍👩‍👧‍👦'), emoji.test(input.combining)]`)
     const bundles = await build({
       configFile: false,
       logLevel: 'silent',
@@ -56,7 +57,7 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
         System: { register(_dependencies: string[], declare: () => { execute: () => void }) { declare().execute() } },
       }
       runInNewContext(compiled.code, context, { timeout: 1000 })
-      expect(context.result).toEqual([[[1, '👨‍👩‍👧‍👦'], [14, '1️⃣'], [17, '🇨🇳']], true])
+      expect(context.result).toEqual([[[1, '👨‍👩‍👧‍👦'], [14, '1️⃣'], [17, '🇨🇳']], true, false])
     }
   }
   finally {

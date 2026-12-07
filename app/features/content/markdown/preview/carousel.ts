@@ -19,9 +19,9 @@ export function create_carousel_snapshot_store() {
 
 // Preview patches and remounts can replace a carousel; without a
 // snapshot each keystroke would reset scroll position, nav visibility, and
-// the dismissed first-scroll hint, flickering the buttons. Keyed by content
-// so entries match the same carousel across re-renders. Bound retention as
-// editing ordinary text produces new content keys.
+// the dismissed first-scroll hint, flickering the buttons. Vue callers pass
+// a serialized source path and node; the legacy DOM renderer derives identity
+// from content. Bound retention as editing produces new keys.
 const carousel_snapshots = create_carousel_snapshot_store()
 const carousel_snapshot_limit = 32
 
@@ -46,10 +46,6 @@ function carousel_content_identity(node: Node): unknown {
   return [element.tagName, attributes, Array.from(element.childNodes, carousel_content_identity).filter(value => value !== null)]
 }
 
-function carousel_key(carousel: HTMLElement) {
-  return JSON.stringify(carousel_content_identity(carousel))
-}
-
 function update_carousel_navs(carousel: HTMLElement, prev: HTMLElement, next: HTMLElement) {
   const max_left = carousel.scrollWidth - carousel.clientWidth
   const prev_on = carousel.scrollLeft > 1
@@ -69,7 +65,7 @@ function carousel_fade_width(shell: HTMLElement) {
   return Number.parseFloat(raw) || 0
 }
 
-export function setup_carousel(carousel: HTMLElement, snapshots = carousel_snapshots) {
+export function setup_carousel(carousel: HTMLElement, snapshots = carousel_snapshots, snapshot_key?: string) {
   const shell = carousel.closest<HTMLElement>('.carousel-shell')
   if (! shell || shell.dataset.wired) {
     return
@@ -81,7 +77,7 @@ export function setup_carousel(carousel: HTMLElement, snapshots = carousel_snaps
   shell.dataset.wired = 'true'
   let active = true
   let initialized = false
-  const key = carousel_key(carousel)
+  const key = snapshot_key ?? JSON.stringify(carousel_content_identity(carousel))
   const snapshot = snapshots.get(key)
   let restore_left = snapshot?.left ?? 0
   let frame: number | undefined

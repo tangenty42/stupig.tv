@@ -9,7 +9,7 @@
       <MyImagePreview v-model:visible="large_preview" :images="[large_preview_source]" />
     </ClientOnly>
     <div class="h-[4000px]" aria-hidden="true" />
-    <MyContentMarkdownPreview markdown="![Lazy body](att://lazy.png)" :attachments="lazy_attachments" can-read-private />
+    <MyContentHtmlDraftPreview :source="lazy_source" :attachments="lazy_attachments" :folders="[]" :stories="[]" :public-view="false" />
   </section>
   <section v-else class="p-4">
     <button data-testid="layout-theme" @click="color_mode.preference = color_mode.value === 'dark' ? 'light' : 'dark'">
@@ -19,7 +19,7 @@
       重新挂载
     </button>
     <div data-testid="layout-preview" :style="{ width: narrow ? '288px' : '640px', maxWidth: '100%' }">
-      <MyContentMarkdownPreview v-if="visible" :markdown="layout_markdown" :attachments="attachments" :stories="stories" :folders="['empty']" can-read-private folder-openable />
+      <MyContentHtmlDraftPreview v-if="visible" :source="nested_links_fixture ? nested_links_source : spacing_fixture ? spacing_source : source" :attachments="attachments" :stories="stories" :folders="['empty']" :public-view="false" />
     </div>
     <button data-testid="layout-narrow" @click="narrow = ! narrow">
       切换窄屏
@@ -57,73 +57,71 @@ const large_preview_source = useRoute().query.preview === 'fade'
 const lqip = 'data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCEAHUh/9k='
 const loading_story = { ... stories[0]!, title: 'Loading list cover', cover: '/api/e2e-css-image?name=lqip-cover', cover_image: { ... image, lqip } }
 const lazy_attachments = [{ ... attachments[0]!, file_name: 'lazy.png', url: '/api/e2e-css-image?name=lazy-body', is_private: true }]
-const spacing_markdown = `
-[\`测试\`](att://one.txt)
-[](att://${wide_file})
+const lazy_source = '<image-card src="att://lazy.png" alt="Lazy body" />'
+const spacing_source = `
+<p><link-card src="att://one.txt"><code>测试</code></link-card><file-card src="att://${wide_file}" /></p>
 
-[${'长链接在正文内应当随着内容折行'.repeat(16)}](att://two.txt)
+<p><link-card src="att://two.txt">${'长链接在正文内应当随着内容折行'.repeat(16)}</link-card></p>
 
-Unwrapped media ![](att://public.png) [](att://one.txt)
+<p>Unwrapped media <image-card src="att://public.png" /><file-card src="att://one.txt" /></p>
 
-![](att://denied.png) ![](att://denied.png) ![](att://denied.png)
+<p><image-card src="att://denied.png" /> <image-card src="att://denied.png" /> <image-card src="att://denied.png" /></p>
 
-<carousel>
-[第一项](att://one.txt)[](att://two.txt)
-[](att://three.txt)
-</carousel>
+<carousel><file-card src="att://one.txt" /><file-card src="att://two.txt" /> <file-card src="att://three.txt" /></carousel>
 
 <carousel>
-[](att://one.txt)
-111
-222
-333
-
-## 轮播里的标题
-
-- 列表甲
-- 列表乙
-
-> 轮播里的引用
-
-| 名称 | 数量 |
-| --- | --- |
-| 表格甲 | 1 |
-
-\`\`\`txt
-轮播里的代码
-\`\`\`
-
-<carousel>
-内层轮播 [](att://four.txt) [](att://five.txt) [](att://six.txt)
-</carousel>
+<file-card src="att://one.txt" />
+<p>111<br>222<br>333</p>
+<h2>轮播里的标题</h2>
+<ul><li>列表甲</li><li>列表乙</li></ul>
+<blockquote><p>轮播里的引用</p></blockquote>
+<table><tbody><tr><td>表格甲</td><td>1</td></tr></tbody></table>
+<pre><code>轮播里的代码</code></pre>
+<carousel><p>内层轮播</p><file-card src="att://four.txt" /><file-card src="att://five.txt" /><file-card src="att://six.txt" /></carousel>
 </carousel>
 
-起始 <carousel id="inline-carousel-fixture" class="author-carousel" title="A > B" style="width: 180px">[](att://four.txt) [](att://five.txt) [](att://six.txt)</carousel> 结尾
+<p>起始 <carousel id="inline-carousel-fixture" class="author-carousel" title="A > B"><file-card src="att://four.txt" /><file-card src="att://five.txt" /><file-card src="att://six.txt" /></carousel> 结尾</p>
 `
-const markdown = `# Markdown layout
+const source = `<h1>STML layout</h1>
 
-Before **normal prose**.
+<p>Before <strong>normal prose</strong>.</p>
 
 <carousel>
-![Public **caption**](att://public.png) [](att://restricted.txt.good) [](att://restricted.txt) [](att://empty) [](content://Known) ![Private caption](att://private.png) ![Denied caption](att://denied.png) ![Redacted caption](att://redacted.png) ![Player caption](https://player.bilibili.com/player.html?bvid=fixture)
+  <image-card src="att://public.png">Public <strong>caption</strong></image-card>
+  <file-card src="att://restricted.txt.good" />
+  <file-card src="att://restricted.txt" />
+  <file-card src="att://empty" />
+  <story-card src="content://Known" />
+  <image-card src="att://private.png">Private caption</image-card>
+  <image-card src="att://denied.png">Denied caption</image-card>
+  <image-card src="att://redacted.png">Redacted caption</image-card>
+  <iframe-card src="https://player.bilibili.com/player.html?bvid=fixture">Player caption</iframe-card>
 </carousel>
 
-after *normal prose*.
+<p>after <em>normal prose</em>.</p>
 
-[Private ordinary link](att://restricted.txt.good) [Redacted ordinary link](att://restricted.txt) [Public ordinary link](att://one.txt)
+<p>
+  <link-card src="att://restricted.txt.good">Private ordinary link</link-card>
+  <link-card src="att://restricted.txt">Redacted ordinary link</link-card>
+  <link-card src="att://one.txt">Public ordinary link</link-card>
+</p>
 
-Inline prose ![Inline caption](att://public.png) stays outside the strip and wraps normally across the available width.
+<p>Inline prose <image-card src="att://public.png">Inline caption</image-card> stays outside the strip and wraps normally across the available width.</p>
 
 <carousel>
-[](att://one.txt) [](att://two.txt) [](att://private-note.txt.good) [](att://three.txt)
+  <file-card src="att://one.txt" />
+  <file-card src="att://two.txt" />
+  <file-card src="att://private-note.txt.good" />
+  <file-card src="att://three.txt" />
 </carousel>
 
 <carousel>
-[](att://four.txt) [](att://five.txt) [](att://six.txt)
+  <file-card src="att://four.txt" />
+  <file-card src="att://five.txt" />
+  <file-card src="att://six.txt" />
 </carousel>
 `
-const nested_links_markdown = '[**外层标题** [内层链接](att://private.png) 外层说明](att://public.png)'
-const layout_markdown = nested_links_fixture ? nested_links_markdown : spacing_fixture ? spacing_markdown : markdown
+const nested_links_source = '<p><link-card src="att://public.png"><strong>外层标题</strong> <link-card src="att://private.png">内层链接</link-card> 外层说明</link-card></p>'
 
 async function remount() {
   visible.value = false
@@ -131,3 +129,9 @@ async function remount() {
   visible.value = true
 }
 </script>
+
+<style scoped>
+:deep(.author-carousel) {
+  width: 180px;
+}
+</style>

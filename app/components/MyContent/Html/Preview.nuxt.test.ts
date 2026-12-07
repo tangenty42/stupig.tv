@@ -484,6 +484,34 @@ it('emits body-line anchors for a whole carousel and keeps source positions out 
   }
 })
 
+it('restores identical carousels independently after the preview remounts', async () => {
+  const carousel = '<carousel><span>相同</span><span>另一项</span></carousel>'
+  const viewFor = (revision: number) => projectContentHtml(parseArchive(`${prefix}<h1>重挂</h1>\n${carousel}\n${carousel}\n<p>Revision ${revision}</p>`), { canReadPrivate: true })!
+  const mount = (revision: number) => mountSuspended(Preview, { props: { view: viewFor(revision) } })
+  const original = await mount(0)
+  try {
+    const strips = original.findAll('.image-carousel')
+    for (const [index, left] of [420, 125].entries()) {
+      strips[index]!.element.scrollLeft = left
+      await strips[index]!.trigger('scroll')
+    }
+    await original.setProps({ view: viewFor(1) })
+  }
+  finally {
+    original.unmount()
+  }
+
+  const restored = await mount(1)
+  try {
+    const strips = restored.findAll('.image-carousel')
+    expect(strips.map(strip => strip.element.scrollLeft)).toEqual([420, 125])
+    expect(restored.findAll('.carousel-next[data-hint]')).toHaveLength(0)
+  }
+  finally {
+    restored.unmount()
+  }
+})
+
 it('renders carousel prose and block items with gaps only between items', async () => {
   const source = `${prefix}<carousel> <p><em>一</em> 二</p><image-card src="https://example.test/a.png"></image-card><blockquote><p>三</p></blockquote> </carousel>`
   const view = projectContentHtml(parseArchive(source), { canReadPrivate: true, source })!

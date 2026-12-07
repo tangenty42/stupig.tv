@@ -11,7 +11,7 @@
       {{ confirmed ? 'confirmed' : 'pending' }}
     </p>
     <Paginator v-model:first="first" :rows="5" :total-records="25" />
-    <MyContentMarkdownPreview :markdown="markdown" />
+    <MyContentHtmlDraftPreview :source="source" :attachments="[]" :folders="[]" :stories="[]" :public-view="false" />
   </section>
 </template>
 
@@ -22,7 +22,7 @@ const dialog_loaded = ref(false)
 const confirmed = ref(false)
 const first = ref(0)
 const { confirm_require } = useMyConfirm()
-const markdown = Array.from({ length: 6 }, (_, index) => `${'#'.repeat(index + 1)} Production heading ${index + 1}\n\n${'Production paragraph.\n\n'.repeat(8)}`).join('\n\n')
+const source = Array.from({ length: 6 }, (_, index) => `<h${index + 1}>Production heading ${index + 1}</h${index + 1}>\n\n${'<p>Production paragraph.</p>\n\n'.repeat(8)}`).join('\n\n')
 
 onMounted(() => mounted.value = true)
 

@@ -75,7 +75,7 @@ export function lintProseSpacing(
       const right = first.grapheme
       // Keep a separator when deleting it would form a different glyph or flag.
       const joinsGraphemes = nearEmoji && left !== undefined && right !== undefined
-        && graphemes.segment(left + right).containing(left.length)?.index !== left.length
+        && graphemes().segment(left + right).containing(left.length)?.index !== left.length
       let keep = (! nearPunctuation && ! nearEmoji) || joinsGraphemes || flow.spaces.some(run => run.carouselGap)
       const boundary = nearPunctuation ? 'punctuation' : nearEmoji ? 'emoji' : undefined
       for (const run of flow.spaces) {
@@ -104,7 +104,7 @@ export function lintProseSpacing(
     function flushVisible() {
       if (! visible)
         return
-      const segments = graphemes.segment(visible)
+      const segments = graphemes().segment(visible)
       encounter(flow, textEdge(visible, segments, 0), textEdge(visible, segments, visible.length - 1))
       visible = ''
     }

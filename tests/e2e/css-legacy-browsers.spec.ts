@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 import { check_css_media } from '../support/css-media'
 import { legacy_browser } from '../support/legacy-webdriver'
 
-test('minimum legacy engine edits real Markdown, switches themes and opens the user menu', async ({ baseURL }, info) => {
+test('minimum legacy engine edits real STML, switches themes and opens the user menu', async ({ baseURL }, info) => {
   test.skip(! ['chromium80', 'firefox78'].includes(info.project.name), 'Run with tests/css-legacy.config.ts')
   // Three page loads and per-character native editing run under x64 emulation.
   test.setTimeout(300_000)
@@ -31,12 +31,12 @@ test('minimum legacy engine edits real Markdown, switches themes and opens the u
     expect(command_style.background).toBe('rgba(0, 0, 0, 0)')
     expect(command_style.color).toBe(command_style.dark ? 'rgb(226, 232, 240)' : 'rgb(30, 41, 59)')
     await writeFile(info.outputPath('command-style.json'), JSON.stringify(command_style, null, 2))
-    await test.step('load an interactive Markdown editor', async () => {
+    await test.step('load an interactive STML editor', async () => {
       await browser.navigate(`${baseURL}/content/new/edit`)
       await expect.poll(() => browser.execute('return !!window.__STUPIG_E2E_READY__?.() && !document.querySelector("#app-loading-mask") && !!document.querySelector(".cm-content[contenteditable=true]")')).toBe(true)
     })
-    const markdown = `---\ntitle: Legacy CSS draft\nlabel: #人上人\ntime: 2026/10/29\n---\n\n# Legacy chapter\n\n## Legacy section\n\n${Array.from({ length: 25 }, (_, index) => `Legacy paragraph ${index}`).join('\n\n')}`
-    await test.step('replace the document using native input', () => browser.fill('.cm-content[contenteditable="true"]', markdown))
+    const source = `---\ntitle: Legacy CSS draft\nlabels:\n  - /人上人\ntime: 2026/10/29\n---\n\n<h1>Legacy chapter</h1>\n\n<h2>Legacy section</h2>\n\n${Array.from({ length: 25 }, (_, index) => `<p>Legacy paragraph ${index}</p>`).join('\n\n')}`
+    await test.step('replace the document using native input', () => browser.fill('.cm-content[contenteditable="true"]', source))
     await browser.click('button[aria-label="全屏编辑"]')
     await expect.poll(() => browser.execute('return document.querySelector(".editor-fullscreen .story-body h2")?.textContent')).toBe('Legacy section')
     const appearance = () => browser.execute('return {body:getComputedStyle(document.body).backgroundColor,overlay:getComputedStyle(document.querySelector(".editor-fullscreen")).backgroundColor,pane:getComputedStyle(document.querySelector(".editor-text-pane")).backgroundColor}')

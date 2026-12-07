@@ -22,24 +22,28 @@ async function mount_probe(page: Page, mode: Mode | 'application', output: Outpu
   await page.waitForFunction(() => window.__CSS_OFFICIAL_API_PROBE__?.ready)
 }
 
-test('story grammar highlights Setext headings and extended tables in both themes after editing', async ({ page }) => {
+test('STML grammar highlights headings, tables and front matter in both themes after editing', async ({ page }) => {
   await mount_probe(page, 'application', 'minified')
-  const source = '---\ntitle: 元数据\ntime: 2026/11/02\n---\n\n下划线标题\n===\n\n| 表头 | 文件 |\n| --- | --- |\n| 合并 ||\n[表格说明]\n\n正文'
-  await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_markdown(source), source)
+  const source = '---\ntitle: 元数据\nlabels:\n  - /置顶\ntime: 2026/11/02\n---\n\n<h1>STML 标题</h1>\n\n<table><thead><tr><th>表头</th><th>文件</th></tr></thead><tbody><tr><td colspan="2">合并</td></tr></tbody></table>\n\n<p>正文</p>'
+  await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_source(source), source)
   const editor = page.locator('#project-editor .cm-editor')
   const lines = editor.locator('.cm-line')
-  const heading = lines.filter({ hasText: '下划线标题' }).locator('span').first()
-  const header = lines.filter({ hasText: '表头' }).locator('span').filter({ hasText: '表头' })
-  const body = lines.filter({ hasText: '正文' })
+  const heading = lines.filter({ hasText: '<h1>STML 标题</h1>' }).locator('span').filter({ hasText: /^h1$/u }).first()
+  const header = lines.filter({ hasText: '<th>表头</th>' }).locator('span').filter({ hasText: /^th$/u }).first()
+  const body = lines.filter({ hasText: '<p>正文</p>' })
+  const metadata = lines.filter({ hasText: 'title: 元数据' }).locator('.cm-story-html-metadata-key')
   const text_colors = () => Promise.all([editor, heading].map(locator => locator.evaluate(node => getComputedStyle(node).color)))
+  const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color)
   const font_weight = (locator: Locator) => locator.evaluate(node => Number(getComputedStyle(node).fontWeight))
   const light_colors = await text_colors()
   for (const dark of [false, true]) {
     await page.evaluate(dark => window.__CSS_OFFICIAL_API_PROBE__.set_dark(dark), dark)
-    const body_weight = await font_weight(body)
-    await expect.poll(() => font_weight(heading)).toBeGreaterThan(body_weight)
-    await expect.poll(() => font_weight(header)).toBeGreaterThan(body_weight)
+    const body_color = await color(body)
+    await expect.poll(() => color(heading)).not.toBe(body_color)
+    await expect.poll(() => color(header)).not.toBe(body_color)
+    expect(await font_weight(metadata)).toBeGreaterThan(await font_weight(body))
     await expect(lines.filter({ hasText: '元数据' })).toHaveText('title: 元数据')
+    await expect(lines.filter({ hasText: '- /置顶' }).locator('.cm-story-html-metadata-sequence')).toHaveCount(1)
   }
   const [dark_text, dark_heading] = await text_colors()
   expect(dark_text).not.toBe(light_colors[0])
@@ -57,9 +61,9 @@ test('story grammar highlights Setext headings and extended tables in both theme
   await expect.poll(text_colors).toEqual(light_colors)
   expect(await style_counts()).toEqual(warmed_styles)
 
-  await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_markdown(source.replace('\n===', '\n普通文本')), source)
-  await expect(lines.filter({ hasText: '下划线标题' })).toHaveText('下划线标题')
-  await expect(lines.filter({ hasText: '下划线标题' }).locator('span')).toHaveCount(0)
+  await page.evaluate(source => window.__CSS_OFFICIAL_API_PROBE__.set_source(source.replace('<h1>STML 标题</h1>', '普通文本')), source)
+  await expect(lines.filter({ hasText: '普通文本' })).toHaveText('普通文本')
+  await expect(lines.filter({ hasText: '普通文本' }).locator('span')).toHaveCount(0)
 })
 
 for (const mode of modes) {
