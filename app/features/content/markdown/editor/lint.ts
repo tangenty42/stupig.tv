@@ -5,10 +5,8 @@ import type { Diagnostic } from '@codemirror/lint'
 import type { Text } from '@codemirror/state'
 import type { ContentMarkdownConfig } from '@shared/content-markdown'
 import type { Configuration as MarkdownlintConfiguration } from 'markdownlint'
-import type { LintListItem } from './diagnostics'
 import { parse_story_markdown } from '@shared/content-markdown'
 import { build_html_diagnostics } from '@shared/html-lint'
-import { create_story_lint } from './diagnostics'
 import { inline_spacing_diagnostics } from './inline-spacing-lint'
 import { editor_markdown_lang } from './language'
 import { lint as markdownlint } from './markdownlint'
@@ -102,8 +100,4 @@ export function build_diagnostics(doc_text: string, doc: Text, content_markdown_
   }
 
   return diagnostics
-}
-
-export function create_markdown_lint(get_config: () => ContentMarkdownConfig, on_issues: (items: LintListItem[]) => void) {
-  return create_story_lint(state => build_diagnostics(state.doc.toString(), state.doc, get_config()), on_issues)
 }
