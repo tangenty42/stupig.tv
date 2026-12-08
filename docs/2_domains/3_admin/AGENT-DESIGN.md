@@ -21,7 +21,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | [features/admin/users.ts](../../../app/features/admin/users.ts) | `useAdminUsers()` 负责列表查询和各项操作 |
 | [admin-command.ts](../../../server/shared/admin-command.ts) | 命令栏和元数据接口共用的命令、SQL 关键字 |
 | [features/admin/status.ts](../../../app/features/admin/status.ts) | `useAdminBackgroundStatus()` 取后台状态；任务的名字和顺序、合计、归类、用时和相对时间的写法 |
-| [features/admin/storage-audit.ts](../../../app/features/admin/storage-audit.ts) | `useAdminStorageFindings()` 取异常明细并翻页；各种异常的名字、颜色和处置提示 |
+| [features/admin/storage-audit.ts](../../../app/features/admin/storage-audit.ts) | `useAdminStorageFindings()` 取异常明细并翻页；各种异常的名字和颜色 |
 | [require-admin-auth.ts](../../../app/middleware/require-admin-auth.ts) | 没有『控制台·只读』以上权限时跳回首页 |
 | [MyProfileHoverCard.vue](../../../app/components/MyProfileHoverCard.vue) | 顶栏用户菜单里的『控制台』链接，有『控制台·只读』以上权限才显示 |
 | [admin 路由](../../../server/trpc/routers/admin.ts) | 接口 |
@@ -186,9 +186,9 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 
 状态展示遵循以下范围：
 
-- 状态只有固定字段，不带载荷、密钥、签名 URL、云端报错原文（[SID#0.1.DESIGN](../../0_overall/1_architecture/DESIGN.md) 的规定）。页面从这份快照整理概况、简短状态和供 Agent 使用的排查说明。
+- 状态只有固定字段，不带载荷、密钥、签名 URL、云端报错原文（[SID#0.1.DESIGN](../../0_overall/1_architecture/DESIGN.md) 的规定）。页面从这份快照整理概况和简短状态。
 - `process`、`observations`、`resources` 说的是应答请求的那一个进程。多实例或独立 worker 时它不是全貌，界面上写明了这一点。
-- 运行状态只供查看与复制排查说明。修复步骤见[维护补充](../../1_workflows/4_maintain/AGENT-DESIGN.md#后台任务与日常存储审计)。
+- 运行状态只供查看。异常列表提供『查看明细』入口，处置步骤见[维护补充](../../1_workflows/4_maintain/AGENT-DESIGN.md#后台任务与日常存储审计)。
 
 `interval_seconds` 取自各任务的 `sweepIntervalSeconds` 配置。状态接口与执行器注册任务都使用 `content_background_intervals()` 给出的值。
 
@@ -233,7 +233,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | `unregistered_static` | 未登记的静态文件 | 普通 |
 | `unmanaged_object` | 不归本站管的对象 | 普通 |
 
-认不出的种类用原文当名字，没有处置提示。处置提示是 [维护补充](../../1_workflows/4_maintain/AGENT-DESIGN.md#后台任务与日常存储审计)那张表的一句话版本，文字在 `storage-audit.ts` 的 `storage_audit_kinds`；以维护补充为准，改那张表时一起改。
+认不出的种类用原文当名字。控制台只显示种类的名字和颜色，不显示处置提示；处置步骤见[维护补充](../../1_workflows/4_maintain/AGENT-DESIGN.md#后台任务与日常存储审计)那张表。
 
 明细上方显示分页，沿用用户列表的页码和范围显示，每页可选 10、50、100、154800 条，默认 10 条。总数按当前桶中符合筛选的未关闭记录计算，按异常 ID 升序排列。切换类型或每页条数时回到第一页，当前页超出范围时回到末页。换页或换筛选时，等待读取期间保留结果区高度，收到结果后由外层卡片过渡到新高度。顶部标明『手动更新』和『（时长）更新』，『刷新』重读当前页。
 
@@ -266,7 +266,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | `task_cards()`、`task_backlog()` | 整理任务台账，供仪表盘使用；环节耗时用 `milliseconds_format()`、进程时长用 `duration_format()`，都来自 [time.ts](../../../app/utils/time.ts) |
 | `useAdminRelativeTime()` | 按站内共用的时钟和时区写“…前”“…后” |
 | `useAdminStorageFindings()` | 按页码、每页条数和所选类型读取异常明细；支持手动刷新 |
-| `MyAdminRunIssues`、[issues.ts](../../../app/features/admin/issues.ts) | 归集有证据的问题，生成可复制的排查说明 |
+| `MyAdminRunIssues`、[issues.ts](../../../app/features/admin/issues.ts) | 归集有证据的问题，生成标题和说明 |
 | `MyAdminRunDetails`、`MyAdminStorageFindings` | 展示仪表盘与存储审计。明细区常驻，点击读取时才挂载明细组件并开始查询 |
 | [SectionCard.vue](../../../app/components/MyAdmin/SectionCard.vue)、[RunDetailCard.vue](../../../app/components/MyAdmin/RunDetailCard.vue) | 前者供用户页及异常明细区使用，后者将仪表盘中各项的图标、三级标题、摘要和数据放进同一张卡片。卡片内容及关注列表用 [MyHeightTransition](../../../app/components/MyHeightTransition.vue) 响应高度变化 |
 

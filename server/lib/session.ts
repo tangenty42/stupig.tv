@@ -27,8 +27,8 @@ export function sign_auth_token(user_id: number) {
   )
 
   // Read `exp` back off the signed token instead of recomputing it from
-  // JWT_EXPIRES_IN_DAYS, so a token generation's stored expiry cannot drift from
-  // the JWT it belongs to.
+  // `config.app.auth.jwt.expiresInDays`, so a token generation's stored expiry
+  // cannot drift from the JWT it belongs to.
   const { exp } = verify_jwt_payload(jwt.decode(token) as jwt.JwtPayload)
 
   return { token, exp }

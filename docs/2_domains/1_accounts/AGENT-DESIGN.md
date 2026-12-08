@@ -89,7 +89,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 
 | 数据 | 存放 | 用途 |
 | --- | --- | --- |
-| 登录令牌 | cookie `stupig_session`，httpOnly、secure、SameSite=Lax | 服务端认证的唯一依据。JWT 载荷只有 `sub`（UID）和 `jti` |
+| 登录令牌 | cookie `stupig_session`，httpOnly、secure、SameSite=Lax | 服务端认证的唯一依据。应用填写 `sub`（UID）和 `jti`，签发时由库写入 `iat` 和 `exp`；校验要求四项齐全 |
 | 展示用户信息 | cookie `login`，脚本可读，JSON | 前端判断是否登录、渲染顶栏、决定入口显隐。服务端不信任它 |
 | 设备身份 | cookie `stupig_identity`，脚本可读、secure，30 天 | 验证码限流的设备维度，登录时关联到会话行 |
 | 会话与令牌代次 | 上面两张表 | 封禁、退出、过期的事实记录 |

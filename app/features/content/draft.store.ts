@@ -176,8 +176,8 @@ export function useContentDraftStore(target: string | number | null) {
         : markdown.value === previous.markdown)
       const normalized_publish = sent?.command.kind === 'publish' && result.receipt?.kind === 'publish'
         && result.receipt.seq === sent.command.seq && result.receipt.ok && markdown.value.includes('\r') && ! snapshot.markdown.includes('\r')
-      // The editor already uses LF offsets. For a legacy CRLF snapshot, apply
-      // the acknowledged publish via the model rather than its raw offsets.
+      // The editor already uses LF offsets. When the acknowledged text still
+      // carries CRLF, apply the publish via the model rather than raw offsets.
       if (unchanged && previous && markdown.value !== snapshot.markdown && apply_editor && ! normalized_publish) {
         const before = markdown.value
         let from = 0

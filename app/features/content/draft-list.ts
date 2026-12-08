@@ -1,6 +1,6 @@
 import { settings } from '@shared/settings'
 
-/** The current viewer's unpublished drafts, kept up to date by polling and notifications. */
+/** Shared unpublished drafts the viewer may edit, kept up to date by polling and notifications. */
 export function useContentDraftList() {
   const { content } = useApi()
   const { user } = useAuth()

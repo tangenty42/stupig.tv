@@ -75,7 +75,7 @@
 | 最大像素 | 24000000（`app.content.imageEditor.maxPixels`） |
 | 最多操作步数 | 200 |
 | 单笔最多点数 | 100000 |
-| 删减版最长边 | 8192 像素（`app.content.redact.maxDimension`） |
+| 可编辑图片的最长边 | 8192 像素（`app.content.redact.maxDimension`） |
 
 - 打开时以当前显示版为基底（`input_basis = 'display'`）。加载成功后，转圈用 `site-page` 的 180 毫秒淡出，工作区同时用 300 毫秒淡入。换源或关闭编辑器时立即清空旧画布。系统开启减少动态效果时直接切换，动画待人工验收。
 - 「回退」只换编辑器的基底为原图（`input_basis = 'original'`），保存前不改存储；

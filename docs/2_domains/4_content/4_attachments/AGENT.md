@@ -53,7 +53,7 @@
 | 改动 | 验证 |
 | --- | --- |
 | `Workspace.vue` 文件夹改名涉及 `.good` 时显示提醒 | 组件测试通过 |
-| 2026-11-22：[复制和插入 Markdown](AGENT-DESIGN.md#复制和插入-stml)共用引用生成；选区包含文件夹时统一选择展开方式，编辑器跟踪等待选择期间移动的落点 | 定向单测 186 项、组件测试 45 项通过；未跑浏览器验收 |
+| 2026-11-22：[复制和插入 STML](AGENT-DESIGN.md#复制和插入-stml)共用引用生成；选区包含文件夹时统一选择展开方式，编辑器跟踪等待选择期间移动的落点 | 定向单测 186 项、组件测试 45 项通过；未跑浏览器验收 |
 | `attachment_privacy` 判定删减版；`finish_namespace_change` 重算 `is_private`；上传受理按公开受理删减版名 | 新增单元测试；单元测试 1328 项通过 |
 | 服务端 `privacy-confirmation.ts` 在附件操作和上传受理中判定机密状态变化，未确认时返回 `PRIVACY_CONFIRMATION`；客户端 `PrivacyConfirm.vue` 列出变化，「继续」带 `privacy_digest` 重交；删除了客户端预测 `privacy-effects.ts` 和各对话框里的提示 | 新增 2 项服务端测试，原有服务端测试改为先确认再提交；`pnpm exec vitest run --project app --project server` 2098 项通过，4 项失败为无关的 `[trpc].test.ts`（环境）和 markdown `language.test.ts`；`MyContent` 组件测试 64 项通过；eslint 通过 |
 | `upload-admission.service.ts` 逐个报出文件夹内的问题，并返回 `group_targets`；全选跳过时跳过整个文件夹 | 新增 2 项服务端测试，56 项通过 |
@@ -99,9 +99,9 @@
 
 ### 附件上传的闲置入口
 
-- **可清理的单件受理入口。** [upload-session.service.ts:155–172、315](../../../../server/services/content/upload-session.service.ts#L155) 的 `begin` 未被应用、脚本或测试调用。公开的 [`beginUploadBatch`:45](../../../../server/trpc/routers/content.ts#L45) 走 [upload-api.service.ts:57–62](../../../../server/services/content/upload-api.service.ts#L57) 的 `admit_upload_batch`，分片阶段才调用 `initialize`。动态的 `uploads[operation]` 仅接受 `get`、`initialize`、`resume`、`seal`、`cancel`。[会话 API:81–104](../../../../server/services/content/upload-api.service.ts#L81) · [浏览器运行时:270](../../../../app/features/content/uploads/runtime.ts#L270)。可删除 `begin` 和只随它生效的工厂参数，保留现行 schema 与批量受理对单文件大小及会话过期的校验，回归受理重放、续传和替换。
-- **可清理的旧分片写入和发布函数。** [transfer-session.repository.ts:158、197](../../../../server/services/content/transfer-session.repository.ts#L158) 的 `record_transfer_part` 和 `complete_transfer_in_transaction` 的消费者仅是 [同仓库单测:3](../../../../server/services/content/transfer-session.repository.test.ts#L3)。实际续传、封口、采用走 [upload-session.service.ts:208、275、309](../../../../server/services/content/upload-session.service.ts#L208) 和 [upload-session.repository.ts:108、133](../../../../server/services/content/upload-session.repository.ts#L108)，承载分片授权核对和采用回执。可在验证现用路径后删除两函数及专测。`accept_transfer`、`claim_transfer`、`verify_transfer_attempt` 和会话、尝试、分片表仍在用，存储盘点和测试环境清理也读这些表。[受理:199](../../../../server/services/content/upload-admission.service.ts#L199) · [存储审计:124–132](../../../../server/services/storage-audit/repository.ts#L124) · [开发库清理:99](../../../../scripts/content/reset-dev.ts#L99)
-- **可清理的旧句柄键函数。** [upload-file-handle.ts:17–24](../../../../app/features/content/uploads/upload-file-handle.ts#L17) 的 `upload_source_handle_key` 生成 `<story_id>:item:<item_id>`，只有定义。现行运行时用 `<actor_id>:<scope_id>:session:<session_id>` 读写 `handleStorageName` 指定的 IndexedDB，仍支持刷新后恢复、句柄无权时重选文件。文件顶部的 `GoldenRetriever` 容量说明来自已替换的方案，现行依赖与调用中无 GoldenRetriever。可删旧键函数并给历史说明补适用时期，保留作者原话、现行键和 IndexedDB 内容。[运行时:52–90](../../../../app/features/content/uploads/runtime.ts#L52) · [配置:80](../../../../config/app-settings.yaml#L80) · [刷新续传用例](../../../../tests/e2e/content-upload-resume.spec.ts)
+- **单件受理入口已清理。** #105 删除了未被应用、脚本或测试调用的 `begin` 和只随它生效的工厂参数。公开的 `beginUploadBatch` 仍走 `admit_upload_batch`，分片阶段才调用 `initialize`；动态的 `uploads[operation]` 仍只接受 `get`、`initialize`、`resume`、`seal`、`cancel`。现行 schema 与批量受理对单文件大小和会话过期的校验保留。
+- **旧分片写入和发布函数已清理。** #106 删除了 `record_transfer_part` 和 `complete_transfer_in_transaction`，以及同仓库单测里只覆盖它们的用例。实际续传、封口、采用仍走 `upload-session.service.ts` 和 `upload-session.repository.ts`，承载分片授权核对和采用回执；`accept_transfer`、`claim_transfer`、`verify_transfer_attempt` 和会话、尝试、分片表仍在用，存储盘点和测试环境清理也读这些表。
+- **旧句柄键函数已清理。** #105 删除了只有定义的 `upload_source_handle_key`。现行运行时用 `<actor_id>:<scope_id>:session:<session_id>` 读写 `handleStorageName` 指定的 IndexedDB，仍支持刷新后恢复、句柄无权时重选文件；文件顶部的 `GoldenRetriever` 容量说明已补上适用时期，保留作者原话、现行键和 IndexedDB 内容。
 - **旧复制分支已清理。** `content_selection_markdown` 已删除，两条选区用例改测现行 `content_selection_html`，继续覆盖选区展开、去重、空文件夹和轮播分组，断言改为 HTML 卡片。`content_attachment_markdown` 与 `content_folder_markdown` 仍为冻结的旧渲染器单测保留。 [选区用例](../../../../app/features/content/attachments/drag-transfer.test.ts) · [现行复制入口](../../../../app/features/content/attachments/markdown-action.ts#L12)
 
 ### 附件兼容行为与待裁定
@@ -114,5 +114,5 @@
 
 ### 附件上传说明
 
-- **修正 20 GiB 的单位对象。** [现有设计:82–89](AGENT-DESIGN.md#L82) 写成每批总大小 20 GiB。当前 [配置:69、84](../../../../config/app-settings.yaml#L69) 限每批 500 项、每文件 20 GiB。[浏览器受理:156、171](../../../../app/features/content/uploads/admission.ts#L156) 和 [服务端受理:111](../../../../server/services/content/upload-admission.service.ts#L111) 都按单文件检查字节数，批次 schema 仅限制条目数。[批次 schema:25–44](../../../../server/shared/content-upload.ts#L25)。维护者按旧说明会误以为整个批次共享 20 GiB 上限。技术文档可据此校正。
-- **补全封口和配置边界。** [设计:70](AGENT-DESIGN.md#L70) 的文件头检查应写成至多 12 字节，只用于有来源的图片编辑上传或旧的无图片意图删减版上传。普通图片上传后续由图片任务识别和处理。[封口实现:248–270](../../../../server/services/content/upload-session.service.ts#L248) · [图片扫描:68–96](../../../../server/services/content/upload-image.service.ts#L68)。[Nitro 插件:3](../../../../server/plugins/content-uploads.ts#L3) 自动登记上传收尾，由 [任务注册:35](../../../../server/services/content/background.service.ts#L35) 调用带 `app.contentUploads.enabled` 开关的扫描。这个开关控制过期和清理，上传请求依赖 OSS 配置，现行会话列表在服务可用时 `enabled: true`。[运行配置:134–137](../../../../config/shared.yaml#L134) · [服务:52–55、119–127](../../../../server/services/content/upload-api.service.ts#L119) · [插件登记测试](../../../../server/plugins/content-uploads.test.ts#L9)
+- **20 GiB 的单位对象已修正。** #105 已把设计文档该行改为「每文件大小上限 20 GiB」，与配置的每批 500 项、每文件 20 GiB 一致；浏览器和服务端受理都按单文件检查字节数，批次 schema 只限制条目数。
+- **封口和配置边界已补全。** 设计文档第 5 步已改为：只有带来源的图片编辑上传，以及旧的、不带图片意图的删减版上传，才在封口时读至多 12 字节的文件头；普通图片上传由后续图片任务识别和处理。同一节补记了上传收尾由后台任务 `uploads` 执行、受 `app.contentUploads.enabled` 开关控制。 [封口实现](../../../../server/services/content/upload-session.service.ts#L231) · [运行配置](../../../../config/shared.yaml#L129) · [收尾扫描](../../../../server/services/content/upload-api.service.ts#L117) · [插件登记测试](../../../../server/plugins/content-uploads.test.ts#L9)

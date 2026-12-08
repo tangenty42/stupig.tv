@@ -108,7 +108,7 @@ eslint 和 vue-tsc 均通过。
 | 项 | 现状证据与影响 |
 | --- | --- |
 | 只被单测调用的帮助函数 | `redacted_presentation_row` 和同模块测试随旧删减版退役移除。正式投影用独立公开文件。[`paint_redaction_strokes`](../../../../app/features/content/image-editor/redact.ts#L22)只被[同模块测试](../../../../app/features/content/image-editor/redact.test.ts#L118)使用，画布实际逐个[绘制笔画](../../../../app/features/content/image-editor/image-edit.ts#L98)。两处盘点均检查了具名及命名空间导入、动态加载和插件入口。编辑器的单笔绘制与作者在 `redact.ts` 顶部和笔画旁的原话保留。 |
-| 图片说明和对象键注释 | [图片实现说明](AGENT-DESIGN.md#图片编辑器)的 `app.content.redact.maxDimension` 实际由 [编辑会话](../../../../app/features/content/image-editor/session.ts#L29)用于载入任意编辑基底，建议称「可编辑图片的最长边」。[附件服务的对象键注释](../../../../server/services/content-attachments.service.ts#L24)仍以 `content/att/<uuid>` 描述新上传，实际为[暂存键](../../../../server/services/content/transfer-session.repository.ts#L138)、[派生图键](../../../../server/services/content/image-job.service.ts#L189)和[原图键](../../../../server/services/content/image-original-object.ts#L17)。路径格式可引用存储说明，保留「改名和移动只改行」及原注释。 |
+| 图片说明和对象键注释 | [图片实现说明](AGENT-DESIGN.md#图片编辑器)的 `app.content.redact.maxDimension` 实际由 [编辑会话](../../../../app/features/content/image-editor/session.ts#L29)用于载入任意编辑基底，建议称「可编辑图片的最长边」。[附件服务的对象键注释](../../../../server/services/content-attachments.service.ts#L24)仍以 `content/att/<uuid>` 描述新上传，实际为[暂存键](../../../../server/services/content/transfer-session.repository.ts#L138)、[派生图键](../../../../server/services/content/image-job.service.ts#L189)和[原图键](../../../../server/services/content/image-original-object.ts#L17)。路径格式可引用存储说明，保留「改名和移动只改行」及原注释。**已更新（2026-12-08）。** 设计文档该行改为「可编辑图片的最长边」；对象键注释改为按暂存键、派生图键和原图键写明实际格式，保留「改名和移动只改行」。 |
 
 ### 旧删减版的在线入口和退役条件
 

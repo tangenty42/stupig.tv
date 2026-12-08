@@ -118,7 +118,7 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | 控制台后台状态 | 5 s | `app.admin.statusPollIntervalSeconds` |
 | 草稿列表、编辑页保活 | `app.content.draft.keepaliveIntervalMs` | 同左 |
 
-另外，已登录且标签页可见时，若 4 秒（`app.online.pingIdleIntervalSeconds`）内没有任何请求，`useTrpcClient` 会发一次 `presence.ping`，用来维持在线状态。
+另外，已登录且标签页可见时，若经 `useTrpcClient` 发出的上次请求（含头像上传）已过去至少 4 秒（`app.online.pingIdleIntervalSeconds`），它会发一次 `presence.ping`，用来维持在线状态。实际间隔随共用时钟调度；版本探测和退出登录直接用 `$fetch`，不计入这段时间。
 
 ### 应用版本更新
 

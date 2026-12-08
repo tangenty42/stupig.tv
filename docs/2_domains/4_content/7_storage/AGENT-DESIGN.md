@@ -60,7 +60,7 @@
 | 图片处理 `images` | 5 s | 见 [SID#2.4.5.AGENT-DESIGN](../5_images/AGENT-DESIGN.md) |
 | 上传收尾 `uploads` | 5 s | 按上传会话和尝试账本处理取消、过期、失败或被替换的上传：按已知 UploadId 终止分片上传，已写的对象登记待删。只凭路径不删 |
 | 对象退役 `retirement` | 5 s | 见上节 |
-| 边缘预热 `preload` | 30 s | 图片处理完成后把显示版和备用版排进预热；不做处理的图片预热原文件，限 20 MiB。每日最多 500 次提交，另留 1000 次额度余量，日界按北京时间；每个对象最多提交 3 次。提交前先记下提交意图；回复丢失时按对象和原请求的时间窗口去查任务，不盲目再提交（`preload.service.ts`）。当前关闭（`contentPreload.enabled: false`），交付验收后再开 |
+| 边缘预热 `preload` | 30 s | 图片处理完成后把显示版和备用版排进预热；不做处理的图片预热原文件，限 20 MiB。每日最多 500 次提交，另留 1000 次额度余量，日界按北京时间；每个对象最多提交 3 次。提交前先记下提交意图；回复丢失时按对象和原请求的时间窗口去查任务，不盲目再提交（`preload.service.ts`）。共享默认关闭新提交（`contentPreload.enabled: false`、`deliveryVerified: false`），开发环境覆写为开启；关闭时不再登记和提交新预热，扫描仍继续对账已提交的 `submitting`／`polling` 任务，对象退役仍避开正在预热的对象。生产启用沿用已有裁定流程，`pnpm content:preload:check:<env>` 可查额度和账本 |
 | 回执压缩 `receipts` | 60 s | 附件操作回执 24 小时内重复提交返回原结果（`receiptHours`）；过期后清空结果但保留身份，同一请求再交只得 409，不会重复执行，数据库时钟回拨也一样。每轮最多处理 `scanLimit`（100）条，按主键游标续扫（`command-receipts.service.ts`） |
 | 存储审计 `storage_audit` | 30 s，一轮间隔 1 天 | 只读，发现写进 `storage_audit_findings`，种类见 SID#2.5。疑似无主指不归任何记录、且最近 7 天没改过的对象 |
 
