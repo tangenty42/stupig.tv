@@ -197,3 +197,7 @@ STML 轮播原先把快照留在组件实例内，卸载后丢失。现行共享
 `card-spacing.ts` 原在模块顶层 `new Intl.Segmenter`，Chromium 80 / Firefox 78 没有该构造器，编辑与生产样式页在输入前即 500。现改为首次使用时构造，并由 `app/plugins/intl-segmenter.client.ts` 在客户端注入既有 `@formatjs/intl-segmenter` polyfill。
 
 验证：真实 Vite 现代/legacy 正则产物回归通过；STML 252 项测试通过；轮播组件与 20 项单元回归通过；官方 CSS 探针 11 项通过；现代生产 CSS 33 项中 32 项通过，混合媒体用例的 iframe 懒加载与链接品牌色两处旧断言按 STML 产品行为修正后定向复核。历史浏览器专项 Chromium 80 / Firefox 78 各 3 项全部通过。编辑器输入改用一次性原生 `insertText`（`tests/support/legacy-webdriver.ts`）：STML 的 YAML 列表自动延续与标签自动闭合按单字符/Enter 触发，逐字符输入会把 `  - /人上人` 改成 `-   - /人上人` 并在 x64 模拟下超时；整篇一次输入保留真实 input 事件而不触发这些逐字符行为，普通表单仍逐字符。lint、Nuxt/scripts/tests typecheck、`git diff --check` 通过。
+
+## 2026-12-08 引用回放测试迁移
+
+`server/shared/content-reference-replay.test.ts`（25 项）和 `app/features/content/draft.store.test.ts` 的回放辅助改用 `replay_story_html_references` 与 STML 卡片语法。生产回放本就走 STML 链路，旧 `replay_content_references` 只在测试中被直接调用。默认文件名标签、Unicode/大小写、文件夹移动、嵌套目标、CRLF、同名重建、cover、诊断等断言保留；Markdown 引用式定义随旧语法退役，改为验证代码、HTML 属性与裸文本不被回放。两个文件共 67 项用例通过，lint 与类型检查通过。
