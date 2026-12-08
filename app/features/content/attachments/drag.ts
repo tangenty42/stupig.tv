@@ -29,8 +29,9 @@ export function content_attachment_markdown(attachment: ImageAttachment) {
 
 /**
  * Markdown shorthand for a folder: the same un-prefixed link form a non-image
- * file uses, which the preview renders as a folder card. Used by both the
- * copy action and the editor drop, so the two cannot drift apart.
+ * file uses, which the legacy Markdown preview renders as a folder card.
+ * Current copy and editor drops insert HTML cards through
+ * `content_selection_html`; this form only serves the frozen legacy renderer.
  */
 export function content_folder_markdown(folder: string) {
   return content_attachment_markdown({ file_name: folder, is_image: false })
@@ -64,10 +65,6 @@ export function resolve_markdown_selection(paths: readonly string[], attachments
   for (const file of attachments)
     items.set(content_name_key(file.file_name), { path: file.file_name, kind: 'file', is_image: file.is_image })
   return paths.flatMap(path => items.get(content_name_key(path)) ?? [])
-}
-
-export function content_selection_markdown(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode) {
-  return content_selection_source(selection, attachments, mode, content_attachment_markdown)
 }
 
 export function content_selection_html(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode) {

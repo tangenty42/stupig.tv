@@ -1,6 +1,6 @@
 import type { ContentDraftSnapshot, DraftCommand, DraftResult } from '@shared/types/content-draft'
 import type { ContentReferenceRewriteResult } from '@shared/types/content-reference'
-import { replay_content_references } from '@shared/content-reference-replay'
+import { replay_story_html_references } from '@shared/content-reference-replay'
 import { settings } from '@shared/settings'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -184,8 +184,8 @@ describe('shared cloud draft session', () => {
 
   it('keeps typing available during reference replay and sends newer edits with their original revision', async () => {
     const f = await fixture()
-    const old = '[](att://a)'
-    const renamed = '[](att://b)'
+    const old = '<link-card src="att://a" />'
+    const renamed = '<link-card src="att://b" />'
     f.store.markdown = old
     let acknowledge!: () => void
     f.api.command.mockImplementationOnce(input => new Promise((resolve) => {
@@ -214,14 +214,14 @@ describe('shared cloud draft session', () => {
   })
 
   it('replays default filename labels in unsaved input after a cloud privacy rename without losing trailing text', async () => {
-    const old = '![photo.png.good](att://docs/photo.png.good) [说明](att://docs/photo.png.good)'
-    const current = '![photo.png](att://docs/photo.png) [说明](att://docs/photo.png)'
+    const old = '<image-card src="att://docs/photo.png.good">photo.png.good</image-card> <link-card src="att://docs/photo.png.good">说明</link-card>'
+    const current = '<image-card src="att://docs/photo.png">photo.png</image-card> <link-card src="att://docs/photo.png">说明</link-card>'
     const f = await fixture({ markdown: old })
     f.store.markdown = `${old}\n尚未上传的文字`
     f.change({ markdown: current, namespace_revision: 1, draft_revision: 2 })
     // The network boundary returns the real server/shared replay result.
     f.api.rewrite.mockImplementationOnce(async (_id, input) => ({
-      ... replay_content_references(input.markdown, {
+      ... replay_story_html_references(input.markdown, {
         attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://docs/photo.png.good', to: 'att://docs/photo.png' }] }],
         titles: [], attachment_targets: [{ id: 1, name: 'docs/photo.png' }], title_targets: [],
       }), namespace_revision: 1, title_revision: 0, base_namespace_revision: 1, base_title_revision: 0, baseline_unavailable: { namespace: false, title: false },

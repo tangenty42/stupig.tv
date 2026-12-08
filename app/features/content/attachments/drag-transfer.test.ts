@@ -1,6 +1,6 @@
 import type { ContentStoryAttachment } from '@shared/types/content'
 import { describe, expect, it } from 'vitest'
-import { content_attachment_drag_type, content_attachment_markdown, content_folder_drag_type, content_folder_markdown, content_selection_markdown, resolve_markdown_selection } from '~/features/content/attachments/drag'
+import { content_attachment_drag_type, content_attachment_markdown, content_folder_drag_type, content_folder_markdown, content_selection_html, resolve_markdown_selection } from '~/features/content/attachments/drag'
 import { get_content_attachment_drag_data, get_content_folder_drag_data, set_content_attachment_drag_data, set_content_folder_drag_data } from './drag-transfer'
 
 /** Minimal DataTransfer stand-in; the module only reads/writes these members. */
@@ -165,27 +165,29 @@ describe('markdown shorthand', () => {
   it('keeps nested paths intact', () => {
     expect(content_folder_markdown('a/b')).toBe('[](att://a/b)')
   })
+})
 
+describe('selection expansion into HTML cards', () => {
   it.each([
-    ['folder', ['[](att://讲义.pdf)', '[](att://Album)', '[](att://empty)'], []],
-    ['files', ['[](att://讲义.pdf)', '![](att://Album/2.png)', '![](att://Album/10.png)', '[](att://Album/notes.txt)'], ['empty']],
-    ['images', ['[](att://讲义.pdf)', '![](att://Album/2.png)', '![](att://Album/10.png)'], ['empty']],
+    ['folder', ['<file-card src="att://讲义.pdf"></file-card>', '<file-card src="att://Album"></file-card>', '<file-card src="att://empty"></file-card>'], []],
+    ['files', ['<file-card src="att://讲义.pdf"></file-card>', '<image-card src="att://Album/2.png"></image-card>', '<image-card src="att://Album/10.png"></image-card>', '<file-card src="att://Album/notes.txt"></file-card>'], ['empty']],
+    ['images', ['<file-card src="att://讲义.pdf"></file-card>', '<image-card src="att://Album/2.png"></image-card>', '<image-card src="att://Album/10.png"></image-card>'], ['empty']],
   ] as const)('applies %s mode to all folders without including subfolders or filtering explicit files', (mode, lines, empty_folders) => {
     const files = ['讲义.pdf', 'Album/10.png', 'Album/2.png', 'Album/notes.txt', 'Album/sub/child.png', 'empty/sub/photo.jpg', 'Album-old/photo.png']
       .map(file_name => ({ file_name, is_image: /\.(?:png|jpg)$/.test(file_name) }))
     const selection = resolve_markdown_selection(['讲义.pdf', 'album', 'empty'], files, ['Album', 'empty'])
-    expect(content_selection_markdown(selection, files, mode)).toEqual({ markdown: `<carousel>\n${lines.map(line => `  ${line}`).join('\n')}\n</carousel>`, items: lines, empty_folders })
+    expect(content_selection_html(selection, files, mode)).toEqual({ markdown: `<carousel>\n${lines.map(line => `  ${line}`).join('\n')}\n</carousel>`, items: lines, empty_folders })
   })
 
   it('wraps the expanded unique items rather than the selected row count', () => {
     const files = [{ file_name: 'album/a.png', is_image: true }, { file_name: 'album/b.txt', is_image: false }]
     const selection = resolve_markdown_selection(['album', 'album/a.png', 'ALBUM/A.PNG'], files, ['album'])
-    expect(content_selection_markdown(selection, files, 'files')).toEqual({
-      markdown: '<carousel>\n  ![](att://album/a.png)\n  [](att://album/b.txt)\n</carousel>',
-      items: ['![](att://album/a.png)', '[](att://album/b.txt)'],
+    expect(content_selection_html(selection, files, 'files')).toEqual({
+      markdown: '<carousel>\n  <image-card src="att://album/a.png"></image-card>\n  <file-card src="att://album/b.txt"></file-card>\n</carousel>',
+      items: ['<image-card src="att://album/a.png"></image-card>', '<file-card src="att://album/b.txt"></file-card>'],
       empty_folders: [],
     })
-    expect(content_selection_markdown(selection, files, 'images')).toEqual({ markdown: '![](att://album/a.png)', items: ['![](att://album/a.png)'], empty_folders: [] })
-    expect(content_selection_markdown([{ path: 'empty', kind: 'folder' }], files, 'files')).toEqual({ markdown: '', items: [], empty_folders: ['empty'] })
+    expect(content_selection_html(selection, files, 'images')).toEqual({ markdown: '<image-card src="att://album/a.png"></image-card>', items: ['<image-card src="att://album/a.png"></image-card>'], empty_folders: [] })
+    expect(content_selection_html([{ path: 'empty', kind: 'folder' }], files, 'files')).toEqual({ markdown: '', items: [], empty_folders: ['empty'] })
   })
 })

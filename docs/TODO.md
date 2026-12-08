@@ -8,7 +8,7 @@
 ## 近期
 
 - [ ] **更新已证实过时的技术说明和注释。** 按模块修正框架同步与心跳、普通页公共请求、控制台状态与复制入口、账号 JWT、草稿让权与共享列表、附件封口条件、图片和附件读取、预热和后台状态命令的说明。保留作者原话和历史验证记录。 [各域依据](2_domains/AGENT.md#文档注释和遗留代码盘点)
-- [ ] **移除闲置 Markdown 入口并迁移仍在用的测试夹具。** 已删除 `create_markdown_lint()`；CSS、历史浏览器和官方 CodeMirror 夹具已改用 STML 渲染与编辑入口。继续迁移草稿回放测试，再处理旧复制、补全与正文回放。保留共用 CSS、现用迁移投影和冻结历史。 [STML](2_domains/4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [附件复制](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [引用重放](2_domains/4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点)
+- [ ] **移除闲置 Markdown 入口并迁移仍在用的测试夹具。** 已删除 `create_markdown_lint()`、旧复制 `content_selection_markdown`、旧 Markdown 补全源和旧正文回放 `replay_content_references`；CSS、历史浏览器、官方 CodeMirror 夹具、引用回放测试和选区展开用例已改用 STML 渲染、编辑、回放与 HTML 卡片入口。旧文件夹图片命令的入口去留仍待核对。保留共用 CSS、现用迁移投影和冻结历史。 [STML](2_domains/4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [附件复制](2_domains/4_content/4_attachments/AGENT.md#附件上传的闲置入口) · [引用重放](2_domains/4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点)
 - [ ] **测量并缩短测试耗时。** #95 的生产 CSS 和懒加载样式验收用时 8 分 41 秒。先分开测量 E2E 的构建、应用启动和用例执行，以及 Vitest 的准备和执行。用相同测试范围对比改动前后。 [CI 记录](https://github.com/tangenty42/stupig.tv/actions/runs/47496714875) · [测试流程](1_workflows/2_test/DESIGN.md)
 - [ ] **核对关键流程的测试覆盖。** 按实际行为审查草稿、上传、权限和更新提示，保留关键端到端场景及浏览器特有行为，把重复规则验证归到单测或组件测试。检查照抄源码步骤的单测和写死组件内部实现的断言。 [测试编写](1_workflows/2_test/AGENT-DESIGN.md#编写与定向运行)
 - [ ] **整理 AGENT 历史和验收记录。** 按领域压缩流水记录，保留有效裁定、现存偏差与必要验收证据。补录框架场景的 CI 结果及旧附件删列迁移的后续证据，旧组件目录整理批次的验收按原范围查找已有记录。 [框架验收](2_domains/0_framework/AGENT.md#待办) · [图片验收记录](2_domains/4_content/5_images/AGENT.md#待办) · [架构验收记录](0_overall/1_architecture/AGENT.md#待办)
