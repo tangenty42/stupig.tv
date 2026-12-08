@@ -201,3 +201,13 @@ STML 轮播原先把快照留在组件实例内，卸载后丢失。现行共享
 ## 2026-12-08 引用回放测试迁移
 
 `server/shared/content-reference-replay.test.ts`（25 项）和 `app/features/content/draft.store.test.ts` 的回放辅助改用 `replay_story_html_references` 与 STML 卡片语法。生产回放本就走 STML 链路，旧 `replay_content_references` 只在测试中被直接调用。默认文件名标签、Unicode/大小写、文件夹移动、嵌套目标、CRLF、同名重建、cover、诊断等断言保留；Markdown 引用式定义随旧语法退役，改为验证代码、HTML 属性与裸文本不被回放。两个文件共 67 项用例通过，lint 与类型检查通过。
+
+## 2026-12-08 旧复制、补全与正文回放清理
+
+旧复制分支 `content_selection_markdown` 已删除。两条选区用例改测现行 `content_selection_html`，继续覆盖文件夹展开、去重、空文件夹和轮播分组，断言改为 HTML 卡片。`content_attachment_markdown` 与 `content_folder_markdown` 仍为冻结的旧渲染器单测保留，文件夹简写的说明改为只服务旧渲染器。
+
+旧 Markdown 补全链已删除：`reference_completion_source`、`label_completion_source`、alert marker 补全、`create_completion_extensions` 和旧 `completion_source_messages`。`completion_source_status` 只保留 STML 的来源提示和 `Alt-/` 快捷键。`completions.test.ts` 只留 STML 补全的业务元数据用例，共用比较器的顺序断言改用 `create_story_html_completion` 的资源选项。
+
+旧正文回放 `replay_content_references` 已删除，唯一消费者的两条回放用例随之移除；`reference-definitions.test.ts` 其余渲染与引用一致性用例保留。共用回放里 `parse_content_ref` 的旧地址回退分支未动，仍等开发、生产及旧库快照的只读核对。
+
+验证：改动相关的 8 个文件 221 项通过；全量 app 与 server 单测 187 个文件 3004 项通过；改动文件 ESLint、`nuxt typecheck` 和 `git diff --check` 通过。
