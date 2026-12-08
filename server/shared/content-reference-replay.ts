@@ -1,6 +1,5 @@
 import type { ContentReferenceDiagnostic, ContentReferenceJournal } from './types/content-reference'
 import { parseArchiveReference } from '@stupig/stml/references'
-import { content_ref_changes, map_content_refs } from './content-markdown'
 import { content_name_key, content_ref_suffix, content_reference_key, parse_content_ref } from './content-reference'
 import { map_story_html_refs } from './content-story-html'
 
@@ -72,35 +71,6 @@ interface ReferenceNamespaces {
   titles: ContentReferenceJournal[]
   attachment_targets: ReferenceTarget[]
   title_targets: ReferenceTarget[]
-}
-
-export function replay_content_references(markdown: string, namespaces: ReferenceNamespaces, include_details = true) {
-  const diagnostics: ContentReferenceDiagnostic[] = []
-  const attachments = compile_journals(namespaces.attachments)
-  const titles = compile_journals(namespaces.titles)
-  const attachment_targets = new Set(namespaces.attachment_targets.map(target => content_name_key(target.name)))
-  const title_targets = new Set(namespaces.title_targets.map(target => content_name_key(target.name)))
-  const rewritten = map_content_refs(markdown, (destination, from, to) => {
-    const ref = parse_content_ref(destination)
-    if (! ref)
-      return destination
-    const attachment = 'path' in ref
-    const next = replay_compiled(destination, attachment ? attachments : titles)
-    const target_ref = parse_content_ref(next)!
-    const name = 'path' in target_ref ? target_ref.path : target_ref.title
-    const targets = attachment ? attachment_targets : title_targets
-    if (include_details && ! targets.has(content_name_key(name))) {
-      diagnostics.push({
-        kind: attachment ? 'attachment' : 'story', target: name, from, to,
-        line: markdown.slice(0, from).split('\n').length,
-        reason: 'missing',
-      })
-    }
-    return next
-  })
-  // Persisted representations need only text. Avoid reparsing both full bodies
-  // for editor patches while the caller holds every affected draft row lock.
-  return { markdown: rewritten, changes: include_details ? content_ref_changes(markdown, rewritten) : [], diagnostics }
 }
 
 /** Replay only parsed HTML attribute and YAML cover occurrences. */
