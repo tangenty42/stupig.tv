@@ -70,7 +70,7 @@ export function useAdminRelativeTime() {
   }
 }
 
-/** One card per known task in display order, then any task the server reports that this build has no name for. */
+/** Known tasks in display order first, then any task the server reports that this build has no name for. The console renders them as rows of one table. */
 export function task_cards(status: Pick<AdminBackgroundStatus, 'process' | 'database'>) {
   const ledgers = new Map(status.database.ledgers.map(ledger => [ledger.id, ledger]))
   const runners = new Map(status.process?.adapters.map(adapter => [adapter.id, adapter]))

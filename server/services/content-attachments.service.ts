@@ -22,8 +22,10 @@ import { image_presentation } from './content/image-presentation'
 export type DbExecutor = Connection
 
 // The rows are the source of truth for attachment display state; the OSS
-// object is addressed only through object_key (content/att/<uuid> for new
-// uploads), so rename/move are pure row updates.
+// object is addressed only through object_key, so rename/move are pure row
+// updates. New keys are immutable: uploads start at content/att/staging (or
+// content/att/transfers)/<session>/<attempt>, processed images get
+// content/att/images/<job>/<attempt>.<ext> and content/att/originals/<group>/<attempt>.
 
 interface AttachmentRow extends RowDataPacket {
   link_version_seed?: number

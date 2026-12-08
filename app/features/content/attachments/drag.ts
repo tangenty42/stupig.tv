@@ -24,6 +24,7 @@ export function content_attachment_drag_file_names(data: ContentAttachmentDragDa
 
 export function content_attachment_markdown(attachment: ImageAttachment) {
   // Label-off: the preview renders the file name itself (card / caption-off).
+  // Current copy and editor drops insert HTML cards; this form only serves the frozen legacy renderer.
   return `${attachment.is_image ? '!' : ''}[](${attachment_markdown_path(attachment.file_name)})`
 }
 

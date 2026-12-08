@@ -7,7 +7,7 @@ type SyncedResource = string | null | Ref<string | null>
 type SyncedResources = SyncedResource | readonly SyncedResource[] | Ref<readonly SyncedResource[]>
 
 interface UseSyncedDataOptions<T = unknown> {
-  /** Fetch on setup/resource changes unless shared data already exists. Default: true. */
+  /** Fetch when the query is first subscribed, or its key changes while it has no data; resource-only changes just move the subscription. Default: true. */
   immediate?: boolean
   /** Allow the initial fetch during SSR; requires immediate. Default: true. */
   server?: boolean

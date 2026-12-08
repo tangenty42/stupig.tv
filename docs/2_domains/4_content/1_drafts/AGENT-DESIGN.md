@@ -44,7 +44,7 @@
 - 持有者必须同时匹配用户、登录会话、页面、代数和令牌。换了标签页或重新登录都算别人。
 - 页面一侧把截止时间算得比服务端早一个余量，到点就停止编辑，状态变为“连接中断”，不等网络报错。
 - 续期：每条成功的命令都把 `lease_until` 往后推一个租约时长。编辑页按保活间隔轮询，即使没有输入也会发一条空的 `sync`。
-- 让出：页面隐藏、`pagehide` 或离开时，先发出最后一份正文，再发 `release`；`release` 成功后 `lease_until` 置空。
+- 让出：页面隐藏、`pagehide` 或离开时，先等在途命令结束，再发一条 `release`；未确认的正文由这条 `release` 自身携带，不再另发一次正文。`release` 成功后 `lease_until` 置空。
 - 关页时的 `release`：请求体小于 64 KiB 时 fetch 带 `keepalive`，页面关掉后浏览器仍会送出（`app/composables/useTrpcClient.ts`）。更大的、被强关或断网没送到的，靠租约到期兜底。
 - 草稿的六个接口（`createDraft`、`listDrafts`、`getDraft`、`acquireDraft`、`commandDraft`、`draftSyncCredentials`）不走批量请求，直接单发。
 - `acquireDraft` 和 `commandDraft` 要求输入 `source_format: 'archive-html'`。旧编辑器请求缺少标记时提示『档案编辑器已升级，请刷新页面后重试』。校验后丢弃该标记，存储和草稿回执仍沿用原有字段。

@@ -206,7 +206,7 @@ tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制�
 | `POST /api/hooks/emqx/authenticate` | EMQX 调用；凭据在请求体里 | 草稿私有连接的认证，`no-store` |
 | `POST /api/hooks/esa/authorize` | ESA 边缘函数调用；请求体限 8 KiB | 附件读取授权，成功 204 并带授权头，其余 403；内部错误 503 且不带细节 |
 | `admin.getBackgroundStatus`、存储审计结果的读取 | 见 `SID#2.3` | 控制台的「运行状态」 |
-| `pnpm background:status:*` | 部署机上的命令 | 打印后台状态；`--storage-findings` 另打印前 100 条发现 |
+| `pnpm background:status:*` | 在含源码、依赖和目标配置的环境执行 | 打印后台状态；`--storage-findings` 另打印前 100 条发现 |
 
 ## 配置
 
