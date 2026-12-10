@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { create_story, html_document, login, ready, set_page_visibility, test } from '../support/e2e-browser'
+import { create_story, editor_text, html_document, login, ready, set_page_visibility, test } from '../support/e2e-browser'
 
 test('hands the latest unsaved draft between editor tabs', async ({ page, context }) => {
   await login(page)
@@ -16,7 +16,7 @@ test('hands the latest unsaved draft between editor tabs', async ({ page, contex
   const second = other.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(second).toBeEditable()
   await expect(first).not.toBeEditable()
-  await expect.poll(async () => (await second.locator('.cm-line').allTextContents()).join('\n').trimEnd()).toBe(html_document(title, '<p>first tab text</p>').trimEnd())
+  await expect.poll(() => editor_text(other)).toBe(html_document(title, '<p>first tab text</p>').trimEnd())
   await expect(page.getByRole('dialog', { name: '恢复区', exact: true })).toHaveCount(0)
   await second.fill(html_document(title, '<p>second tab text</p>'))
   await set_page_visibility(other, 'hidden')
@@ -25,10 +25,10 @@ test('hands the latest unsaved draft between editor tabs', async ({ page, contex
   await set_page_visibility(page, 'visible')
   await expect(first).toBeEditable()
   await expect(second).not.toBeEditable()
-  await expect.poll(async () => (await first.locator('.cm-line').allTextContents()).join('\n').trimEnd()).toBe(html_document(title, '<p>second tab text</p>').trimEnd())
+  await expect.poll(() => editor_text(page)).toBe(html_document(title, '<p>second tab text</p>').trimEnd())
   await expect(other.getByRole('dialog', { name: '恢复区', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
-  await expect.poll(async () => (await second.locator('.cm-line').allTextContents()).join('\n').trimEnd()).toBe(html_document(title, '<p>second tab text</p>').trimEnd())
+  await expect.poll(() => editor_text(other)).toBe(html_document(title, '<p>second tab text</p>').trimEnd())
   await other.close()
 })

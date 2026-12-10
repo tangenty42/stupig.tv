@@ -1,6 +1,6 @@
 import { ApiError } from '@server/errors/ApiError'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { ban_user, set_profile_verification, set_user_admin_role, set_user_permissions, unban_user } from './admin.service'
+import { ban_user, force_logout_user, set_profile_verification, set_user_admin_role, set_user_permissions, unban_user } from './admin.service'
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn(), publish: vi.fn(), logout_all: vi.fn() }))
 vi.mock('@config/loader', () => ({ runtime_config: () => ({}) }))
@@ -98,6 +98,23 @@ it('does not mark a notification failure after the role update was written', asy
   expect(failure.public_data).toBeUndefined()
   expect(mocks.execute).toHaveBeenLastCalledWith(expect.stringContaining('UPDATE users SET is_admin'), [1, 1, 7])
   expect(mocks.publish).toHaveBeenCalledExactlyOnceWith({ resource: 'profile:7' })
+})
+
+it('revokes every session of the forced-out user and notifies its clients to refresh', async () => {
+  await force_logout_user(7)
+  expect(mocks.logout_all).toHaveBeenCalledExactlyOnceWith(7)
+  expect(mocks.publish).toHaveBeenCalledWith({ resource: 'auth_user:7' })
+  expect(mocks.publish).toHaveBeenCalledWith({ resource: 'profile_sessions:7' })
+  expect(mocks.execute).not.toHaveBeenCalled()
+  // Sessions must be gone before the clients are told to refresh.
+  expect(mocks.logout_all.mock.invocationCallOrder[0]).toBeLessThan(mocks.publish.mock.invocationCallOrder[0]!)
+})
+
+it('keeps the forced-out client sessions alive and unannounced when the revocation fails', async () => {
+  const failure = new Error('session revocation failed')
+  mocks.logout_all.mockRejectedValueOnce(failure)
+  await expect(force_logout_user(7)).rejects.toBe(failure)
+  expect(mocks.publish).not.toHaveBeenCalled()
 })
 
 it('revokes every session of the banned user and restores login eligibility when unbanned', async () => {

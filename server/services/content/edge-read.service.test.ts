@@ -1,12 +1,13 @@
 import type { AuthUser } from '@server/types/auth'
 import type { ImageAccessRow } from './attachment-access.service'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { content_authorization_proof, create_content_authorizer, create_content_bypass } from '../../../config/esa/content-auth.mjs'
 
 const state = vi.hoisted(() => ({
   config: { baseUrl: 'https://esa.test', authKey: 'k'.repeat(64), urlTtlSeconds: 300 },
   rows: new Map<number, ImageAccessRow>(), story: true, session: true, generation: 1, admin: true, permissions: [] as unknown[],
+  banned: false, logged_out: false, token_expired: false, session_expired: false,
   execute: vi.fn(), begin: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(), connect: vi.fn(),
 }))
 vi.mock('@config/loader', () => ({ runtime_config: () => ({ aliyun: { esa: state.config } }) }))
@@ -21,6 +22,35 @@ async function signed(role: 'auto' | 'original' = 'auto', viewer: AuthUser | nul
   return create_esa().signed_read_url(object.key, 300, 'GET', object.name, 'inline', object.grant)
 }
 const request = (url: string) => ({ url, method: 'GET' as const, nonce: randomUUID() })
+/** The ESA edge asks the authorization hook and serves 403 unless it gets a proof. */
+async function edge_read_status(url: string) {
+  const remote = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+    const input = JSON.parse(String(init?.body))
+    const proof = await authorize_edge_read(input)
+    return new Response(null, { status: proof ? 204 : 403, headers: proof ? { 'X-Content-Authorization': proof } : {} })
+  })
+  const gate = create_content_bypass(state.config.authKey, 300, (allowed: boolean, status: number) => ({ allowed, status }),
+    create_content_authorizer(state.config.authKey, 'https://auth.test/api/hooks/esa/authorize', 1000, remote))
+  return gate(new Request(url))
+}
+
+/**
+ * The fake session row is filtered by exactly the guards the query declares,
+ * so dropping one of them in the service lets a revoked session through.
+ */
+function session_row_visible(sql: string, args: unknown[]) {
+  if (! state.session || state.generation !== Number(args[1]))
+    return false
+  if (state.banned && /u\.is_banned\s*=\s*0/.test(sql))
+    return false
+  if (state.logged_out && /s\.is_logged_out\s*=\s*0/.test(sql))
+    return false
+  if (state.token_expired && /t\.expires_at\s*>\s*CURRENT_TIMESTAMP/.test(sql))
+    return false
+  if (state.session_expired && /s\.expires_at\s*>\s*CURRENT_TIMESTAMP/.test(sql))
+    return false
+  return true
+}
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -28,12 +58,13 @@ beforeEach(() => {
   state.story = state.session = state.admin = true
   state.generation = 1
   state.permissions = []
+  state.banned = state.logged_out = state.token_expired = state.session_expired = false
   state.rows.clear()
   state.rows.set(11, { id: 11, story_id: 1, read_revision: 1, object_key: 'content/att/file', file_name: 'file.txt', version: 'etag',
     storage_bucket: 'private', oss_version_id: 'v1', is_private: 0 })
   state.execute.mockImplementation(async (sql: string, args: unknown[]) => {
     if (sql.includes('FROM user_login_session_tokens'))
-      return [state.session && state.generation === Number(args[1]) ? [{ id: 7, is_admin: Number(state.admin), permissions: state.permissions }] : []]
+      return [session_row_visible(sql, args) ? [{ id: 7, is_admin: Number(state.admin), permissions: state.permissions }] : []]
     return [state.story && state.rows.has(Number(args[0])) ? [structuredClone(state.rows.get(Number(args[0])))] : []]
   })
   state.connect.mockResolvedValue({ execute: state.execute, beginTransaction: state.begin, commit: state.commit, rollback: state.rollback, release: state.release })
@@ -144,21 +175,12 @@ describe('online ESA authorization before cached bytes', () => {
     expect(await authorize_edge_read(request(new_url))).toBeTruthy()
   })
 
-  it('rejects old protocols, forged metadata, other hosts and noncanonical URLs before DB access', async () => {
+  // Signature-layer rejections (other hosts, forged or removed grants, the old
+  // MD5 protocol) are covered in server/lib/esa.test.ts.
+  it('rejects a grant-less signature and noncanonical access parameters before DB access', async () => {
     const valid = await signed()
     const urls = [create_esa().signed_read_url('content/att/file', 300)]
-    const legacy = new URL(valid)
-    const timestamp = String(Math.floor(Date.now() / 1000))
-    const rand = createHash('sha256').update(JSON.stringify([
-      legacy.searchParams.get('response-content-disposition') ?? '', legacy.searchParams.get('access'),
-    ])).digest('hex')
-    const signature = createHash('md5').update([legacy.pathname, timestamp, rand, '1', state.config.authKey].join('-')).digest('hex')
-    legacy.searchParams.set('auth_key', `${timestamp}-${rand}-1-${signature}`)
-    urls.push(legacy.href)
     for (const change of [
-      (u: URL) => { u.hostname = 'other.test' },
-      (u: URL) => u.searchParams.set('access', Buffer.from('{"id":99}').toString('base64url')),
-      (u: URL) => u.searchParams.delete('access'),
       (u: URL) => u.searchParams.append('access', u.searchParams.get('access')!),
       (u: URL) => { u.search = u.search.replace('access=', '%61ccess=') },
     ]) {
@@ -221,5 +243,27 @@ describe('online ESA authorization before cached bytes', () => {
 
     expect(await gate(new Request(url))).toBe(503)
     expect(remote).toHaveBeenCalledOnce()
+  })
+})
+
+describe('session validity on every edge read', () => {
+  // The fake session row is filtered by the guards the query declares, so each
+  // case fails if the service stops asking the database for that condition.
+  it.each(['banned', 'logged_out', 'session_expired', 'token_expired'] as const)('revokes an already issued address after the session was %s', async (revoked) => {
+    const url = await signed('auto', admin)
+    expect(await authorize_edge_read(request(url))).toBeTruthy()
+    state.commit.mockClear()
+    state.rollback.mockClear()
+    state[revoked] = true
+    expect(await authorize_edge_read(request(url))).toBeNull()
+    expect(state.rollback).toHaveBeenCalled()
+    expect(state.commit).not.toHaveBeenCalled()
+  })
+
+  it('answers 403 on the next edge read once the account is banned', async () => {
+    const url = await signed('auto', admin)
+    expect(await edge_read_status(url)).toEqual({ allowed: true, status: 200 })
+    state.banned = true
+    expect(await edge_read_status(url)).toEqual({ allowed: false, status: 403 })
   })
 })

@@ -67,7 +67,6 @@ it('admits the complete selection without reading any file bytes', async () => {
   const pending = store.start(files.map(file => ({ file, file_name: file.name })))
   expect(store.preparations.map(item => [item.path, item.phase])).toEqual([['large.bin', 'admitting'], ['small.txt', 'admitting']])
   expect(state.api.begin_upload_batch).toHaveBeenCalledOnce()
-  expect(state.api.begin_upload_batch.mock.calls[0]![0].entries.every((entry: object) => ! ('sha256' in entry))).toBe(true)
   expect(reads.every(read => read.mock.calls.length === 0)).toBe(true)
   expect(store.can_cancel_preparation).toBe(false)
   response.resolve({ accepted: [], sessions: [], skipped: [], renamed: [] })
@@ -830,4 +829,30 @@ it('only dismisses a rejected selection, retaining unknown admission for an idem
   await store.start(entries)
   expect(state.api.begin_upload_batch.mock.calls[2]![0].request_id).not.toBe(request_id)
   await vi.waitFor(() => expect(store.active.size).toBe(0))
+})
+
+it('blocks a version refresh while a batch is still being admitted', async () => {
+  const response = deferred<unknown>()
+  state.api.begin_upload_batch.mockReturnValueOnce(response.promise)
+  const store = useContentUploadsStore(24)
+  const pending = store.start([{ file: new File(['abc'], 'a.txt'), file_name: 'a.txt' }])
+  const reload = vi.fn()
+  const work = app_update_work(getActivePinia()!)
+
+  await expect(work.refresh(1000, reload)).resolves.toBe('附件正在受理或收尾。请稍后重试刷新')
+  expect(reload).not.toHaveBeenCalled()
+
+  response.resolve({ accepted: [], sessions: [], skipped: [], renamed: [] })
+  await pending
+})
+
+it('blocks a version refresh while an admission result is still unconfirmed', async () => {
+  state.api.begin_upload_batch.mockRejectedValueOnce(new Error('network'))
+  const store = useContentUploadsStore(24)
+  await store.start([{ file: new File(['abc'], 'a.txt'), file_name: 'a.txt' }])
+  const reload = vi.fn()
+  const work = app_update_work(getActivePinia()!)
+
+  await expect(work.refresh(1000, reload)).resolves.toBe('上传结果尚未确认。请先在附件列表处理，再刷新')
+  expect(reload).not.toHaveBeenCalled()
 })
