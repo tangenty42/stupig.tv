@@ -1,5 +1,6 @@
 import type { DraftCommand } from '@shared/types/content-draft'
 import { createHash } from 'node:crypto'
+import { draft_lease_ms } from '@shared/content-draft'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn(), query: vi.fn(), create_story: vi.fn(), update_story: vi.fn(), refresh: vi.fn() }))
@@ -15,8 +16,9 @@ vi.mock('./reference-history.service', () => ({
 vi.mock('./story.service', () => ({ create_story: mocks.create_story, delete_story: vi.fn(), update_story: mocks.update_story }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: mocks.refresh }))
 
-const { command_draft, create_draft, list_drafts } = await import('./draft.service')
+const { acquire_draft, command_draft, create_draft, list_drafts } = await import('./draft.service')
 const { replay_locked_references } = await import('./reference-history.service')
+const { delete_story } = await import('./story.service')
 
 const actor = { id: 1, session_id: 2 } as never
 const id = 'a'.repeat(32)
@@ -82,6 +84,53 @@ describe('create_draft', () => {
     expect(replay.snapshot?.id).toBe(first.snapshot?.id)
     expect(replay.snapshot?.markdown).toBe(first.snapshot?.markdown)
     expect(mocks.refresh).toHaveBeenCalledOnce()
+  })
+})
+
+describe('acquire_draft', () => {
+  it('takes over an expired draft and clears the command record when the epoch matches', async () => {
+    row.until_ms = now - 1
+    const execute = mocks.execute.getMockImplementation()!
+    mocks.execute.mockImplementation(async (sql: string, args: unknown[] = []) => {
+      if (sql.startsWith('UPDATE content_story_drafts SET lease_epoch')) {
+        Object.assign(row, {
+          lease_epoch: 4, lease_actor_id: 1, lease_session_id: 2, lease_page_id: 'next-page',
+          lease_token_hash: createHash('sha256').update('next-token').digest('hex'),
+          until_ms: now + draft_lease_ms(), last_command_seq: 0, last_command_hash: null, last_command_result: null,
+        })
+        return [{ affectedRows: 1 }]
+      }
+      return execute(sql, args)
+    })
+
+    const result = await acquire_draft(actor, { id, expected_epoch: 3, page_id: 'next-page', token: 'next-token' })
+
+    const takeover = mocks.execute.mock.calls.find(call => String(call[0]).startsWith('UPDATE content_story_drafts SET lease_epoch'))
+    expect(takeover).toBeDefined()
+    expect(takeover![1]).toEqual([1, 2, 'next-page', createHash('sha256').update('next-token').digest('hex'), draft_lease_ms() * 1000, id])
+    expect(String(takeover![0])).toContain('lease_epoch = lease_epoch + 1')
+    expect(String(takeover![0])).toContain('last_command_seq = 0, last_command_hash = NULL, last_command_result = NULL')
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`])
+    expect(result.snapshot).toMatchObject({ lease_epoch: 4, owned: true, occupied: true })
+  })
+
+  it('leaves a draft whose lease is still held untouched', async () => {
+    const result = await acquire_draft(actor, { id, expected_epoch: 3, page_id: 'other-page', token: 'other-token' })
+
+    expect(sql_calls().some(sql => sql.includes('SET lease_epoch'))).toBe(false)
+    expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(result.snapshot).toMatchObject({ lease_epoch: 3, occupied: true, owned: false })
+  })
+
+  it('refuses a stale epoch and reports the current one', async () => {
+    row.until_ms = now - 1
+    row.lease_epoch = 5
+
+    const result = await acquire_draft(actor, { id, expected_epoch: 3, page_id: 'next-page', token: 'next-token' })
+
+    expect(sql_calls().some(sql => sql.includes('SET lease_epoch'))).toBe(false)
+    expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(result.snapshot).toMatchObject({ lease_epoch: 5, occupied: false, owned: false })
   })
 })
 
@@ -187,6 +236,30 @@ describe('command_draft', () => {
     expect(updates()).toHaveLength(1)
     expect(updates()[0]![0]).toContain('unpublished_changes = 0')
     expect(updates()[0]![1]).toEqual(['main', 2, 1, 7, 1, id])
+  })
+
+  it('deletes a bound draft through the story service', async () => {
+    const result = await command_draft(actor, command({ kind: 'delete' }))
+
+    expect(result.snapshot).toBeNull()
+    expect(result.receipt).toMatchObject({ seq: 5, kind: 'delete', ok: true, story_id: 9 })
+    expect(vi.mocked(delete_story)).toHaveBeenCalledWith(9, 1, expect.objectContaining({ title: { revision: 7 } }))
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`, 'content_drafts:all'])
+    expect(sql_calls().some(sql => sql.includes('SET last_command_seq'))).toBe(false)
+  })
+
+  it('deletes an unbound draft row directly', async () => {
+    row.story_id = null
+
+    const result = await command_draft(actor, command({ kind: 'delete' }))
+
+    expect(result.snapshot).toBeNull()
+    expect(result.receipt).toMatchObject({ seq: 5, kind: 'delete', ok: true, story_id: null })
+    expect(vi.mocked(delete_story)).not.toHaveBeenCalled()
+    const removal = mocks.execute.mock.calls.find(call => String(call[0]).includes('DELETE FROM content_story_drafts'))
+    expect(removal).toBeDefined()
+    expect(removal![1]).toEqual([id])
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`, 'content_drafts:all'])
   })
 })
 

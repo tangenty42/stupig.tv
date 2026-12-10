@@ -1,5 +1,6 @@
 import { upload_batch_schema } from '@shared/content-upload'
 import { workspace_command_schema } from '@shared/content-workspace'
+import { settings } from '@shared/settings'
 import { describe, expect, it } from 'vitest'
 import { api_schema, draft_schema } from './schemas'
 
@@ -10,6 +11,13 @@ describe('workspace request boundaries', () => {
     const result = upload_batch_schema.parse({ ... request, entries: [entry, entry] })
     expect(result.entries.map(item => item.path)).toEqual(['new photo.PNG', 'new photo.PNG'])
     expect(Object.values(result.on_error).every(value => value === 'fail')).toBe(true)
+  })
+  it('admits a batch at the workspace limit and refuses an empty or oversized selection', () => {
+    const limit = settings.app.content.workspace.batchLimit
+    const entries = Array.from({ length: limit }, (_, index) => ({ path: `file-${index}.txt`, size: 10 }))
+    expect(upload_batch_schema.safeParse({ ... request, entries }).success).toBe(true)
+    expect(upload_batch_schema.safeParse({ ... request, entries: [... entries, { path: 'extra.txt', size: 10 }] }).success).toBe(false)
+    expect(upload_batch_schema.safeParse({ ... request, entries: [] }).success).toBe(false)
   })
   it('requires a source version for replacement and rejects per-item resolution', () => {
     expect(upload_batch_schema.safeParse({ ... request, entries: [{ ... entry, purpose: 'replace' }] }).success).toBe(false)

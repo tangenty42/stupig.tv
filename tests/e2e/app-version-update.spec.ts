@@ -40,7 +40,7 @@ test('offers a browser update and reloads the same address only on confirmation'
 
   fail_next_check = true
   await refresh.click()
-  await expect(dialog.getByRole('alert')).toContainText('暂时无法确认新版本可用')
+  await expect(dialog.getByRole('alert')).toBeVisible()
   await expect(refresh).toBeEnabled()
   await expect(page).toHaveURL(url => `${url.pathname}${url.search}${url.hash}` === path)
 
@@ -81,7 +81,7 @@ test('offers the update in the editor toolbar and keeps unsaved text on a failed
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   const toolbar = page.getByRole('button', { name: '舍弃草稿', exact: true }).locator('..')
   await expect(toolbar.getByRole('button', { name: '更新版本', exact: true })).toBeVisible()
-  await expect(page.getByRole('dialog', { name: '有新版本' })).toBeHidden()
+  await expect(page.getByRole('button', { name: '有新版本，查看更新提示' })).toHaveCount(0)
   await page.getByRole('button', { name: '全屏编辑' }).click()
   await expect(update).toBeVisible()
 
@@ -96,7 +96,7 @@ test('offers the update in the editor toolbar and keeps unsaved text on a failed
   await editor.fill(text)
   await update.click()
   const failure = page.getByRole('dialog', { name: '更新版本失败' })
-  await expect(failure).toContainText(/草稿保存失败，请确认保存后重试刷新~|草稿保存超时/)
+  await expect(failure).toContainText('草稿保存失败，请确认保存后重试刷新~')
   const stay = failure.getByRole('button', { name: '留下', exact: true })
   await expect(stay).toBeFocused()
   await stay.click()

@@ -164,4 +164,24 @@ describe('unified attachment reads', () => {
     await expect(attachment_redirect(11, version(), admin)).rejects.toMatchObject({ statusCode: 404 })
     expect(state.sign).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['a zero session id', 0, 1],
+    ['a negative session id', - 1, 1],
+    ['a fractional session id', 1.5, 1],
+    ['an unsafe session id', Number.MAX_SAFE_INTEGER + 1, 1],
+    ['a zero token generation', 9, 0],
+    ['a negative token generation', 9, - 1],
+    ['a fractional token generation', 9, 1.5],
+    ['a missing token generation', 9, undefined],
+  ] as const)('refuses to sign a read for %s', async (_label, session_id, token_generation_id) => {
+    const viewer = { ... admin, session_id, token_generation_id } as AuthUser
+    await expect(attachment_redirect(11, version(), viewer)).rejects.toMatchObject({ statusCode: 403, message: '读取会话无效' })
+    expect(state.sign).not.toHaveBeenCalled()
+  })
+
+  it('signs a read for a valid session identity', async () => {
+    await attachment_redirect(11, version(), admin)
+    expect(state.sign).toHaveBeenCalledOnce()
+  })
 })

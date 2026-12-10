@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { create_app_update_prompt } from './prompt'
-import { create_app_update_work } from './work'
+
+/** A probe whose answer the test releases by hand, so overlaps can be arranged. */
+function deferred_read() {
+  const resolvers: Array<(id: string) => void> = []
+  const read = vi.fn(() => new Promise<string>((resolve) => {
+    resolvers.push(resolve)
+  }))
+  return { read, resolvers }
+}
 
 describe('application updates', () => {
   it('offers a ready new build once and can reopen a dismissed prompt', async () => {
@@ -38,88 +46,80 @@ describe('application updates', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
-  it('waits for the draft receipt before pausing uploads and reloading', async () => {
-    let acknowledge!: () => void
-    const actions: string[] = []
-    const receipt = new Promise<void>((resolve) => {
-      acknowledge = resolve
-    })
-    const work = create_app_update_work()
-    work.add_draft({
-      async flush() {
-        await receipt
-        actions.push('confirmed')
-      },
-      blocked: () => undefined,
-    })
-    work.add_uploads({
-      blocked: () => undefined,
-      pause: () => {
-        actions.push('paused')
-      },
-    })
-    const update = create_app_update_prompt('old', async () => 'new', () => work.refresh(1000, () => {
-      actions.push('reloaded')
-    }))
+  it('drops a second probe while the previous one is still in flight', async () => {
+    const { read, resolvers } = deferred_read()
+    const update = create_app_update_prompt('old', read, vi.fn())
+    const first = update.check()
     await update.check()
-    const refreshing = update.refresh()
-    await Promise.resolve()
-    expect(update.pending.value).toBe(true)
-    expect(actions).toEqual([])
-    acknowledge()
-    await refreshing
-    expect(update.pending.value).toBe(true)
-    await update.refresh()
-    expect(actions).toEqual(['confirmed', 'paused', 'reloaded'])
+    expect(read).toHaveBeenCalledOnce()
+    resolvers[0]!('new')
+    await first
+    expect(update.available.value).toBe(true)
   })
 
-  it('keeps the page and transfers when a draft remains unsaved or an upload is still being admitted', async () => {
-    const pause = vi.fn()
-    const reload = vi.fn()
-    let draft_blocked = 'draft'
-    const work = create_app_update_work()
-    work.add_draft({ flush: vi.fn().mockResolvedValue(undefined), blocked: () => draft_blocked || undefined })
-    work.add_uploads({ blocked: () => 'upload', pause })
-    const update = create_app_update_prompt('old', async () => 'new', () => work.refresh(1000, reload))
-    await update.check()
-    await update.refresh()
-    expect(update.error.value).toBe('draft')
-    expect(update.pending.value).toBe(false)
+  it('keeps the prompt state stable while a refresh is pending', async () => {
+    const { read, resolvers } = deferred_read()
+    const refresh = vi.fn()
+    const update = create_app_update_prompt('old', read, refresh)
+    const checking = update.check()
+    resolvers[0]!('new')
+    await checking
     expect(update.visible.value).toBe(true)
-    draft_blocked = ''
+
+    update.dismiss()
+    expect(update.visible.value).toBe(false)
+
+    const refreshing = update.refresh()
+    expect(update.pending.value).toBe(true)
+    const probes = read.mock.calls.length
+
+    // Reopening is not guarded by the pending refresh.
+    update.reopen()
+    expect(update.visible.value).toBe(true)
+
+    // Probes and dismissals are dropped while the refresh runs.
+    await update.check()
     await update.refresh()
-    expect(update.error.value).toBe('upload')
-    expect(update.pending.value).toBe(false)
-    expect(pause).not.toHaveBeenCalled()
-    expect(reload).not.toHaveBeenCalled()
+    update.dismiss()
+    expect(read.mock.calls.length).toBe(probes)
+    expect(update.visible.value).toBe(true)
+
+    resolvers[1]!('new')
+    await refreshing
+    // reload() returns before the browser replaces the document, so the prompt stays pending.
+    expect(update.pending.value).toBe(true)
+    expect(refresh).toHaveBeenCalledOnce()
   })
 
-  it('aborts a stalled draft flush and ignores its late receipt', async () => {
-    vi.useFakeTimers()
-    try {
-      let acknowledge!: () => void
-      let flush_signal!: AbortSignal
-      const work = create_app_update_work()
-      work.add_draft({
-        flush(signal) {
-          flush_signal = signal
-          return new Promise<void>((resolve) => {
-            acknowledge = resolve
-          })
-        },
-        blocked: () => undefined,
-      })
-      const reload = vi.fn()
-      const task = work.refresh(200, reload)
-      await vi.advanceTimersByTimeAsync(200)
-      await expect(task).resolves.toContain('保存超时')
-      expect(flush_signal.aborted).toBe(true)
-      acknowledge()
-      await Promise.resolve()
-      expect(reload).not.toHaveBeenCalled()
-    }
-    finally {
-      vi.useRealTimers()
-    }
+  it('discards a probe that answers after a refresh has started', async () => {
+    const { read, resolvers } = deferred_read()
+    const update = create_app_update_prompt('old', read, vi.fn())
+    const checking = update.check()
+    resolvers[0]!('new')
+    await checking
+    expect(update.available.value).toBe(true)
+
+    const late = update.check()
+    const refreshing = update.refresh()
+    expect(update.pending.value).toBe(true)
+
+    resolvers[1]!('old')
+    await late
+    // The late answer belongs to the build the page already replaced, so it must not hide the new build.
+    expect(update.available.value).toBe(true)
+    expect(update.visible.value).toBe(true)
+
+    resolvers[2]!('new')
+    await refreshing
+  })
+
+  it('probes nothing when the running build is unknown', async () => {
+    const read = vi.fn()
+    const update = create_app_update_prompt('', read, vi.fn())
+    await update.check()
+    await update.refresh()
+    expect(read).not.toHaveBeenCalled()
+    expect(update.available.value).toBe(false)
+    expect(update.visible.value).toBe(false)
   })
 })

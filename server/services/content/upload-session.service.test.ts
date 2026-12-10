@@ -33,7 +33,7 @@ const dependencies: Parameters<typeof create_upload_sessions>[0] = {
 }
 const service = create_upload_sessions(dependencies)
 
-function seal_fixture(bytes = Buffer.from('abc')) {
+function seal_fixture(bytes = Buffer.from('abc'), plan?: { number: number, bytes: Buffer }[]) {
   const session: UploadRow = { ... structuredClone(row), expected_size: bytes.length,
     intent: { ... row.intent, expected_size: bytes.length } }
   const attempt = { id: attempt_id, session_id: id, upload_id: 'upload', target_key: 'stage', part_size: 262144,
@@ -42,6 +42,17 @@ function seal_fixture(bytes = Buffer.from('abc')) {
   const md5 = checksum.copy().digest('base64')
   const etag = checksum.digest('hex')
   const confirmed = { part_number: 1, byte_length: bytes.length, size: bytes.length, etag }
+  const digest = (chunk: Buffer) => {
+    const checksum = createHash('md5').update(chunk)
+    return { base64: checksum.copy().digest('base64'), hex: checksum.digest('hex') }
+  }
+  const planned = plan ?? [{ number: 1, bytes }]
+  const grants = plan
+    ? planned.map(part => ({ part_number: part.number, byte_length: part.bytes.length, content_md5: digest(part.bytes).base64 }))
+    : [{ part_number: 1, byte_length: bytes.length, content_md5: md5 }]
+  const confirmed_rows = plan
+    ? planned.map(part => ({ part_number: part.number, byte_length: part.bytes.length, size: part.bytes.length, etag: digest(part.bytes).hex }))
+    : [confirmed]
   const metadata = { size: bytes.length, etag: 'assembled-etag', version_id: 'version' }
   const head = vi.fn().mockRejectedValueOnce({ status: 404 }).mockResolvedValue(metadata)
   const complete = vi.fn().mockResolvedValue(metadata)
@@ -51,7 +62,9 @@ function seal_fixture(bytes = Buffer.from('abc')) {
     const header = bytes.subarray(range.start, range.end + 1)
     return { stream: Readable.from(header), size: header.length }
   })
-  const remote_parts = [{ part_number: 1, size: bytes.length, etag }]
+  const remote_parts = plan
+    ? planned.map(part => ({ part_number: part.number, size: part.bytes.length, etag: digest(part.bytes).hex }))
+    : [{ part_number: 1, size: bytes.length, etag }]
   const access = vi.fn().mockResolvedValue('private')
   const on_sealed = vi.fn()
   const sql = vi.fn(async (query: string, args: unknown[] = []): Promise<unknown[]> => {
@@ -62,11 +75,14 @@ function seal_fixture(bytes = Buffer.from('abc')) {
     if (query.includes('FROM content_transfer_attempts'))
       return [[structuredClone(attempt)]]
     if (query.includes('FROM content_upload_part_grants'))
-      return [[{ part_number: 1, byte_length: bytes.length, content_md5: md5 }]]
+      return [grants]
     if (query.startsWith('SELECT COUNT(*)'))
       return [[{ count: 1, bytes: bytes.length }]]
-    if (query.includes('FROM content_transfer_parts'))
-      return [[confirmed]]
+    if (query.includes('FROM content_transfer_parts')) {
+      if (query.includes('ORDER BY part_number'))
+        return [confirmed_rows]
+      return [confirmed_rows.filter(part => Number(part.part_number) === Number(args[1]))]
+    }
     if (query.includes('SET status = \'running\', executor_id')) {
       session.status = 'running'
       session.execution_epoch = Number(args[1])
@@ -165,6 +181,24 @@ it('keeps image edit format validation bounded to at most twelve bytes', async (
   f.session.intent.image = { mode: 'copy', source: { id: 2, revision: 1, node_revision: 1, key: 'content/att/images/current', is_private: false }, original_name: 'edit.png', original_mime: 'image/png' }
   await expect(f.uploads.seal(id, 1)).resolves.toMatchObject({ status: 'ready' })
   expect(f.stream).toHaveBeenCalledExactlyOnceWith('stage', f.metadata.etag, undefined, { start: 0, end: 11 })
+})
+
+it('refuses to seal while OSS reports no confirmed part yet', async () => {
+  const f = seal_fixture(Buffer.from('abc'), [])
+  await expect(f.uploads.seal(id, 1)).rejects.toMatchObject({ statusCode: 409, message: '上传分片尚未完整确认' })
+  expect(f.complete).not.toHaveBeenCalled()
+  expect(f.on_sealed).not.toHaveBeenCalled()
+  expect(f.session.result).toBeNull()
+})
+
+it('refuses to seal when the confirmed parts skip the first part of the plan', async () => {
+  const first = Buffer.alloc(262144, 1)
+  const second = Buffer.from('abc')
+  const f = seal_fixture(Buffer.concat([first, second]), [{ number: 2, bytes: second }])
+  await expect(f.uploads.seal(id, 1)).rejects.toMatchObject({ statusCode: 409, message: '上传分片尚未完整确认' })
+  expect(f.complete).not.toHaveBeenCalled()
+  expect(f.on_sealed).not.toHaveBeenCalled()
+  expect(f.session.result).toBeNull()
 })
 
 it('rejects invalid image edit bytes before accepting a ready object', async () => {

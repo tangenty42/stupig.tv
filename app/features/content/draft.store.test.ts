@@ -647,3 +647,34 @@ describe('shared cloud draft session', () => {
     await Promise.all([first, second])
   })
 })
+
+describe('version refresh blockers', () => {
+  it('blocks a version refresh while a draft action is still waiting for its receipt', async () => {
+    const f = await fixture()
+    const response = deferred<DraftResult>()
+    f.api.command.mockReturnValueOnce(response.promise)
+    const resetting = f.store.action('reset', 1)
+    const reload = vi.fn()
+    const work = app_update_work(getActivePinia()!)
+
+    await expect(work.refresh(1000, reload)).resolves.toBe('草稿操作尚未完成。请稍后重试刷新')
+    expect(reload).not.toHaveBeenCalled()
+
+    response.resolve({ snapshot: f.head(), receipt: { kind: 'reset', seq: 1, ok: true } })
+    await resetting
+  })
+
+  it('blocks a version refresh while a reference review still holds unsaved text', async () => {
+    const f = await fixture()
+    f.store.markdown = 'needs reference review'
+    f.api.command.mockResolvedValueOnce({ snapshot: f.head(), receipt: { kind: 'sync', seq: 1, ok: false,
+      error: 'reference_review_required', review_token: 'e'.repeat(64) } })
+    await f.store.flush_changes(new AbortController().signal)
+    const reload = vi.fn()
+    const work = app_update_work(getActivePinia()!)
+
+    await expect(work.refresh(1000, reload)).resolves.toBe('草稿保存失败，请确认保存后重试刷新~')
+    expect(reload).not.toHaveBeenCalled()
+    expect(f.api.command).toHaveBeenCalledOnce()
+  })
+})

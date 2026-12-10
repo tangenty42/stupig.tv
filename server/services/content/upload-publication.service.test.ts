@@ -5,6 +5,7 @@ import type { WorkspaceRow } from './workspace.repository'
 import { ApiError } from '@server/errors/ApiError'
 import { upload_batch_schema, upload_content_mime } from '@shared/content-upload'
 import { apply_resolution_choices, error_policy_schema } from '@shared/content-workspace'
+import { settings } from '@shared/settings'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const boundary = vi.hoisted(() => ({ execute: vi.fn(), query: vi.fn(), commit: vi.fn(), rollback: vi.fn(), publish: vi.fn(), storage: vi.fn() }))
@@ -49,6 +50,16 @@ it('rejects image byte budgets at admission even when the browser gate is bypass
   await expect(begin_upload_batch(7, upload_batch_schema.parse({ scope_id: 1, request_id: crypto.randomUUID(),
     entries: [{ path: 'oversized.png', original_name: 'oversized.png', content_type: 'image/png', size: 20971521 }],
   }))).rejects.toMatchObject({ statusCode: 409, public_data: { code: 'BATCH_REJECTED', details: { items: [expect.objectContaining({ code: 'INVALID_IMAGE_SIZE' })] } } })
+  expect(boundary.execute.mock.calls.some(([sql]) => String(sql).startsWith('INSERT INTO content_transfer_sessions'))).toBe(false)
+})
+
+it.each([
+  { reason: 'an empty file', size: 0 },
+  { reason: 'a file above the upload size limit', size: settings.app.content.upload.maxSizeMb * 1024 ** 2 + 1 },
+])('rejects $reason at admission even when the browser gate is bypassed', async ({ size }) => {
+  await expect(begin_upload_batch(7, upload_batch_schema.parse({ scope_id: 1, request_id: crypto.randomUUID(),
+    entries: [{ path: 'oversized.bin', original_name: 'oversized.bin', size }],
+  }))).rejects.toMatchObject({ statusCode: 409, public_data: { code: 'BATCH_REJECTED', details: { items: [expect.objectContaining({ code: 'INVALID_SIZE' })] } } })
   expect(boundary.execute.mock.calls.some(([sql]) => String(sql).startsWith('INSERT INTO content_transfer_sessions'))).toBe(false)
 })
 
