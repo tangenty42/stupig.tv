@@ -86,6 +86,21 @@ describe('reference journal replay', () => {
     expect(result.markdown).toBe('<link-card src="att://Moved/final.png">Moved/final.png</link-card> <image-card src="att://Moved/final.png">final.png</image-card> <link-card src="att://Moved/final.png">照片</link-card>')
     expect(result.changes.reduceRight((text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to), source)).toBe(result.markdown)
   })
+  it('matches only STML sources when replaying a stored journal', () => {
+    const source = '<image-card src="att://docs/photo.png?download=1#part" />'
+    const result = replay_story_html_references(source, {
+      attachments: [{
+        revision: 1,
+        changes: [
+          { node_id: 1, from: 'att://docs%2Fphoto.png', to: 'att://wrong.png' },
+          { node_id: 1, from: 'att://docs/photo.png', to: 'att://right.png' },
+        ],
+      }],
+      titles: [], attachment_targets: [{ id: 1, name: 'right.png' }], title_targets: [],
+    })
+    expect(result.markdown).toBe('<image-card src="att://right.png?download=1#part" />')
+    expect(result.diagnostics).toEqual([])
+  })
   it('rewrites persisted text identically without generating editor patches or diagnostics', () => {
     const text = '<link-card src="att://a/file.txt#top">x</link-card> <story-card src="content://Old" />\n<pre><code>ignored</code></pre>\n<good>unfinished'
     const namespace = { attachments: [{ revision: 1, changes: [{ node_id: 1, from: 'att://a', to: 'att://b', is_folder: true }] }],

@@ -1,19 +1,11 @@
 import type { ContentReferenceDiagnostic, ContentReferenceJournal } from './types/content-reference'
 import { parseArchiveReference } from '@stupig/stml/references'
-import { content_name_key, content_ref_suffix, content_reference_key, parse_content_ref } from './content-reference'
+import { content_name_key } from './content-reference'
 import { map_story_html_refs } from './content-story-html'
 
 interface ReferenceTarget { id: number, name: string }
 interface Mapping { to: string, segments: number, is_folder: boolean }
 interface ReplayBatch { exact: Map<string, Mapping>, folders: Map<string, Mapping> }
-
-function replay_reference(destination: string) {
-  const html = parseArchiveReference(destination)
-  if (html)
-    return { key: html.key, path: html.scheme === 'att' ? html.target : undefined, suffix: html.suffix }
-  const legacy = parse_content_ref(destination)
-  return legacy && { key: content_reference_key(destination)!, path: 'path' in legacy ? legacy.path : undefined, suffix: content_ref_suffix(destination) }
-}
 
 function compile_journals(journals: readonly ContentReferenceJournal[]): ReplayBatch[] {
   return journals.map((journal) => {
@@ -22,12 +14,12 @@ function compile_journals(journals: readonly ContentReferenceJournal[]): ReplayB
     for (const change of journal.changes) {
       if (change.from === null || change.to === null)
         continue
-      const ref = replay_reference(change.from)
+      const ref = parseArchiveReference(change.from)
       if (! ref)
         continue
       const index = change.is_folder ? folders : exact
       if (! index.has(ref.key))
-        index.set(ref.key, { to: change.to, segments: ref.path?.split('/').length ?? 0, is_folder: Boolean(change.is_folder) })
+        index.set(ref.key, { to: change.to, segments: ref.scheme === 'att' ? ref.target.split('/').length : 0, is_folder: Boolean(change.is_folder) })
     }
     return { exact, folders }
   })
@@ -41,7 +33,7 @@ export function replay_reference_destination(destination: string, journals: read
 function replay_compiled(destination: string, journals: readonly ReplayBatch[]) {
   let current = destination
   for (const journal of journals) {
-    const ref = replay_reference(current)
+    const ref = parseArchiveReference(current)
     if (! ref)
       break
     const { key } = ref
@@ -57,8 +49,8 @@ function replay_compiled(destination: string, journals: readonly ReplayBatch[]) 
     if (! mapping)
       continue
     // Segment counts survive NFC/case folding even when the string length changes.
-    const tail = mapping.is_folder && ref.path
-      ? ref.path.split('/').slice(mapping.segments).join('/')
+    const tail = mapping.is_folder && ref.scheme === 'att'
+      ? ref.target.split('/').slice(mapping.segments).join('/')
       : ''
     current = mapping.to + (tail ? `/${tail}` : '') + ref.suffix
   }

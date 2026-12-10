@@ -55,4 +55,10 @@
 
 - **LAW 已写入删减版引用裁定。** 当前第二条明确：引用有删减版的机密附件时，完整版和删减版均视作被引用。本文件早先的条文建议可标为已落实。现行 STML 引用入口只从卡片 `src` 和 YAML `cover` 取业务引用。 [现行 LAW](LAW.md#引用写法) · [原裁定和条文建议](#人类裁定) · [解析入口](../../../../server/shared/content-story-html.ts#L227) · [附件引用索引](../../../../server/shared/content-story-html.ts#L340) · [删除影响](../../../../server/services/content/delete-impact.service.ts#L57)
 - **`rewriteDraftReferences` 仍在编辑页使用。** 编辑会话把该函数交给草稿 store；store 用它重放附件空间和标题版本间未保存正文的引用。tRPC 动态入口继续注册此 mutation；保留批次数由 `journalBatchLimit` 控制，两组浏览器用例直接调用该端点验证旧基线失效行为。保留端点、日志下限和连续性检查。 [编辑会话](../../../../app/features/content/editing.ts#L51) · [草稿 store](../../../../app/features/content/draft.store.ts#L236) · [路由](../../../../server/trpc/routers/content.ts#L71) · [日志读取及裁剪](../../../../server/services/content/reference-journal.repository.ts#L17) · [配置](../../../../config/app-settings.yaml#L67) · [附件历史用例](../../../../tests/e2e/content-reference-retention.spec.ts#L51) · [标题历史用例](../../../../tests/e2e/content-reference-title-retention.spec.ts#L51)
-- **旧 Markdown 正文回放已删除，共用的旧地址解析分支仍待证。** `replay_content_references` 及其唯一消费者（旧渲染测试的两条回放用例）已移除；正式档案、云端草稿、实时重放和封面跟随继续运行在 `replay_story_html_references` 与共用的 `replay_reference_destination` 上。共用回放在严格解析失败时还会用 `parse_content_ref` 尝试读历史日志中的源地址；要收窄此分支，先对开发、生产及受支持的旧库快照中的有效 `from_ref`、`to_ref` 用现行解析器只读核对，并复验发布、改名、掉线恢复和低于下限的场景。 [共用地址解析](../../../../server/shared/content-reference-replay.ts#L11) · [正式档案与封面](../../../../server/services/content/reference-history.service.ts#L110) · [云端草稿](../../../../server/services/content/draft.repository.ts#L44) · [日志列读取](../../../../server/services/content/reference-journal.repository.ts#L47)
+- **旧 Markdown 正文回放已删除。** `replay_content_references` 及其旧渲染用例已移除。正式档案、云端草稿、实时重放和封面跟随共用 STML 回放。 [回放入口](../../../../server/shared/content-reference-replay.ts) · [正式档案与封面](../../../../server/services/content/reference-history.service.ts#L110) · [云端草稿](../../../../server/services/content/draft.repository.ts#L44)
+
+## 2026-12-11 引用回放兼容收尾
+
+只读核对开发库 141 条、生产库 232 条有效引用历史和本地三份旧快照的 357 条保留记录。最早一份按对应版本的迁移规则离线转换 `changes` 后检查。795 个非空日志地址及开发、生产的 8 个非空封面地址均通过 STML 解析。
+
+回放直接用 STML 解析日志源地址和每批当前地址。回归覆盖带编码斜线的源地址被跳过、合法记录继续匹配且保留查询和片段。 [回放实现](../../../../server/shared/content-reference-replay.ts) · [回放回归](../../../../server/shared/content-reference-replay.test.ts) · [历史读取](../../../../server/services/content/reference-journal.repository.ts#L47)

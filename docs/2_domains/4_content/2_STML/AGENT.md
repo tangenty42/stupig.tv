@@ -208,6 +208,6 @@ STML 轮播原先把快照留在组件实例内，卸载后丢失。现行共享
 
 旧 Markdown 补全链已删除：`reference_completion_source`、`label_completion_source`、alert marker 补全、`create_completion_extensions` 和旧 `completion_source_messages`。`completion_source_status` 只保留 STML 的来源提示和 `Alt-/` 快捷键。`completions.test.ts` 只留 STML 补全的业务元数据用例，共用比较器的顺序断言改用 `create_story_html_completion` 的资源选项。
 
-旧正文回放 `replay_content_references` 已删除，唯一消费者的两条回放用例随之移除；`reference-definitions.test.ts` 其余渲染与引用一致性用例保留。共用回放里 `parse_content_ref` 的旧地址回退分支未动，仍等开发、生产及旧库快照的只读核对。
+旧正文回放 `replay_content_references` 已删除，唯一消费者的两条回放用例随之移除；`reference-definitions.test.ts` 其余渲染与引用一致性用例保留。共用回放的旧地址兼容也已收尾。 [存量核对与实现](../3_references/AGENT.md#2026-12-11-引用回放兼容收尾)
 
 验证：改动相关的 8 个文件 221 项通过；全量 app 与 server 单测 187 个文件 3004 项通过；改动文件 ESLint、`nuxt typecheck` 和 `git diff --check` 通过。
