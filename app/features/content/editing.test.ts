@@ -1,6 +1,6 @@
 import type { ContentStoryAttachment } from '@shared/types/content'
 import type { ContentDraftSnapshot, DraftCommand } from '@shared/types/content-draft'
-import type { LintListItem } from './markdown/editor/lint'
+import type { LintListItem } from './markdown/editor/diagnostics'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, effectScope, ref, shallowRef, watch } from 'vue'

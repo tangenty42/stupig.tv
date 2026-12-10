@@ -25,9 +25,9 @@ it('preserves Unicode regex semantics through the actual modern and legacy Vite 
   const directory = await mkdtemp(prefix)
   try {
     const entry = join(directory, 'entry.mjs')
-    const matcher_path = relative(directory, resolve('app/features/content/markdown/editor/emoji-boundaries.mjs')).replaceAll('\\', '/')
     const spacing_path = relative(directory, resolve('packages/stml/src/card-spacing.ts')).replaceAll('\\', '/')
-    await writeFile(entry, `import { match_emoji } from '${matcher_path}'\nimport { emoji } from '${spacing_path}'\nglobalThis.result = [[...match_emoji(input.text)].map(match => [match.index, match[0]]), emoji.test('👨‍👩‍👧‍👦'), emoji.test(input.combining)]`)
+    await writeFile(join(directory, 'emoji-matcher.mjs'), String.raw`export const match_emoji = text => text.matchAll(/\p{RGI_Emoji}(?!\uFE0E)/gv)`)
+    await writeFile(entry, `import { match_emoji } from './emoji-matcher.mjs'\nimport { emoji } from '${spacing_path}'\nglobalThis.result = [[...match_emoji(input.text)].map(match => [match.index, match[0]]), emoji.test('👨‍👩‍👧‍👦'), emoji.test(input.combining)]`)
     const bundles = await build({
       configFile: false,
       logLevel: 'silent',

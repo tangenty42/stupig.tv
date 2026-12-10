@@ -29,7 +29,7 @@ it('reports failed refreshes alongside cached and other usable suggestions, and 
       } satisfies ContentStorySummary],
       attachments: [{ file_name: 'note.txt', mime_type: 'text/plain', file_size: 1, version: 'v1', url: '/note.txt', is_image: false }],
     },
-    global: { stubs: { MyIcon: true, MyContentMarkdownPreview: true } },
+    global: { stubs: { MyIcon: true } },
   })
   onTestFinished(() => wrapper.unmount())
   await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
@@ -65,7 +65,7 @@ it('keeps successful no-match completion closed and separately identifies a fail
   const wrapper = await mountSuspended(Editor, {
     attachTo: document.body,
     props: { modelValue: doc },
-    global: { stubs: { MyIcon: true, MyContentMarkdownPreview: true } },
+    global: { stubs: { MyIcon: true } },
   })
   onTestFinished(() => wrapper.unmount())
   await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
@@ -129,7 +129,7 @@ it('reopens a dismissed completion with Alt+/', async () => {
       modelValue: doc,
       attachments: [{ file_name: 'note.txt', mime_type: 'text/plain', file_size: 1, version: 'v1', url: '/note.txt', is_image: false }],
     },
-    global: { stubs: { MyIcon: true, MyContentMarkdownPreview: true } },
+    global: { stubs: { MyIcon: true } },
   })
   onTestFinished(() => wrapper.unmount())
   await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
@@ -161,7 +161,7 @@ it('refreshes the unused hints for the full version and redaction in an open com
       })
     },
   })
-  const wrapper = await mountSuspended(host, { attachTo: document.body, global: { stubs: { MyIcon: true, MyContentMarkdownPreview: true } } })
+  const wrapper = await mountSuspended(host, { attachTo: document.body, global: { stubs: { MyIcon: true } } })
   onTestFinished(() => wrapper.unmount())
   await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
   const view = EditorView.findFromDOM(wrapper.get<HTMLElement>('.cm-editor').element)!

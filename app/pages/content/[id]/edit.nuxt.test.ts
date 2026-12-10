@@ -1,6 +1,6 @@
 import type { ContentDeleteImpact } from '@shared/types/content-delete-impact'
 import type { ContentDraftSnapshot, DraftCommand, DraftResult } from '@shared/types/content-draft'
-import type { LintListItem } from '~/features/content/markdown/editor/lint'
+import type { LintListItem } from '~/features/content/markdown/editor/diagnostics'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { settings } from '@shared/settings'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'

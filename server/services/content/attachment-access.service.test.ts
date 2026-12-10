@@ -144,6 +144,14 @@ describe('unified attachment reads', () => {
     await attachment_redirect(11, version(), admin)
     expect(state.sign).toHaveBeenCalledOnce()
   })
+  it('denies an unchanged private attachment URL after the viewer loses read permission', async () => {
+    Object.assign(state.row, { is_private: 1, file_name: 'report.txt.good' })
+    const fixed_version = version()
+    const viewer = { ... admin, is_admin: false, permissions: [{ field: 'content_access', level: 'private_read' }] } satisfies AuthUser
+    await expect(attachment_redirect(11, fixed_version, viewer)).resolves.toBe('https://esa.test/temporary')
+    await expect(attachment_redirect(11, fixed_version, { ... viewer, permissions: [] })).rejects.toMatchObject({ statusCode: 403 })
+    expect(state.sign).toHaveBeenCalledOnce()
+  })
   it('answers a wrong version like a missing row, whatever the privacy', async () => {
     for (const is_private of [0, 1]) {
       state.row.is_private = is_private

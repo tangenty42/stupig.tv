@@ -920,13 +920,6 @@ export function sanitize_attachment_path(raw: string, max_bytes: number) {
     .join('/') || 'file'
 }
 
-/** Story-local URL used inside Markdown attachment links. */
-export function attachment_markdown_path(file_name: string) {
-  // Stored names are sanitized at the boundary (upload/rename) to exclude every
-  // character that would break a raw markdown destination, so no encoding here.
-  return format_attachment_ref(file_name)
-}
-
 interface MarkdownLinkSpan {
   /** Index of the leading `!` (images) or `[` (links). */
   start: number

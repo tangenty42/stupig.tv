@@ -44,6 +44,32 @@ it('distinguishes an empty draft from a rendering failure in the public preview'
   }
 })
 
+it('restores a draft link when its attachment returns to the catalog', async () => {
+  const url = '/api/links/attachments/20?version=restored'
+  const wrapper = await mountSuspended(DraftPreview, {
+    props: {
+      source: `${prefix}<link-card src="att://report.txt">报告</link-card>`,
+      attachments: [],
+      folders: [],
+      stories: [],
+      publicView: false,
+    },
+  })
+  try {
+    expect(wrapper.get('a[data-invalid-link]').text()).toContain('报告')
+    expect(wrapper.find('a[href]').exists()).toBe(false)
+
+    await wrapper.setProps({
+      attachments: [{ id: 20, file_name: 'report.txt', mime_type: 'text/plain', file_size: 10, version: 'restored', url, is_image: false }],
+    })
+    expect(wrapper.get(`a[href="${url}"]`).text()).toContain('报告')
+    expect(wrapper.find('[data-invalid-link]').exists()).toBe(false)
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
 it('renders literal HTML and Markdown in another archive’s description as text', async () => {
   const desc = '1 < 2，<strong>示例</strong>，&lt;，**强调**'
   const target = parseArchive(`---\ntitle: 另一篇\ndesc: ${desc}\n---\n<p>正文</p>`)
