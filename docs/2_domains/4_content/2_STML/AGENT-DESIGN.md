@@ -68,13 +68,9 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 ### 旧文件夹图片引用盘点
 
-```sh
-pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/content/legacy-folder-image-inventory.ts --env=dev
-```
+旧工具扫描 Markdown 中的文件夹图片写法，并生成显式图片链接或文件夹卡片的替换建议。开发与生产复扫均为 0 后移除了自动展开。现行正式版及草稿使用 STML，盘点命令已退役。[复扫记录](AGENT.md#人类裁定)
 
-此工具用于历史 Markdown 中已退役的文件夹图片写法。盘点从同一个只读数据库快照读取正式版、云端草稿及当前附件目录，输出 `.dev/legacy-folder-images/development.md`。清单只收录相关 Markdown 片段和替换建议。直属图片按渲染顺序改为显式链接，多张图片用 `<carousel>` 包裹。有目录但无直属图片时改成文件夹卡片，无法识别的目标交由人工核对。[历史盘点入口](../../../../scripts/content/legacy-folder-image-inventory.ts)
-
-生产盘点使用 `--env=prod` 并读取已配置的生产数据库，输出为 `production.md`。开发与生产库复扫均为 0 后已移除自动展开，保留盘点工具供复核。
+复查切换前的 Markdown，按恢复约定使用与快照匹配的发布版本，在隔离副本上做只读盘点。`9ff6724` 保存了盘点命令、扫描模块和专属测试。[恢复约定](../../../1_workflows/4_maintain/AGENT-DESIGN.md#运维工具的交付范围) · [历史盘点命令](https://github.com/tangenty42/stupig.tv/blob/9ff67246c4a201957904f9b3c2a5af37bfa12709/scripts/content/legacy-folder-image-inventory.ts)
 
 ## 统一占位
 
