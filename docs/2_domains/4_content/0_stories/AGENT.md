@@ -61,4 +61,6 @@
 
 开发库 4 篇、生产库 9 篇档案及五份可用旧快照共 31 条档案记录，均无非空 `cover_label`。对线上与开发数据执行只读计数，旧快照离线检查。
 
-档案列表、详情与发布已去掉对该列的查询和写入，列表与详情仍发出 `cover_label: null` 以兼容旧客户端。封面替代文字继续使用文件名或档案标题。基线保留该列，后续删列走独立迁移。 [档案查询](../../../../server/services/content/story.service.ts) · [档案卡投影](../../../../server/shared/content-html-view.ts) · [现行基线](../../../../migrations/20261204051200_baseline.sql)
+档案列表、详情与发布已去掉对该列的查询和写入，列表与详情仍发出 `cover_label: null` 以兼容旧客户端。封面替代文字继续使用文件名或档案标题。应用版本 `0986b881` 已部署。 [档案查询](../../../../server/services/content/story.service.ts) · [档案卡投影](../../../../server/shared/content-html-view.ts) · [应用部署](https://github.com/tangenty42/stupig.tv/actions/runs/48723952430)
+
+独立维护迁移在计划和执行时检查非空值。有存量说明就阻止删列，列已删除时可安全重跑并校验结构。生产执行走维护发布。 [删列迁移](../../../../migrations/20261211055749_drop_cover_label.ts) · [隔离验证](../../../../scripts/verify/deployment.ts)
