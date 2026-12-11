@@ -154,14 +154,19 @@ describe('independent viewer-specific story body', () => {
     expect(snapshot_writes()).toHaveLength(0)
   })
 
-  it('restores a quote variant omitted from a version 3 snapshot', async () => {
+  it('rebuilds a version 3 snapshot with the authored quote and reuses the repaired body', async () => {
     mocks.story.markdown = `${header}<blockquote var="tip" title="自定义"><p>说明</p></blockquote>`
     const previous = JSON.stringify({ version: 3, body_revision: '7', nodes: [], privateFlow: [] })
     mocks.story.public_html_body = previous
 
     const body = await get_story_body(1, null)
 
-    expect(body?.html?.nodes[0]).toMatchObject({ tag: 'blockquote', attrs: { var: 'tip', title: '自定义' } })
+    expect(body?.html?.nodes[0]).toMatchObject({
+      tag: 'blockquote',
+      attrs: { var: 'tip', title: '自定义' },
+      children: [{ tag: 'p', children: [{ type: 'text', text: '说明' }] }],
+    })
+    expect(await get_story_body(1, null)).toEqual(body)
     expect(snapshot_writes()).toEqual([[expect.any(String), [mocks.story.public_html_body, 1, '7', previous]]])
     expect(JSON.parse(String(mocks.story.public_html_body))).toMatchObject({ version: 6, body_revision: '7' })
   })

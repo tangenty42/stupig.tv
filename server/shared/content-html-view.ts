@@ -1,5 +1,4 @@
 import type { ArchiveDocument, ArchiveElement, ArchiveMeta, ArchiveNode } from '@stupig/stml'
-import type { ArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import type { ArchiveDestinationKind } from '@stupig/stml/urls'
 import type { ContentStoryAttachment, ContentStorySummary } from './types/content'
 import { archiveCardTags } from '@stupig/stml'
@@ -73,7 +72,6 @@ const fallbackOrigin = 'https://archive.invalid'
 const denied = Object.freeze({ status: 'denied' } as const)
 const invalid = Object.freeze({ status: 'invalid' } as const)
 const anchorWrappers = new Set(['carousel', 'good', 'image-card', 'iframe-card', 'link-card'])
-const cutoverAlertVariants = { note: 'info', tip: 'tip', important: 'warning', warning: 'warning', caution: 'error' } as const satisfies Record<string, ArchiveQuoteVariant>
 
 function withReferenceSuffix(value: string, suffix: string) {
   if (! suffix)
@@ -157,26 +155,6 @@ function sourcePositions(document: ArchiveDocument, options: ContentHtmlViewOpti
 function presentationAttrs({ attrs }: ArchiveElement) {
   const { href: _href, src: _src, poster: _poster, ... presentation } = attrs
   return presentation
-}
-
-// The frozen Markdown cutover writes its generated title as a plain <p><strong>…</strong></p>.
-function projectCutoverAlert(node: ArchiveElement): ArchiveElement {
-  if (node.tag !== 'blockquote' || node.attrs.var !== undefined || node.attrs.title !== undefined)
-    return node
-  const kind = /^markdown-alert markdown-alert-(\w+)$/u.exec(node.attrs.class ?? '')?.[1]
-  if (! kind || ! Object.hasOwn(cutoverAlertVariants, kind))
-    return node
-  const index = node.children.findIndex(child => child.type !== 'text' || child.text.trim())
-  const paragraph = node.children[index]
-  const strong = paragraph?.type === 'element' && paragraph.tag === 'p' && paragraph.attributes.length === 0 && paragraph.children.length === 1 ? paragraph.children[0] : undefined
-  if (strong?.type !== 'element' || strong.tag !== 'strong' || strong.attributes.length || strong.children.length !== 1 || strong.children[0]?.type !== 'text')
-    return node
-  const { class: _class, ... attrs } = node.attrs
-  return {
-    ... node,
-    attrs: { ... attrs, var: cutoverAlertVariants[kind as keyof typeof cutoverAlertVariants], title: strong.children[0].text },
-    children: node.children.slice(index + 1),
-  }
 }
 
 /** Project a freshly parsed archive using catalogs from the current viewer's read scope. */
@@ -288,11 +266,10 @@ function createContentHtmlView(document: ArchiveDocument, options: ContentHtmlVi
 
   const layout = createArchiveLayout(options)
   function project(nodes: readonly ArchiveNode[], inline = false, anchors = true, inPre = false): ContentHtmlNode[] {
-    return nodes.map((raw, index) => {
+    return nodes.map((node, index) => {
       // Match the browser's newline preprocessing when Vue serializes preformatted text into SSR HTML.
-      if (raw.type === 'text')
-        return { type: 'text', text: inPre ? raw.text.replace(/\r\n?/gu, '\n') : raw.text }
-      const node = projectCutoverAlert(raw)
+      if (node.type === 'text')
+        return { type: 'text', text: inPre ? node.text.replace(/\r\n?/gu, '\n') : node.text }
       const { tag } = node
       if (tag === 'good' && ! options.canReadPrivate) {
         const placement = layout.blockPlacement(nodes, index, inline)

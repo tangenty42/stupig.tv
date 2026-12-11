@@ -244,14 +244,12 @@ it('renders a trailing arrow on each nested link and on a link labeled with its 
   }
 })
 
-it('renders native table and pre elements alongside a legacy alert', async () => {
-  const markup = `${prefix}<blockquote class="markdown-alert markdown-alert-note"><p><strong>旧提示</strong></p><p>提示内容</p></blockquote>
-<table id="scores"><caption class="archive-caption-bottom">表题</caption><tr><td class="text-right">1</td></tr></table>
+it('renders native table and pre elements', async () => {
+  const markup = `${prefix}<table id="scores"><caption class="archive-caption-bottom">表题</caption><tr><td class="text-right">1</td></tr></table>
 <pre><code class="language-js">code</code></pre>`
   const view = projectContentHtml(parseArchive(markup), { canReadPrivate: false })!
   const wrapper = await mountSuspended(Preview, { props: { view } })
   try {
-    expect(wrapper.get('.markdown-alert-title').text()).toBe('旧提示')
     const table = wrapper.get('.story-body > table#scores')
     expect(table.get('caption').attributes('style')).toContain('caption-side: bottom')
     const cell = table.get('tbody > tr > td')
