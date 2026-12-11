@@ -42,7 +42,7 @@
 
 | 改动 | 验证 |
 | --- | --- |
-| 删除从未写入的 `encryption_key` 列、`legacy` 存储判断和 `server/lib/storage-location.ts`；新迁移 `20261116000000_drop_legacy_attachment_storage.sql` | 相关单元测试 453 项通过；迁移未在有数据的库上重放 |
+| 删除从未写入的 `encryption_key` 列、`legacy` 存储判断和 `server/lib/storage-location.ts`；新增 `20261116000000_drop_legacy_attachment_storage.sql` | 初次核对时相关单测 453 项通过，迁移尚未在存量库重放。11 月 27 日已在生产执行。 [生产验收](#旧附件存储删列的生产验收) |
 | 多帧图片在 `upload` 模式下退回普通文件（`AnimatedImageSourceError`） | `server/services/content`、`server/lib`、`server/shared` 单元测试 1015 项通过 |
 | `require_original_read`：原图要『机密可读』；无权限时隐藏「下载原图」 | 新增服务端测试；单元测试 701 项、`MyContent` 组件测试 65 项通过 |
 | `processable_image_mime` 加入 `image/heic`、`image/heif` | 新增上传受理用例；相关单元测试 1611 项通过 |
@@ -57,6 +57,10 @@
 
 eslint 和 vue-tsc 均通过。
 
+### 旧附件存储删列的生产验收
+
+2026-11-26 的生产预检核对了 162 条附件记录，未见非阿里云记录或残留加密密钥。次日维护发布执行 `20261116000000_drop_legacy_attachment_storage.sql`，删除 `storage_location` 和 `encryption_key`，并将 `storage_provider` 限定为 `aliyun`。该迁移列在获批计划中，备份通过隔离恢复验证，发布的 5 项迁移在账本中均为 `completed`。公开图片 GET 和 HEAD 返回 200，Range 返回 206，无签名请求返回 403。 [迁移 SQL](https://github.com/tangenty42/stupig.tv/blob/8fc73f44209661de0d6acadb4b05bc4e690c88cd/migrations/20261116000000_drop_legacy_attachment_storage.sql) · [预检与验收](../../../1_workflows/3_deliver/AGENT.md#2026-11-26-生产只读预检) · [维护发布回执](https://github.com/tangenty42/stupig.tv/actions/runs/45862501317)
+
 ## 代码与 LAW 的出入
 
 没有发现。
@@ -68,7 +72,6 @@ eslint 和 vue-tsc 均通过。
 | 事项 | 核对记录 |
 | --- | --- |
 | 在开发环境上传一张 HEIC 照片 | 2026-11-29 已验收。通过 HTTPS 编辑页向开发桶上传 `qa-libheif.heic`，用 `ffprobe` 核对输入为 HEVC。图片处理完成后，在开发档案 #4 的已发布正文显示。Chrome 中图片请求返回 200，`Content-Type` 为 `image/webp`。[输入样本](https://github.com/strukturag/libheif/blob/master/examples/example.heic) |
-| 旧附件存储删列迁移 | 原记录见上文「落实与验证」。存量库的核对标准见[数据库与迁移演练](../../../1_workflows/2_test/AGENT-DESIGN.md#专项数据库与迁移演练) |
 | 删减版迁移与生产核对 | 2026-12-04 人类确认生产删减版均已使用新版的同名公开文件。原验收计划用档案 12 的 `寻人启事-xr.jpg`、`寻人启事-whz.jpg` 核对无权限时正文显示删减版。迁移出的文件没有原图，不能「下载原图」或回退 |
 
 ### 已发现的遗留代码
@@ -82,7 +85,9 @@ eslint 和 vue-tsc 均通过。
 
 新请求停止写入和读取同一行的旧删减版，历史意图和已完成回执仍可读取。独立公开文件继续用于「作为删减版」、正文、封面和附件目录。[维护迁移](../../../../migrations/20261204152700_retire_legacy_redaction.ts)删除旧对象键、元数据和 LQIP，保留 `link_version_seed` 供普通固定链接和未过期的 ESA 凭证使用。
 
-空库和两种存量基线通过演练。旧对象字段或可继续执行的旧任务存在时，迁移会停止。演练还覆盖旧审计游标及删列提交后回执丢失。按项目维护发布流程执行迁移，发布后核对普通固定链接和独立公开删减版。 [部署演练](../../../../scripts/verify/deployment.ts) · [全站待办](../../../TODO.md#近期)
+空库和两种存量基线通过演练。旧对象字段有残值或仍有可继续执行的旧任务时，迁移会停止。演练还覆盖旧审计游标及删列提交后回执丢失。 [部署演练](../../../../scripts/verify/deployment.ts)
+
+2026-12-05，PR #93 的生产维护发布执行 `20261204152700_retire_legacy_redaction.ts`。备份恢复验证、退役迁移、应用恢复、ESA 发布及回执归档通过，生产迁移账本已完成登记，旧删减版列已清理。复测同一普通固定链接和独立公开删减版均返回 200，旧读取角色返回 404。 [维护发布回执](https://github.com/tangenty42/stupig.tv/actions/runs/47372772906)
 
 ## 旧资料去向
 
@@ -127,6 +132,6 @@ eslint 和 vue-tsc 均通过。
 
 本地演练使用冻结基线验证空库，并在两种已发布的存量基线上保留独立公开附件、旧修订值和完成记录。演练覆盖旧对象字段和旧任务阻止迁移，以及删列已提交而回执未记录时的续跑。离线图片性能脚本仍调用本机转换实现，`maxDimension`、`redaction: true` 和编辑输出 PNG 检测仍供现行图片流程使用。 [部署演练](../../../../scripts/verify/deployment.ts)
 
-2026-12-05，PR #93 的生产维护发布完成。备份恢复验证、退役迁移、应用恢复、ESA 发布及回执归档通过。核对生产迁移已登记完成，旧列已清理。复测同一普通固定链接和独立公开删减版均返回 200，旧读取角色返回 404。 [维护发布](https://github.com/tangenty42/stupig.tv/actions/runs/47372772906)
+实际执行结果及链接复测见[旧删减版的退役与维护发布](#旧删减版的退役与维护发布)。
 
 后续任务以[全站待办](../../../TODO.md#近期)为准。
