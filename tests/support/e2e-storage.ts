@@ -64,6 +64,7 @@ export function create_aliyun_oss(): ReturnType<typeof ProductionStorage> {
       const bytes = range ? value.bytes.subarray(range.start, range.end + 1) : value.bytes
       return { stream: Readable.from(bytes), size: bytes.length }
     },
+    async require_versioning() {},
     async soft_delete_object(key) {
       objects.delete(key)
       return { delete_marker_version_id: randomUUID() }

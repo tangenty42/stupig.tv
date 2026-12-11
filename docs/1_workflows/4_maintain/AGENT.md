@@ -50,6 +50,7 @@
 | 独立 worker 交付 | 源码有入口，生产镜像／Compose 尚无独立服务；确有容量或部署需要时再补交付与多实例验证，不靠单改 mode 切换 |
 | 预热策略输出简化（可选） | `content:preload:check:<env> --policy` 目前仍加载完整配置及 DB 模块；后续可让策略分支只加载所需 ESA 配置，保持无云端写入 |
 | 样本导出体验（可选） | 当前通过 stdout 输出；旧命令清单建议补显式输出文件参数和真实入口的跨平台验证，尚未实施 |
+| 同步静态素材与清空开发档案的命令表 | 开发素材同步见 [SID#1.1.DESIGN](../1_develop/DESIGN.md#日常)，清空开发档案见 [SID#1.4.DESIGN](DESIGN.md#源码命令)。补充参数见[脚本索引](../AGENT-DESIGN.md#素材同步与开发档案清空) |
 
 ## 旧章节迁移对照
 
@@ -60,7 +61,7 @@
 | 存储审计（`docs-legacy/operations/storage-audit.md`）：专项盘点、查看、异常处理 | AGENT-DESIGN「OSS 专项盘点」「后台任务与日常存储检查」 | 日常扫描、保护关系、并发清理机制属于领域；历史验收和完整摘要仍留原处 |
 | MQTT 手册（`docs-legacy/deployment/mqtt.md`）：升级、持久化、账号轮换与诊断 | AGENT-DESIGN「EMQX 升级与凭据轮换」；验收归 SID#1.2 | 服务器反代配置归 SID#1.0，草稿票据和通知协议归领域；完整示例继续保留 |
 | 本地开发（`docs-legacy/development/README.md`）：EMQX 升级、样本与重置 | 上述 EMQX 一节及「开发样本与重置」；历史升级记录见上表 | 重复操作已改链接，原始本机升级证据继续保留，旧锚点仍可用 |
-| 命令清单（`docs-legacy/development/commands.md`）：维护工具与未实施建议 | DESIGN、AGENT-DESIGN 及本文件待办 | 逐脚本清单 2026-11-19 核对时已过时，不再承接；目录职责见 `scripts/README.md` |
+| 命令清单（`docs-legacy/development/commands.md`）：维护工具与未实施建议 | DESIGN、AGENT-DESIGN 及本文件待办 | 逐脚本清单 2026-11-19 核对时已过时，不再承接；目录职责见 [SID#1.AGENT-DESIGN](../AGENT-DESIGN.md#脚本目录) |
 | 故障排查（`docs-legacy/operations/troubleshooting.md`） | AGENT-DESIGN「故障排查」；开发隧道归 SID#1.1，部署／ESA 归 SID#1.3 | 领域症状及其原实现链接仍需领域迁移时核对 |
 | Content 切换（`docs-legacy/operations/content-cutover.md`） | 通用操作已在上述流程承接；切换留下的四张明细表及旧源退役规则已迁入 AGENT-DESIGN「迁移明细归档与退役」 | 分阶段命令和放行清单是历史，不复制为通用新库步骤 |
 | 原 1.4 `TMP-DESIGN.md` | DESIGN、AGENT-DESIGN 与本文件 | 无独有待迁操作，已删除并清理引用 |

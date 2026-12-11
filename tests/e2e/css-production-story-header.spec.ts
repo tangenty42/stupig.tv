@@ -191,7 +191,6 @@ test('the rated story banner stays full width from SSR through hydration and lat
     await page.goto(`/content/${id}`, { waitUntil: 'commit' })
     const band = page.locator('.story-header-band')
     await expect(band.getByRole('heading', { name: title })).toBeVisible()
-    await expect(band.locator('img[hidden]')).toHaveAttribute('src', /\/imgs\/ratings\/\d\.svg$/)
     await expect(band.locator('.story-watermark-image')).toHaveCount(0)
     const finish = await band.evaluateHandle((ssr) => {
       let failure = ''
@@ -220,7 +219,7 @@ test('the rated story banner stays full width from SSR through hydration and lat
     })
     scripts.resolve()
     await ready(page)
-    await expect(band.locator('.story-watermark-image')).toHaveCSS('background-image', /\/imgs\/ratings\/\d\.svg/)
+    await expect(band.locator('.story-watermark-tiles')).toHaveCSS('mask-image', /url\("data:image\/svg\+xml/)
     const height_before_cover = await band.evaluate(element => element.getBoundingClientRect().height)
     cover.resolve()
     await band.locator('.story-cover-button img').evaluate((image: HTMLImageElement) => image.decode())

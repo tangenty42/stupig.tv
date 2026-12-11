@@ -1,3 +1,4 @@
+import type { NitroConfig } from 'nuxt/schema'
 import { resolve } from 'node:path'
 import { production_browser_queries, production_css_targets } from './config/browser-targets'
 import { browser_regexp_plugin } from './config/browser-transforms'
@@ -6,6 +7,7 @@ import { public_config_defaults } from './config/lib/schema'
 import primevue_prefetch from './config/primevue-prefetch'
 import { primevue_preset } from './config/primevue-preset'
 import { style_root_id } from './config/ui-style'
+import { load_oss_asset_manifest } from './server/lib/oss-asset-manifest'
 
 const settings = load_settings()
 const stml_dependencies = ['@stupig/stml', '@lezer/common', '@lezer/html', '@lezer/lr', 'entities']
@@ -199,6 +201,17 @@ export default defineNuxtConfig({
       inline: ['pinia', 'yaml', ... stml_dependencies],
     },
   },
+  hooks: {
+    'nitro:config': (config: NitroConfig & { dev?: boolean }) => {
+      if (config.dev)
+        return
+      config.virtual ??= {}
+      config.virtual['@server/lib/oss-asset-manifest'] = async () => {
+        const assets = await load_oss_asset_manifest(resolve(__dirname, 'public/assets'))
+        return `const manifest = ${JSON.stringify(assets)}; export async function load_oss_asset_manifest() { return manifest }`
+      }
+    },
+  },
   modules: [
     './config/lib/nuxt-module',
     './config/dev-mqtt-proxy',
@@ -213,9 +226,12 @@ export default defineNuxtConfig({
     '@nuxtjs/robots',
   ],
   icon: {
+    customCollections: [{ prefix: 'stupig', dir: './public/imgs', recursive: true }],
     // Runtime icon CSS bypasses Vite's static selector lowering.
     cssWherePseudo: false,
     clientBundle: {
+      includeCustomCollections: true,
+      sizeLimitKb: 640,
       // Scan bundles every icon named as a literal in source (the regex also
       // catches `lucide:*` strings inside dynamic bindings), so first-use
       // icons never fetch their CSS a roundtrip late and flash zero-width.

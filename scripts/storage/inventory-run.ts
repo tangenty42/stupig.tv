@@ -46,7 +46,7 @@ export function inventory_error(error: unknown) {
   return 'inventory_operation_failed'
 }
 function namespace(key: string) {
-  return ['content/att/staging/', 'content/att/images/', 'content/att/originals/', 'content/att/transfers/', 'content/att/', 'avatar/', 'imgs/'].find(prefix => key.startsWith(prefix)) ?? 'other'
+  return ['content/att/staging/', 'content/att/images/', 'content/att/originals/', 'content/att/transfers/', 'content/att/', 'avatar/', 'assets/'].find(prefix => key.startsWith(prefix)) ?? 'other'
 }
 function add(values: Record<string, { count: number, bytes: number }>, key: string, bytes: number) {
   const previous = values[key] ?? { count: 0, bytes: 0 }
@@ -153,6 +153,8 @@ export async function run_inventory(state: Checkpoint, reader: Reader, protectio
       const rows: RecordRow[] = []
       for (const row of page.items) {
         scoped(row.key)
+        if (row.key.startsWith('imgs/'))
+          continue
         const protected_by = await protection(row.key)
         rows.push({ ... row, protection: protected_by, action: action(state, row, protected_by), executable: false, observed_at: new Date(now()).toISOString() })
       }
@@ -183,6 +185,12 @@ export async function run_inventory(state: Checkpoint, reader: Reader, protectio
       if (! row) {
         state.uploads = { complete: pending.next === null, cursor: pending.next, error: null }
         state.pending = null
+        await save()
+        continue
+      }
+      if (row.key.startsWith('imgs/')) {
+        pending.index ++
+        pending.parts = { after: 0, count: 0, bytes: 0 }
         await save()
         continue
       }

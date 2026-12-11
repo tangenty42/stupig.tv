@@ -19,8 +19,8 @@
 
 ## 存放
 
-- 每个环境一个私有 OSS 桶，开启版本控制和阻止公共访问；档案附件放在 `content/att/` 下，站点静态图片在 `imgs/`，头像在 `avatar/`；
-- OSS 中的站点静态图片按完整对象键登记到 [shared.yaml](../../../../config/shared.yaml) 的 `app.storageAudit.staticKeys`。存储审计用这份配置识别已登记的静态图片。
+- 每个环境一个私有 OSS 桶，开启版本控制和阻止公共访问。档案附件在 `content/att/`，站点静态素材在 `assets/`，头像在 `avatar/`。
+- OSS 静态素材来自 `public/assets/`。应用构建生成包含完整对象键和大小的清单，随镜像交给日常存储审计。[清单来源](../../../1_workflows/4_maintain/AGENT-DESIGN.md#静态资源盘点的清单来源)
 - 浏览器只经 ESA 读取，见 [SID#2.4.6.AGENT-DESIGN](../6_access/AGENT-DESIGN.md)；上传是浏览器用签名 URL 直接向 OSS 分片 PUT；
 - 对象不加密，机密只影响读取鉴权；
 - 新写的对象键不可变，删过的键不再复用；

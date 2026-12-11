@@ -6,13 +6,15 @@ import { load_environment } from '../../config/lib/environment.mjs'
 import { create_api } from '../esa/api'
 import { load_publish_config, require_publish_credentials } from '../esa/config'
 import { inspect_dev_esa } from '../esa/dev-status'
+import { sync_assets_main } from '../storage/sync-assets'
 
 /** Run the optional network check separately so it cannot delay Nuxt startup. */
 export function start_dev_esa_notice(env: NodeJS.ProcessEnv) {
   let child: ChildProcess
   try {
     child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(import.meta.url)], {
-      env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
+      env: { ... env, TSX_TSCONFIG_PATH: fileURLToPath(new URL('../tsconfig.json', import.meta.url)) },
+      stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
     })
     child.once('error', () => console.warn('[dev-esa] 无法启动只读版本检查；开发服务不受影响。'))
   }
@@ -44,5 +46,14 @@ async function report_dev_esa() {
   }
 }
 
+async function report_dev_assets() {
+  try {
+    await sync_assets_main(['--dry-run'])
+  }
+  catch {
+    console.warn('[dev-assets] 无法预览开发桶素材差异。可运行 pnpm storage:sync-assets:dev --dry-run 排查。')
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await report_dev_esa()
+  await Promise.all([report_dev_esa(), report_dev_assets()])

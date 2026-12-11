@@ -48,6 +48,12 @@
 </div>
 ```
 
+## 素材链接
+
+- `public://imgs/xxx.svg` 解析为当前站点的 `/imgs/xxx.svg`。页面需要内联 SVG 时用 `MyIcon` 读取 `public/imgs/` 的 `stupig:` 集合，单个图形用 SVG 模式，重复遮罩用 CSS 模式。
+- `oss://assets/xxx` 和 `oss://avatar/xxx` 使用当前环境配置的 ESA 分发地址。站点的 OSS 静态素材放在 `public/assets/`，引用写 `oss://assets/xxx`。
+- `oss://content/<附件 ID>?version=...` 解析为现有的同站附件读取路由，由服务端检查版本和权限后返回 ESA 签名地址。已有读取路由可直接传入。以上写法用于应用代码，档案作者仍按 STML 的链接约定填写。 [资源链接构造器](../../../app/composables/useStaticUrl.ts) · [附件读取](../../2_domains/4_content/6_access/AGENT-DESIGN.md)
+
 ## 前端状态与接线
 
 - 业务入口的初始化、Vue/Nuxt 上下文和 `ready` 用法见 [前端状态](DESIGN.md#前端状态)。业务组件的渲染、视口、焦点、滚动等配套逻辑归所属 feature，以显式导入接入。全站通用能力按 [前端分区职责](DESIGN.md#分区职责)放置。

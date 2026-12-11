@@ -9,6 +9,8 @@
     "background:status:prod": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/background/status.ts --env=prod",
     "storage:inventory:dev": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/storage/inventory.ts --env=dev",
     "storage:inventory:prod": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/storage/inventory.ts --env=prod",
+    "storage:sync-assets:dev": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/storage/sync-assets.ts --env=dev",
+    "storage:sync-assets:prod": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/storage/sync-assets.ts --env=prod",
     "esa:deploy:dev": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/esa/cli.ts --env=dev",
     "esa:deploy:prod": "tsx --tsconfig scripts/tsconfig.json --import ./scripts/env/preload.mjs scripts/esa/cli.ts --env=prod",
     "build": "nuxt build --dotenv .env.prod",

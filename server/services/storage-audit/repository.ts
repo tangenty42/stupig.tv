@@ -1,3 +1,4 @@
+import type { OssAsset } from '@server/lib/oss-asset-manifest'
 import type { StorageAuditFindingsPage, StorageAuditFindingsQuery, StorageAuditKind } from '@shared/types/storage-audit'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { createHash, randomUUID } from 'node:crypto'
@@ -96,11 +97,13 @@ export function create_audit_repository(pool: AuditPool, destination: { bucket: 
   }
 }
 
-export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: { bucket: string, endpoint: string }, static_keys: readonly string[]) {
+export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: { bucket: string, endpoint: string }, static_assets: readonly OssAsset[] = []) {
+  const static_by_key = new Map(static_assets.map(asset => [asset.key, asset]))
   return {
     async reference(key: string): Promise<{ size: number | null } | null> {
-      if (static_keys.includes(key))
-        return { size: null }
+      const asset = static_by_key.get(key)
+      if (asset)
+        return { size: asset.size }
       const [files] = await pool.execute<RowDataPacket[]>(`SELECT IF(object_key=?,file_size,NULL) AS expected_size FROM content_story_attachments
         WHERE storage_provider='aliyun' AND is_folder=0 AND story_id IS NOT NULL
         AND (object_key=? OR original_key=? OR display_key=? OR fallback_key=?) LIMIT 1`, [key, key, key, key, key])
@@ -138,8 +141,8 @@ export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: {
     },
     async next_reference(state: AuditState) {
       if (state.phase === 'static') {
-        const key = static_keys[Number(state.row_cursor)]
-        return key === undefined ? null : { key, next: { ... state, row_cursor: Number(state.row_cursor) + 1 } as AuditState }
+        const asset = static_assets[Number(state.row_cursor)]
+        return asset ? { key: asset.key, next: { ... state, row_cursor: Number(state.row_cursor) + 1 } as AuditState } : null
       }
       if (state.phase === 'avatars') {
         const [rows] = await pool.execute<RowDataPacket[]>('SELECT id,avatar_file FROM users WHERE id>=? ORDER BY id LIMIT 1', [state.row_cursor])
