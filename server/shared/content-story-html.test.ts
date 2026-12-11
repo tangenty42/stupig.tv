@@ -19,7 +19,7 @@ cover: att://相册/封面 (选定).png
 <p>正文</p>`
     const { meta, issues } = parse_story_html(source, limits)
     expect(issues).toEqual([])
-    expect(meta).toMatchObject({ labels: ['#置顶', '#人上人', '比赛 记录'], event_precision: 'month', event_entries: ['2026-02', '2026-03'], cover: '相册/封面 (选定).png', cover_label: null })
+    expect(meta).toMatchObject({ labels: ['#置顶', '#人上人', '比赛 记录'], event_precision: 'month', event_entries: ['2026-02', '2026-03'], cover: '相册/封面 (选定).png' })
     expect(read_story_labels(serialize_story_labels(meta!.labels))).toEqual(meta!.labels)
   })
 

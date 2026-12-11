@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { render_story_cover } from './story-cover'
+import { cover_alt, render_story_cover } from './story-cover'
+
+it('uses the cover file name or the story title as alternative text', () => {
+  expect(cover_alt('相册/封面.png', '档案')).toBe('封面.png')
+  expect(cover_alt(null, '档案')).toBe('档案')
+})
 
 const image = { revision: 1, width: 120, height: 80, lqip: 'data:image/jpeg;base64,/9j/2Q==', has_original: false }
 it('reserves natural dimensions and uses the existing load-state contract for the shared cover', () => {

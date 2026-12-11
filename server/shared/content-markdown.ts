@@ -87,8 +87,6 @@ export interface ContentStoryMeta {
   desc: string | null
   /** Optional single cover image link (attachment file name or external URL) shown under the desc. */
   cover: string | null
-  /** Optional cover image alt text (`![label](file.jpg)`); null when written as a bare link. */
-  cover_label: string | null
 }
 export interface ContentLintIssue {
   /** 1-based line number. */
@@ -101,7 +99,7 @@ export interface ContentLintIssue {
 }
 
 export interface StoryMarkdownParseResult {
-  meta: ContentStoryMeta | null
+  meta: (ContentStoryMeta & { cover_label: string | null }) | null
   issues: ContentLintIssue[]
 }
 

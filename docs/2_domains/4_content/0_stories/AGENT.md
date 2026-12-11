@@ -56,3 +56,9 @@
 - **封面条文可写清公开删减版及既有回退。** LAW 要求封面不能为机密附件，既有裁定允许发布时明确选公开删减版，并为已发布后设密的附件保留公开回退。发布依据附件实际的机密状态拒绝机密封面，而封面输出始终取公开投影。建议人类沿用[本领域已有的条文建议](#人类裁定)，如要覆盖既有档案，再加一句「已发布的封面随后变为机密时，读者看到公开删减版。没有公开删减版时显示封面占位。」 [LAW 摘要表](LAW.md#摘要) · [发布检查](../../../../server/services/content/story.service.ts#L354) · [公开封面规则](AGENT-DESIGN.md#接口)
 - **`cover_version_from` 可清理，`cover_label` 仍有读取者。** Git 跟踪的代码、Nuxt 入口、脚本和测试中，`cover_version_from` 只命中自身定义，发布直接用已找到的附件行写版本。旧 `cover_label` 列仍随列表和详情返回，参与当前卡片、详情页头和 STML 档案引用卡的替代文字。新 STML 发布以及 `9ff6724` 的两版正文迁移均将它写空，旧版迁移还读取这一列作输入摘要。删列前需只读统计存量非空记录、决定如何保留替代文字、对照冻结基线确认升级路径，并验证新旧客户端响应。`cover_alt` 的注释可先写清「兼容历史封面说明。缺省时使用文件名或档案标题。」 [旧版本 helper](../../../../server/services/content/story.service.ts#L135) · [发布写入](../../../../server/services/content/story.service.ts#L361) · [STML 摘要](../../../../server/shared/content-story-html.ts#L198) · [卡片替代文字](../../../../app/components/MyContent/Story/Card.vue#L7) · [档案引用卡投影](../../../../server/shared/content-html-view.ts#L131) · [基线列](../../../../migrations/20261204051200_baseline.sql#L31) · [两版迁移的历史记录](../2_STML/AGENT.md#迁移记录)
 - **列表 SQL 的 `ORDER BY updated_at DESC` 仍会决定 API 和 sitemap 的输出次序。** 已发布列表 UI 重新排序，但公开 tRPC 和 Nitro sitemap 都调用同一列表服务，sitemap 直接 `.map` 结果。移除排序会改变这些响应的顺序且缺少显式替代。作性能优化时先确认消费者是否需要稳定顺序，并用 API、sitemap 和组件测试对照。 [SQL](../../../../server/services/content/story.service.ts#L147) · [公开 tRPC](../../../../server/trpc/routers/content.ts#L63) · [sitemap](../../../../server/api/hooks/sitemap/urls.get.ts#L5) · [列表排序](../../../../app/components/MyContent/Story/PublishedList.vue#L121)
+
+## 2026-12-11 停止读取和写入旧封面说明
+
+开发库 4 篇、生产库 9 篇档案及五份可用旧快照共 31 条档案记录，均无非空 `cover_label`。对线上与开发数据执行只读计数，旧快照离线检查。
+
+档案列表、详情与发布已去掉对该列的查询和写入，列表与详情仍发出 `cover_label: null` 以兼容旧客户端。封面替代文字继续使用文件名或档案标题。基线保留该列，后续删列走独立迁移。 [档案查询](../../../../server/services/content/story.service.ts) · [档案卡投影](../../../../server/shared/content-html-view.ts) · [现行基线](../../../../migrations/20261204051200_baseline.sql)

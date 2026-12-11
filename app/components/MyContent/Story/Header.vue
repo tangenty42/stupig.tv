@@ -85,8 +85,6 @@ const props = withDefaults(defineProps<{
   labels: string[]
   desc?: string | null
   cover?: string | null
-  /** Cover alt text (`![label](file.jpg)`); falls back to the file name. */
-  coverLabel?: string | null
   /** Root-relative object URL of a local-attachment cover, from the server payload. */
   coverUrl?: string | null
   coverImage?: ContentStoryAttachment['image']
@@ -102,7 +100,6 @@ const props = withDefaults(defineProps<{
   invalid: false,
   desc: null,
   cover: null,
-  coverLabel: null,
   coverUrl: null,
   date: null,
   storyId: null,
@@ -116,9 +113,7 @@ const visible_labels = computed(() => visible_story_labels(props.labels))
 const static_url = useStaticUrl()
 const cover_src = computed(() => (props.cover ? story_front_cover_url(static_url, props.cover, props.coverUrl) : undefined))
 
-// The markdown label (`![label](file.jpg)`) is the preferred alt text; without
-// one, fall back to the cover file name.
-const cover_alt_text = computed(() => cover_alt(props.cover, props.coverLabel, props.title))
+const cover_alt_text = computed(() => cover_alt(props.cover, props.title))
 
 const preview_visible = ref(false)
 const preview_images = computed(() => (cover_src.value ? [cover_src.value] : []))

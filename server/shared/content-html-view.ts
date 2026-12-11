@@ -128,7 +128,7 @@ function storyPresentation(story: ContentStorySummary, resolveCover: (source: st
   else if (story.cover)
     cover = /^(?:https:\/\/|\/[^/])/i.test(story.cover) ? resolveCover(story.cover) : invalid
   const fallbackAlt = story.cover && ! attachment_path_is_private(story.cover) ? attachment_base_name(story.cover) : title
-  const coverAlt = cover?.status === 'ready' ? story.cover_label?.trim() || fallbackAlt : undefined
+  const coverAlt = cover?.status === 'ready' ? fallbackAlt : undefined
   return {
     id, title, labels: [... labels], event_precision, event_dates: [... event_dates], created_at, updated_at, desc, cover, coverAlt,
   }

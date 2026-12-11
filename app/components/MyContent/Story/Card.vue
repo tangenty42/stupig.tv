@@ -4,7 +4,7 @@
     <span v-if="story?.cover" class="story-card-cover">
       <MyContentStoryCover
         :src="story_front_cover_url(static_url, story.cover, story.cover_url)"
-        :alt="cover_alt(story.cover, story.cover_label, story.title)"
+        :alt="cover_alt(story.cover, story.title)"
         :image="story.cover_image"
       />
     </span>
