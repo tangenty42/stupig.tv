@@ -1,4 +1,4 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { projectAuthoredContentHtml, projectContentHtml } from '@shared/content-html-view'
 import { parseArchive } from '@stupig/stml'
@@ -9,6 +9,7 @@ import DraftPreview from './DraftPreview.vue'
 import Preview from './Preview.vue'
 
 mockNuxtImport('useMyToast', () => () => ({ info: vi.fn() }))
+vi.mock('@shared/content-html-view', { spy: true })
 
 const prefix = '---\ntitle: 档案\n---\n'
 const secret = '机密原文不能进入公开视图'
@@ -64,6 +65,48 @@ it('restores a draft link when its attachment returns to the catalog', async () 
     })
     expect(wrapper.get(`a[href="${url}"]`).text()).toContain('报告')
     expect(wrapper.find('[data-invalid-link]').exists()).toBe(false)
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
+it('skips equal catalogs and keeps the preview view when changed catalogs project the same body', async () => {
+  const { url, ... attachment } = attachments[1]!
+  const story: ContentStorySummary = {
+    id: 1, title: '另一篇', desc: null, labels: [], event_precision: 'day', event_dates: [],
+    created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', cover: null, cover_label: null, cover_version: null, cover_url: null,
+  }
+  const wrapper = await mountSuspended(DraftPreview, {
+    props: {
+      source: `${prefix}<p><link-card src="att://赛后.png">报告</link-card></p>`,
+      attachments: [{ ... attachment, url }], folders: ['照片'], stories: [story], publicView: false,
+    },
+  })
+  try {
+    const rendered = wrapper.getComponent(Preview)
+    const initial_view = rendered.props('view')
+    const initial_spans = rendered.props('flowSpans')
+    const project = vi.mocked(projectAuthoredContentHtml)
+    project.mockClear()
+
+    await wrapper.setProps({
+      attachments: [{ url, ... attachment }], folders: ['照片'], stories: [{ ... story, labels: [], event_dates: [] }],
+    })
+    expect(project).not.toHaveBeenCalled()
+    expect(rendered.props('view')).toBe(initial_view)
+    expect(rendered.props('flowSpans')).toBe(initial_spans)
+
+    await wrapper.setProps({ stories: [{ ... story, desc: '与这篇正文无关的摘要更新' }] })
+    expect(project).toHaveBeenCalledTimes(1)
+    expect(rendered.props('view')).toBe(initial_view)
+    expect(rendered.props('flowSpans')).toBe(initial_spans)
+
+    const updated_url = '/api/links/attachments/12?version=updated'
+    await wrapper.setProps({ attachments: [{ ... attachment, url: updated_url, version: 'updated' }] })
+    expect(project).toHaveBeenCalledTimes(2)
+    expect(rendered.props('view')).not.toBe(initial_view)
+    expect(wrapper.get('a').attributes('href')).toBe(updated_url)
   }
   finally {
     wrapper.unmount()

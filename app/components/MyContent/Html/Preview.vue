@@ -34,7 +34,7 @@ import Placeholder from './Placeholder.vue'
 import PrivateContent from './PrivateContent.vue'
 
 const props = defineProps<{
-  view: ContentHtmlView
+  view: Pick<ContentHtmlView, 'nodes'>
   viewerKey?: string
   folderOpenable?: boolean
   flowSpans?: FlowScrollSpans

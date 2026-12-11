@@ -134,6 +134,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 - 行内间距检查通过 `Intl.Segmenter` 定位 emoji 字素。浏览器构建通过 Babel 转换 `/v` 正则。[间距实现](../../../../packages/stml/src/card-spacing.ts) · [构建转换](../../../../config/browser-transforms.ts)
 - 支持查找替换、标签及其属性的补全和卡片资源补全。摘要标签建议只在 YAML Front Matter 的 `labels` 列表项中出现。
 - 草稿预览和详情共用 `Html/Preview.vue`。Vue 根据正文树生成节点，媒体加载状态由对应组件维护。[正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
+- 草稿预览逐项比较档案、附件和文件夹列表。等值列表沿用旧引用，跳过正文投影。列表变化时重新投影正文，若结果相同则沿用旧预览，避免重测表格和吸顶标题。源码变更仍会按当前文本计算滚动锚点。[草稿预览](../../../../app/components/MyContent/Html/DraftPreview.vue)
 - 档案与附件来源各自维护加载状态。请求失败且尚无快照时，补全旁显示『档案来源暂不可用』或『附件来源暂不可用』。已有快照的刷新失败显示『档案列表更新失败』或『附件列表更新失败』，成功的空列表也算已有快照。提示不可选中，旧建议和其他来源的建议仍可选择。下次成功后消除提示，加载中或成功但没有匹配时不显示失败提示。
 - 在有补全建议的位置，可按 Alt+/ 重新打开补全。
 - 正文标签名使用蓝色系高亮，浅色主题用 `#2563eb`，深色主题用 `#93c5fd`。YAML 字段名、边界和列表标记单独着色。YAML 字符串与 HTML 带引号的属性值同色，数字、布尔值和空值按 YAML 1.2 解析结果着色。[编辑器配色](../../../../app/features/content/markdown/editor/themes.ts) · [摘要高亮](../../../../packages/stml/src/yaml-highlights.ts)
