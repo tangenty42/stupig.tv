@@ -1,11 +1,19 @@
 <template>
   <div class="pb-12 pt-8">
     <template v-if="story">
-      <MyContentStoryHeader back :editable="can_manage_content" :title="story.title" :labels="story.labels" :desc="story.desc" :cover="story.cover" :cover-url="story.cover_url" :cover-image="story.cover_image" :date="format_event_range(story.event_precision, story.event_dates, time_context.timezone)" :story-id="story.id" />
+      <MyContentStoryToolbar>
+        <Button v-if="can_manage_content" size="small" severity="secondary" text label="编辑" @click="navigateTo(`/content/${story.id}/edit`)">
+          <template #icon>
+            <MyIcon name="lucide:pencil" />
+          </template>
+        </Button>
+      </MyContentStoryToolbar>
 
-      <MyDivider class="mt-12">
-        正文
-      </MyDivider>
+      <MyContentStoryHeader :title="story.title" :labels="story.labels" :desc="story.desc" :cover="story.cover" :cover-url="story.cover_url" :cover-image="story.cover_image" :date="format_event_range(story.event_precision, story.event_dates, time_context.timezone)" />
+
+      <MyContentStoryVisitors v-if="story.id === story_id" :key="story.id" :story-id="story.id" />
+
+      <MyDivider class="mt-12" label="正文" icon="lucide:file-text" />
 
       <MyHeightSection tag="section" class="mt-6">
         <MyContentHtmlPreview v-if="viewer_story?.html" :view="viewer_story.html" :viewer-key="viewer_story.viewer_key" folder-openable @folder-open="open_attachment_folder" />
@@ -15,9 +23,7 @@
       </MyHeightSection>
 
       <template v-if="story.event_dates.length">
-        <MyDivider class="mt-12">
-          事件日历
-        </MyDivider>
+        <MyDivider class="mt-12" label="事件日历" icon="lucide:calendar-days" />
 
         <MyHeightSection tag="section" class="mt-6">
           <MyContentStoryCalendar
@@ -28,9 +34,7 @@
         </MyHeightSection>
       </template>
 
-      <MyDivider class="mt-12">
-        附件
-      </MyDivider>
+      <MyDivider class="mt-12" label="附件" icon="lucide:paperclip" />
 
       <MyHeightSection ref="attachment_section" tag="section" class="mt-6">
         <MyContentAttachmentWorkspace :controller="attachment_panel" layout="stack" />

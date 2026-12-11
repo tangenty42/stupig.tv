@@ -1,7 +1,7 @@
 # AGENT-DESIGN：档案摘要、列表与详情页的实现
 
 - 本文档状态：PENDING（初稿，待人类审阅）
-- 覆盖范围：摘要的解析与存储、列表与正文接口、列表页、详情页、事件日历
+- 覆盖范围：摘要的解析与存储、列表与正文接口、列表页、详情页、访客统计、事件日历
 - 对应 LAW：[SID#2.4.0.LAW](LAW.md)；总则见 [SID#2.4.AGENT-DESIGN](../AGENT-DESIGN.md)
 
 ## 入口
@@ -12,9 +12,11 @@
 | `server/shared/content-markdown.ts` | 评分、置顶和日期区间等仍在使用的共用规则 |
 | `server/shared/content-html-view.ts`、`app/components/MyContent/Html/Preview.vue` | 按阅读权限生成正文投影，由详情页和编辑预览渲染 |
 | `server/services/content/story.service.ts` | `list_stories`、`get_story_body`，以及发布时写入 `content_stories` 的 `create_story`、`update_story` |
+| `server/services/content/story-visits.service.ts` | 记录到访、按当前权限统计访客数、选取最近一位登录读者 |
 | `app/features/content/stories.ts` | `useContentStories`、`useContentStory` |
 | `app/pages/content/index.vue`、`app/pages/content/[id]/index.vue` | 列表页、详情页 |
 | `app/components/MyContent/Story/` | `Card`、`Header`、`Calendar`、`Cover`、`PublishedList`、`DraftList` |
+| `app/components/MyContent/Story/Toolbar.vue`、`Visitors.vue` | 详情页和编辑页共用的操作栏、详情页访客统计 |
 | `app/features/content/event.ts`、`story-cover.ts`、`image-frame.ts`、`story-presentation.ts` | 日期格式化、封面地址、跨入口复用的评分图 URL 与可见标签。列表、详情和正文共用 `image-frame.ts` 生成的图框 |
 
 `app/pages/content/drafts.vue` 是兼容入口，跳到列表页的草稿视图，草稿列表归 `1_drafts`。
@@ -69,6 +71,8 @@ cover: att://cover.jpg
 | 接口 | 权限 | 返回 |
 | --- | --- | --- |
 | `content.listStories` | 公开 | 全部档案的摘要，按 `updated_at` 倒序；附带 `title_revision` |
+| `content.getStoryVisitors` | 公开 | 只读查询访客总数和最近一位登录读者。页面传入需跳过的账号时，只影响最近读者的选择 |
+| `content.recordStoryVisit` | 公开 | 页面可见时记录一次到访，返回总数以及最近一位其他登录读者的头像、用户名和到访时间。管理员和『蠢猪档案·完全』用户只读取统计 |
 | `content.getStoryBody` | 公开，按身份决定是否删减 | 按阅读权限生成的 `html` 正文投影及摘要。传入的 `base_representation_version` 与当前一致时返回 `null`。档案不存在时返回 404 |
 
 封面地址由 `list_cover_presentations` 生成，始终使用公开投影。旧已发布档案仍引用机密附件时，有公开删减版就显示它，没有则不返回封面地址。列表和详情沿用现有占位，正文档案引用卡省略不可读封面。
@@ -97,12 +101,29 @@ cover: att://cover.jpg
 
 ## 详情页
 
-- `MyContentStoryHeader` 显示摘要和评分水印，`editable` 为真时显示编辑按钮。页头的高度动画容器与色带同宽，操作栏和摘要文字对齐正文栏；封面加载引起高度变化时，色带两侧仍铺到视口边缘
+- `MyContentStoryToolbar` 位于普通内容栏，提供返回按钮和右侧操作。详情页按写权限提供编辑按钮，编辑页提供删除和发布操作。
+- `MyContentStoryHeader` 显示标题、封面、摘要和评分水印。高度动画容器与色带同宽，摘要文字对齐正文栏；封面加载引起高度变化时，色带两侧仍铺到视口边缘。
 - `MyContentHtmlPreview` 渲染服务端返回的 STML 正文投影。档案查到但 `html` 为空时显示『暂无可显示的正文』。
 - 无日期时省略页头的日期和整块『事件日历』。
 - 页面标题为“蠢猪档案 - {标题}”；设置 `og:*` 和 `article:*` 元信息。以 `#` 开头的封面不作为 `og:image`。
 - 正文中的文件夹链接会展开附件区里对应的文件夹，并滚动到附件区。
 - 正文尚无快照时，加载期间显示转圈，临时失败显示『重新加载』并弹一次错误 Toast。自动重试期间保留失败界面，手动重试期间显示转圈。确认 404 时显示『档案不存在或已被删除』，不弹 Toast；已有正文刷新失败时保留正文并提示。
+
+### 访客统计
+
+公开范围、计数身份及权限排除见 [LAW 的档案详情页](LAW.md#档案详情页)。
+
+#### 展示
+
+页头与正文之间居中显示与页头同色的药丸。第一行用 `MyUserIdentity` 显示最近一位符合条件的其他登录读者的小头像和用户名，旁边标注相对时间。第二行显示访客总数，符合条件的本人也计入总数。没有其他可展示的登录读者时只显示总数，总数为零时收起统计。高度变化由 `MyHeightTransition` 处理。 [访客组件](../../../../app/components/MyContent/Story/Visitors.vue) · [小头像与用户名](../../../../app/components/MyUserIdentity.vue)
+
+#### 请求与存储
+
+详情页挂载且标签页可见时发出一次到访请求。之后用 `useSyncedData()` 在可见标签页轮询独立的只读接口，间隔由 `app.content.story.visitorPollIntervalSeconds` 配置，当前为 10 秒。预取、正文读取和统计轮询都不更新到访时间。 [轮询配置](../../../../config/app-settings.yaml)
+
+登录按账号去重，未登录按设备身份 cookie 的摘要去重。同一浏览器以未登录及登录身份分别到访时各计一次，cookie 过期或清理后也可能重新计入。授予写权限后，已有账号记录从总数和最近读者排序中一起排除。 [访客服务](../../../../server/services/content/story-visits.service.ts) · [设备身份](../../../../server/middleware/identity.ts)
+
+`content_story_visits` 的主键是 `(story_id, visitor_key)`。`visitor_key` 是区分账号和设备的 32 字节摘要，匿名记录的 `user_id` 为空。重复到访只更新 UTC 的 `last_viewed_at`。档案或账号删除后级联清理对应记录。 [建表迁移](../../../../migrations/20261211102900_create_content_story_visits.sql)
 
 ## 事件日历
 
@@ -129,4 +150,7 @@ cover: att://cover.jpg
 | 档案不存在时共享空状态，不弹 404 提示 | `stories.test.ts` 的 “shares a confirmed missing story …” |
 | 首载失败可从详情页重试，自动重试期间保留失败状态 | [详情页组件测试](../../../../app/pages/content/%5Bid%5D/index.nuxt.test.ts) 和 `stories.test.ts` 的 “keeps the first-load failure visible …” |
 | 刷新失败时保留已读到的正文 | `stories.test.ts` 的 “keeps a readable story …” |
+| 详情页操作栏与全宽页头分开，编辑页发布与删除走原有入口 | [详情页组件测试](../../../../app/pages/content/%5Bid%5D/index.nuxt.test.ts) · [编辑页组件测试](../../../../app/pages/content/%5Bid%5D/edit.nuxt.test.ts) |
+| 详情页可见才记录到访，后续轮询只读取统计 | [详情页组件测试](../../../../app/pages/content/%5Bid%5D/index.nuxt.test.ts) |
+| 访客表可随空库初始化或从历史库升级 | [隔离部署验证](../../../../scripts/verify/deployment.ts) |
 | 排序、筛选、日历的可翻范围与默认月份 | [列表页与日历组件测试](../../../../app/pages/content/index.nuxt.test.ts) |

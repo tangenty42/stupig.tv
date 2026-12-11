@@ -350,8 +350,8 @@ html .img-frame > img[role='button'] {
      restyle dividers in that subtree; they follow the active color scheme. */
   --divider-line-color-light: rgb(203 213 225 / 0.5);
   --divider-line-color-dark: rgb(71 85 105 / 0.5);
-  --divider-label-color-light: rgb(148 163 184);
-  --divider-label-color-dark: rgb(100 116 139);
+  --divider-label-color-light: rgb(148 163 184 / 0.9);
+  --divider-label-color-dark: rgb(100 116 139 / 0.9);
 }
 
 .dark {

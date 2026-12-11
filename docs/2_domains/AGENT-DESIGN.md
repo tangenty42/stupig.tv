@@ -127,7 +127,7 @@ Agent 提供草稿时照这个写法来，宁短勿长，另在末尾列出『�
 | 表 | 归属 |
 | --- | --- |
 | `users`、`user_login_sessions`、`user_login_session_tokens`、`otp_send_logs` | `1_accounts` |
-| `content_stories` | `4_content/0_stories` |
+| `content_stories`、`content_story_visits` | `4_content/0_stories` |
 | `content_story_drafts` | `4_content/1_drafts` |
 | `content_title_namespace`、`content_reference_journals` | `4_content/3_references` |
 | `content_story_attachments` | `4_content/4_attachments`；图片相关的列由 `5_images` 说明，读取授权相关的列由 `6_access` 说明 |

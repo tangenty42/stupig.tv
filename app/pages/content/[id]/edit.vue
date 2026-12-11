@@ -8,35 +8,35 @@
     <Transition v-else name="site-page" :mode="cloud ? 'out-in' : undefined" :css="!! cloud">
       <div v-if="cloud" key="ready">
         <div :key="`edit-${editor_session_key}`">
-          <MyContentStoryHeader back :invalid="! header_meta" :title="header_title" :labels="header_labels" :desc="header_desc" :cover="header_cover" :cover-url="header_cover_url" :cover-image="header_cover_image" :date="header_date" :story-id="is_edit ? story_id : null">
-            <template #actions>
-              <Button
-                v-if="is_edit"
-                severity="danger"
-                text
-                size="small"
-                label="删除"
-                :loading="delete_pending || delete_impact_loading"
-                :disabled="delete_pending || delete_impact_loading || ! tab_writable"
-                @click="confirm_delete_story"
-              >
-                <template #icon>
-                  <MyIcon name="lucide:trash-2" />
-                </template>
-              </Button>
-              <Button
-                :label="cloud.story_id === null ? '首次发布' : '发布'"
-                size="small"
-                :loading="save_pending"
-                :disabled="save_pending || reference_rewrite_pending || ! tab_writable"
-                @click="on_save_click"
-              >
-                <template #icon>
-                  <MyIcon name="lucide:check" />
-                </template>
-              </Button>
-            </template>
-          </MyContentStoryHeader>
+          <MyContentStoryToolbar>
+            <Button
+              v-if="is_edit"
+              severity="danger"
+              text
+              size="small"
+              label="删除"
+              :loading="delete_pending || delete_impact_loading"
+              :disabled="delete_pending || delete_impact_loading || ! tab_writable"
+              @click="confirm_delete_story"
+            >
+              <template #icon>
+                <MyIcon name="lucide:trash-2" />
+              </template>
+            </Button>
+            <Button
+              :label="cloud.story_id === null ? '首次发布' : '发布'"
+              size="small"
+              :loading="save_pending"
+              :disabled="save_pending || reference_rewrite_pending || ! tab_writable"
+              @click="on_save_click"
+            >
+              <template #icon>
+                <MyIcon name="lucide:check" />
+              </template>
+            </Button>
+          </MyContentStoryToolbar>
+
+          <MyContentStoryHeader :invalid="! header_meta" :title="header_title" :labels="header_labels" :desc="header_desc" :cover="header_cover" :cover-url="header_cover_url" :cover-image="header_cover_image" :date="header_date" />
 
           <MyHeightSection tag="section" class="mt-6">
             <MyContentMarkdownEditor

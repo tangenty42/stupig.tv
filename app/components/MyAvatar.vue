@@ -59,7 +59,7 @@ export interface AvatarUser {
 
 const props = withDefaults(defineProps<{
   user: AvatarUser
-  size?: 'small' | 'medium' | 'large' | 'xlarge'
+  size?: 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge'
   previewable?: boolean
   lazy?: boolean
 }>(), {
@@ -84,6 +84,7 @@ const image_previewable = computed(() => props.previewable && Boolean(image_sour
 
 const size_computed = computed(() => {
   switch (props.size) {
+    case 'xsmall': return '1.25rem'
     case 'small': return '2rem'
     case 'medium': return '3rem'
     case 'large': return '4rem'

@@ -74,6 +74,7 @@ export const settings: Settings = {
         descMaxBytes: 500,
         coverMaxBytes: 255,
         markdownMaxBytes: 1048576,
+        visitorPollIntervalSeconds: 10,
       },
       link: {
         fileNameMaxBytes: 255,
