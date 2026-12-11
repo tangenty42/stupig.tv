@@ -22,6 +22,7 @@ import { parseArchiveReference } from '@stupig/stml/references'
 import { enqueue_object_retirement } from './object-retirement.repository'
 import { readPublicContentHtmlBody, serializePublicContentHtmlBody } from './public-html-body'
 import { lock_title_namespace, record_title_change, replay_locked_references } from './reference-history.service'
+import { list_story_visit_totals } from './story-visits.service'
 import { enqueue_content_refresh } from './sync-outbox.repository'
 import { require_workspace_actor } from './workspace-auth.service'
 import { active_reservations, ensure_workspace_root } from './workspace.repository'
@@ -151,6 +152,11 @@ export async function list_stories() {
     'SELECT revision FROM content_title_namespace WHERE id = 1',
   )
   return list_story_summaries(db, Number(title_versions[0]?.revision ?? 0))
+}
+
+export async function list_story_cards() {
+  const [stories, totals] = await Promise.all([list_stories(), list_story_visit_totals()])
+  return stories.map(story => ({ ... story, visit_total: totals.get(story.id) ?? 0 }))
 }
 
 // Identifies the permission projection included in representation_version.

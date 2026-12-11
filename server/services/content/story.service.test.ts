@@ -22,7 +22,7 @@ vi.mock('./reference-history.service', () => ({
 vi.mock('./workspace.repository', () => ({ ensure_workspace_root: vi.fn() }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: vi.fn() }))
 
-const { create_story, get_story_body, list_stories, update_story } = await import('./story.service')
+const { create_story, get_story_body, list_stories, list_story_cards, update_story } = await import('./story.service')
 const { replay_locked_references } = await import('./reference-history.service')
 const header = '---\ntitle: story\n---\n'
 const snapshot_update_prefix = 'UPDATE content_stories SET public_html_body = ?'
@@ -58,6 +58,23 @@ beforeEach(() => {
     }
     throw new Error(`Unexpected body query: ${sql}`)
   })
+})
+
+it('attaches each published card’s access total from a single grouped query', async () => {
+  const execute = mocks.execute.getMockImplementation()!
+  mocks.execute.mockImplementation(async (sql: string, args: readonly unknown[] = []) => {
+    if (sql.includes('FROM content_story_visits'))
+      return [[{ story_id: 1, total: '17' }]]
+    if (sql.includes('FROM content_stories'))
+      return [[mocks.story, { ... mocks.story, id: 2, cover: '' }]]
+    return execute(sql, args)
+  })
+
+  expect(await list_story_cards()).toMatchObject([
+    { id: 1, visit_total: 17 },
+    { id: 2, visit_total: 0 },
+  ])
+  expect(mocks.execute.mock.calls.filter(([sql]) => String(sql).includes('FROM content_story_visits'))).toHaveLength(1)
 })
 
 describe('independent viewer-specific story body', () => {

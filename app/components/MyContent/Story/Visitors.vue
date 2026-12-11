@@ -1,12 +1,16 @@
 <template>
   <MyHeightTransition class="story-visitors">
     <div v-if="visitors?.total" class="mx-auto mt-5 w-full max-w-sm px-4">
-      <div class="flex min-h-14 flex-col justify-center rounded-full bg-slate-100 px-6 py-3 text-center text-xs dark:bg-slate-800/50">
-        <div v-if="latest_user" class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+      <div class="flex min-h-14 items-center gap-x-4 gap-y-1 rounded-full bg-slate-100 px-6 py-3 text-center text-xs max-[375px]:flex-wrap dark:bg-slate-800/50" :class="latest_user ? 'justify-between' : 'justify-center'">
+        <p class="shrink-0 text-slate-500 max-[375px]:w-full dark:text-slate-400">
+          <MyIcon name="lucide:eye" size="1em" class="me-1" />
+          <span class="sr-only">访问次数</span>
+          <span v-text="visitors.total" />
+        </p>
+        <div v-if="latest_user" class="flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-1 max-[375px]:w-full">
           <MyUserIdentity :user="latest_user" />
-          <span class="text-slate-500 dark:text-slate-400"><time :datetime="latest_user.last_viewed_at" v-text="viewed_ago" />看过</span>
+          <span class="text-slate-500 dark:text-slate-400"><time :datetime="latest_user.last_viewed_at" v-text="viewed_ago" />来过</span>
         </div>
-        <p class="text-slate-500 dark:text-slate-400" :class="{ 'mt-1': latest_user }" v-text="`共 ${visitors.total} 位访客`" />
       </div>
     </div>
   </MyHeightTransition>
@@ -36,9 +40,10 @@ const viewed_ago = computed(() => {
 
 let visit_controller: AbortController | undefined
 function fetch_visitors() {
-  // The first request records the entry. Subsequent refreshes only read.
-  if (visit_controller)
-    return content.get_story_visitors(props.storyId, user.value?.id)
+  // Signed-in readers record one entry. Polling and anonymous readers only read.
+  const user_id = user.value?.id
+  if (visit_controller || user_id == null)
+    return content.get_story_visitors(props.storyId, user_id)
   visit_controller = new AbortController()
   return content.record_story_visit(props.storyId, visit_controller.signal)
 }

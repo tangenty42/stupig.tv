@@ -10,16 +10,20 @@
     </span>
     <div class="story-card-body">
       <template v-if="story">
-        <span class="story-card-title">
-          <span>{{ story.title }}</span>
-          <span
-            v-if="pinned"
-            class="ms-2 text-xs font-bold text-slate-400 dark:text-slate-500"
-          ><MyIcon name="lucide:pin" class="me-0.5" /><span>置顶</span></span>
-        </span>
-        <span v-if="story.desc" class="story-card-desc">{{ story.desc }}</span>
-        <div v-if="labels.length || story.event_dates.length" class="mt-2 w-full flex flex-wrap items-end gap-2">
-          <span v-if="labels.length" class="flex flex-wrap justify-center gap-1">
+        <div class="mt-0.5 flow-root w-full text-left">
+          <span v-if="story.visit_total !== undefined" class="story-card-visit-count float-right ms-2 whitespace-nowrap tabular-nums">
+            <MyIcon name="lucide:eye" size="1em" class="me-1" />
+            <span class="sr-only">访问次数</span>
+            <span>{{ story.visit_total }}</span>
+          </span>
+          <span class="story-card-title">{{ story.title }}</span>
+        </div>
+        <span v-if="story.desc" class="story-card-desc w-full text-left">{{ story.desc }}</span>
+        <div v-if="pinned || labels.length || story.event_dates.length" class="mt-2 w-full flex flex-wrap items-end gap-2">
+          <span v-if="pinned || labels.length" class="flex flex-wrap gap-1">
+            <MyBadge v-if="pinned" type="info">
+              <span><MyIcon name="lucide:pin" size="1em" class="me-1" />置顶</span>
+            </MyBadge>
             <MyBadge
               v-for="label in labels"
               :key="label"
@@ -35,7 +39,7 @@
         </div>
       </template>
       <template v-else-if="draft">
-        <span class="story-card-title">{{ draft.title }}</span>
+        <span class="story-card-title mt-0.5">{{ draft.title }}</span>
         <div class="mt-2 w-full flex flex-wrap items-end gap-2">
           <MyBadge type="info" outlined>
             {{ draft.story_id ? '修改草稿' : '未发布' }}
@@ -69,10 +73,8 @@ const labels = computed(() => visible_story_labels(props.story?.labels ?? []))
 </script>
 
 <style scoped>
-/* Mini StoryHeader look: centered title/date/desc/labels stack on the card
-   chrome; the tier SVG watermark is shared with StoryHeader.
-
-   The card itself is unpadded and the text rows own the inset instead,
+/* The tier SVG watermark is shared with StoryHeader. The card itself is
+   unpadded and the text rows own the inset instead,
    so a cover spans the card edge to edge without having to cancel a padding
    it does not know. */
 .story-card {
@@ -94,14 +96,17 @@ const labels = computed(() => visible_story_labels(props.story?.labels ?? []))
   @apply border-primary brightness-90;
 }
 
-/* Rows center as boxes via the body's items-center; no text-center, so a
-   wrapped row's lines lean left inside the shrink-wrapped box. */
 .story-card-title {
-  @apply mt-0.5 break-words text-xl font-bold text-slate-800 dark:text-slate-100;
+  @apply break-words text-xl font-bold text-slate-800 dark:text-slate-100;
 }
 
-.story-card-date {
+.story-card-date,
+.story-card-visit-count {
   @apply text-xs text-slate-400 dark:text-slate-500;
+}
+
+.story-card-visit-count {
+  @apply leading-7;
 }
 
 /* The cover follows the card's top corners and meets the summary edge to edge. */

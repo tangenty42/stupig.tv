@@ -12,6 +12,7 @@ const stories: ContentStorySummary[] = [
   { id: 3, title: 'C', labels: ['music'], event_dates: ['2026-12-01'] },
 ].map(story => ({
   ... story,
+  visit_total: story.id === 1 ? 17 : 0,
   event_precision: 'day',
   created_at: '2026-01-01',
   updated_at: '2026-01-01',
@@ -34,6 +35,22 @@ vi.mock('~/features/content/stories', () => ({
 
 const wrappers: { unmount: () => void }[] = []
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+
+it('renders the pinned pill before ordinary labels and shows the public count on published cards', async () => {
+  const page = await mountSuspended(ContentIndex, { global: { stubs: {
+    MyContentStoryWatermark: true,
+    MyContentStoryCalendar: true,
+    MyIcon: { props: ['name'], template: '<span :data-icon="name" />' },
+  } } })
+  wrappers.push(page)
+  const card = page.get('.story-card[href="/content/1"]')
+  const badges = card.findAll('.badge')
+  expect(badges.map(badge => badge.text())).toEqual(['置顶', 'food'])
+  expect(badges[0]?.get('[data-icon]').attributes('data-icon')).toBe('lucide:pin')
+  expect(card.get('.story-card-title').text()).toBe('A')
+  expect(card.get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访问次数17')
+  expect(page.get('.story-card[href="/content/2"]').get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访问次数0')
+})
 
 it('sorts by rating by default, pins stories in both sorts and shows the union of the selected labels', async () => {
   const page = await mountSuspended(ContentIndex, { global: { stubs: {

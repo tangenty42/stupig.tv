@@ -12,7 +12,7 @@
 | `server/shared/content-markdown.ts` | 评分、置顶和日期区间等仍在使用的共用规则 |
 | `server/shared/content-html-view.ts`、`app/components/MyContent/Html/Preview.vue` | 按阅读权限生成正文投影，由详情页和编辑预览渲染 |
 | `server/services/content/story.service.ts` | `list_stories`、`get_story_body`，以及发布时写入 `content_stories` 的 `create_story`、`update_story` |
-| `server/services/content/story-visits.service.ts` | 记录到访、按当前权限统计访客数、选取最近一位登录读者 |
+| `server/services/content/story-visits.service.ts` | 记录登录用户到访、按当前权限统计访问次数、选取最近一位登录读者 |
 | `app/features/content/stories.ts` | `useContentStories`、`useContentStory` |
 | `app/pages/content/index.vue`、`app/pages/content/[id]/index.vue` | 列表页、详情页 |
 | `app/components/MyContent/Story/` | `Card`、`Header`、`Calendar`、`Cover`、`PublishedList`、`DraftList` |
@@ -70,9 +70,9 @@ cover: att://cover.jpg
 
 | 接口 | 权限 | 返回 |
 | --- | --- | --- |
-| `content.listStories` | 公开 | 全部档案的摘要，按 `updated_at` 倒序；附带 `title_revision` |
-| `content.getStoryVisitors` | 公开 | 只读查询访客总数和最近一位登录读者。页面传入需跳过的账号时，只影响最近读者的选择 |
-| `content.recordStoryVisit` | 公开 | 页面可见时记录一次到访，返回总数以及最近一位其他登录读者的头像、用户名和到访时间。管理员和『蠢猪档案·完全』用户只读取统计 |
+| `content.listStories` | 公开 | 全部档案的摘要，按 `updated_at` 倒序；附带 `title_revision` 和各档案的 `visit_total` |
+| `content.getStoryVisitors` | 公开 | 查询访问次数及最近一位登录读者。页面传入需跳过的账号时，只影响最近读者的选择 |
+| `content.recordStoryVisit` | 公开 | 为符合资格的登录用户增加一次到访，返回访问次数及最近一位其他登录读者。未登录、管理员和『蠢猪档案·完全』用户调用时只读取统计 |
 | `content.getStoryBody` | 公开，按身份决定是否删减 | 按阅读权限生成的 `html` 正文投影及摘要。传入的 `base_representation_version` 与当前一致时返回 `null`。档案不存在时返回 404 |
 
 封面地址由 `list_cover_presentations` 生成，始终使用公开投影。旧已发布档案仍引用机密附件时，有公开删减版就显示它，没有则不返回封面地址。列表和详情沿用现有占位，正文档案引用卡省略不可读封面。
@@ -91,7 +91,8 @@ cover: att://cover.jpg
 ## 列表页
 
 - 排序在前端完成，默认按评分，置顶始终优先。按评分时，每组先按评分，再按 `event_dates` 拼接后的字符串倒序。切换到按时间时，每组先排无日期的档案，再按日期字符串倒序。同项按标题排序。
-- 无日期档案的卡片省略日期行，只在有普通标签时显示底部一行。
+- 标题和说明左对齐，标题首行给右上角的访问次数预留空间，后续行使用整行宽度。访问次数沿用详情页口径，由列表接口一次按档案聚合。
+- 置顶档案用带图钉图标的药丸标签，排在普通标签之前。无日期档案只在有标签时显示底部一行。
 - 标签筛选的状态和排序方式都是页面内的 `reactive`/`ref`，不写进地址栏。非空列表始终提供排序按钮，不依赖普通标签；数据更新使已选标签消失后仍保留『清除』。
 - `?view=drafts` 只对有 `full` 权限的人生效，其他人一律看到已发布列表。
 - 宽屏为两列，卡片交替放进两列，所以阅读顺序是按行的。
@@ -111,19 +112,19 @@ cover: att://cover.jpg
 
 ### 访客统计
 
-公开范围、计数身份及权限排除见 [LAW 的档案详情页](LAW.md#档案详情页)。
+公开范围和权限排除见 [LAW 的档案详情页](LAW.md#档案详情页)。从按身份去重改为仅对登录读者按次计数的裁定见 [AGENT](AGENT.md#人类裁定)。
 
 #### 展示
 
-页头与正文之间居中显示与页头同色的药丸。第一行用 `MyUserIdentity` 显示最近一位符合条件的其他登录读者的小头像和用户名，旁边标注相对时间。第二行显示访客总数，符合条件的本人也计入总数。没有其他可展示的登录读者时只显示总数，总数为零时收起统计。高度变化由 `MyHeightTransition` 处理。 [访客组件](../../../../app/components/MyContent/Story/Visitors.vue) · [小头像与用户名](../../../../app/components/MyUserIdentity.vue)
+页头与正文之间居中显示与页头同色的药丸。访问次数以眼睛图标和数字显示在左边，并提供读屏说明。右边用 `MyUserIdentity` 显示最近一位符合条件的其他登录读者的小头像和用户名，旁边标注多久前来过。点击头像或姓名在新标签页打开个人主页，已认证的读者带站内共用的绿色认证标志。窄屏上两部分各占一行并居中。符合条件的本人到访也计入访问次数。没有其他可展示的登录读者时居中显示次数，次数为零时收起统计。高度变化由 `MyHeightTransition` 处理。 [访客组件](../../../../app/components/MyContent/Story/Visitors.vue) · [小头像与用户名](../../../../app/components/MyUserIdentity.vue)
 
 #### 请求与存储
 
-详情页挂载且标签页可见时发出一次到访请求。之后用 `useSyncedData()` 在可见标签页轮询独立的只读接口，间隔由 `app.content.story.visitorPollIntervalSeconds` 配置，当前为 10 秒。预取、正文读取和统计轮询都不更新到访时间。 [轮询配置](../../../../config/app-settings.yaml)
+登录读者进入详情页且标签页可见时发出一次到访请求，未登录访客直接查询统计。之后用 `useSyncedData()` 在可见标签页轮询只读接口，间隔由 `app.content.story.visitorPollIntervalSeconds` 配置，当前为 10 秒。预取、正文读取和统计轮询都不更新到访次数或时间。 [轮询配置](../../../../config/app-settings.yaml)
 
-登录按账号去重，未登录按设备身份 cookie 的摘要去重。同一浏览器以未登录及登录身份分别到访时各计一次，cookie 过期或清理后也可能重新计入。授予写权限后，已有账号记录从总数和最近读者排序中一起排除。 [访客服务](../../../../server/services/content/story-visits.service.ts) · [设备身份](../../../../server/middleware/identity.ts)
+同一账号每次到访只更新原有记录，访问次数为符合资格的账号记录之和。授予写权限后，该账号的已有次数和最近一次到访会从结果中排除。旧的登录记录各从一次开始计数，旧匿名记录留存于表中，仅用于兼容已有数据。 [访客服务](../../../../server/services/content/story-visits.service.ts)
 
-`content_story_visits` 的主键是 `(story_id, visitor_key)`。`visitor_key` 是区分账号和设备的 32 字节摘要，匿名记录的 `user_id` 为空。重复到访只更新 UTC 的 `last_viewed_at`。档案或账号删除后级联清理对应记录。 [建表迁移](../../../../migrations/20261211102900_create_content_story_visits.sql)
+`content_story_visits` 的主键是 `(story_id, visitor_key)`，登录记录另以 `(story_id, user_id)` 唯一标识。`visitor_key` 沿用已有摘要，旧匿名记录的 `user_id` 为空。重复到访原子递增 `visit_count`，并更新 UTC 的 `last_viewed_at`。档案或账号删除后级联清理对应记录。 [建表迁移](../../../../migrations/20261211102900_create_content_story_visits.sql) · [计次迁移](../../../../migrations/20261211133000_count_signed_in_story_visits.sql)
 
 ## 事件日历
 

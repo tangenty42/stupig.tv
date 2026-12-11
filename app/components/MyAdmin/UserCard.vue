@@ -17,8 +17,8 @@
         </div>
 
         <div class="min-w-0 flex-1">
-          <div class="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            <span>{{ user.username }}<MyIcon v-if="user.is_verified" name="lucide:badge-check" class="ms-2 text-emerald-500" /></span>
+          <div class="text-lg font-medium text-slate-900 dark:text-slate-100">
+            <span>{{ user.username }}<MyIcon v-if="user.is_verified" name="lucide:badge-check" class="ms-1 text-emerald-500" /></span>
           </div>
 
           <div class="mt-0.5 text-xs text-slate-500">

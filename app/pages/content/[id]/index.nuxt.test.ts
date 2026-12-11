@@ -61,7 +61,7 @@ function setup_story_detail(initial_story: ContentStoryBody | null) {
   mock_story_detail.mockReturnValue(detail)
   signed_in_user.value = null
   now.value = dayjs()
-  get_story_visitors.mockReset()
+  get_story_visitors.mockReset().mockResolvedValue({ total: 0, latest_user: null })
   record_story_visit.mockReset().mockResolvedValue({ total: 0, latest_user: null })
   return detail
 }
@@ -163,10 +163,10 @@ it('polls for the latest other reader without recording another visit', async ()
   const visibility_override = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
   const poll_interval = settings.app.content.story.visitorPollIntervalSeconds * 1000
   const last_viewed_at = new Date(Date.now() - 18 * 60_000 - 5_000).toISOString()
-  const latest_user = { id: 7, username: '小明', avatar_file: null, avatar_version: null, last_viewed_at }
+  const latest_user = { id: 7, username: '小明', avatar_file: null, avatar_version: null, is_verified: true, last_viewed_at }
   signed_in_user.value = { id: 8 }
   record_story_visit.mockResolvedValue({ total: 12, latest_user })
-  get_story_visitors.mockResolvedValue({ total: 13, latest_user })
+  get_story_visitors.mockResolvedValue({ total: 13, latest_user: { ... latest_user, is_verified: false } })
 
   async function advance_clock() {
     vi.setSystemTime(Date.now() + poll_interval)
@@ -185,8 +185,16 @@ it('polls for the latest other reader without recording another visit', async ()
     expect(get_story_visitors).not.toHaveBeenCalled()
     const time = page.get('time')
     expect(time.attributes('datetime')).toBe(last_viewed_at)
-    expect(time.element.parentElement?.parentElement?.textContent).toMatch(/小明.*18 分钟前看过/u)
-    expect(time.element.parentElement?.parentElement?.nextElementSibling?.textContent?.trim()).toBe('共 12 位访客')
+    expect(time.element.parentElement?.parentElement?.textContent).toMatch(/小明.*18 分钟前来过/u)
+    const count = page.get('.story-visitors p')
+    expect(count.element.nextElementSibling).toBe(time.element.parentElement?.parentElement)
+    expect(count.get('my-icon-stub').attributes('name')).toBe('lucide:eye')
+    expect(count.get('.sr-only').text()).toBe('访问次数')
+    expect(count.get('span:not(.sr-only)').text()).toBe('12')
+    const profile_link = page.get('.story-visitors a[href="/u/7"]')
+    expect(profile_link.attributes('target')).toBe('_blank')
+    expect(profile_link.get('my-icon-stub').attributes('name')).toBe('lucide:badge-check')
+    expect(profile_link.get('.sr-only').text()).toBe('已认证')
 
     detail.story.value = { ... saved_story, revision: 2 }
     visibility = 'hidden'
@@ -200,7 +208,8 @@ it('polls for the latest other reader without recording another visit', async ()
     expect(get_story_visitors).toHaveBeenCalledExactlyOnceWith(1, 8)
     expect(record_story_visit).toHaveBeenCalledOnce()
     expect(page.get('time').attributes('datetime')).toBe(last_viewed_at)
-    expect(page.text()).toContain('共 13 位访客')
+    expect(count.get('span:not(.sr-only)').text()).toBe('13')
+    expect(profile_link.find('my-icon-stub').exists()).toBe(false)
   }
   finally {
     page.unmount()
@@ -209,16 +218,20 @@ it('polls for the latest other reader without recording another visit', async ()
   }
 })
 
-it('shows just the count when the visits are from the current reader and anonymous visitors', async () => {
+it.each([true, false])('shows just the count when the latest reader is absent (signed in: %s)', async (signed_in) => {
   setup_story_detail(saved_story)
   const visibility_override = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-  signed_in_user.value = { id: 8 }
-  record_story_visit.mockResolvedValue({ total: 2, latest_user: null })
+  signed_in_user.value = signed_in ? { id: 8 } : null
+  const stats = { total: 2, latest_user: null }
+  record_story_visit.mockResolvedValue(stats)
+  get_story_visitors.mockResolvedValue(stats)
   const page = await mount_detail()
   try {
     await flushPromises()
-    expect(page.text()).toContain('共 2 位访客')
+    expect(page.get('.story-visitors p span:not(.sr-only)').text()).toBe('2')
     expect(page.find('time').exists()).toBe(false)
+    expect(record_story_visit).toHaveBeenCalledTimes(signed_in ? 1 : 0)
+    expect(get_story_visitors).toHaveBeenCalledTimes(signed_in ? 0 : 1)
   }
   finally {
     page.unmount()

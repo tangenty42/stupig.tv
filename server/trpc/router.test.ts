@@ -17,7 +17,7 @@ const auth_mocks = vi.hoisted(() => ({
 vi.mock('@server/services/auth-guards.service', () => auth_mocks)
 vi.mock('@server/services/content.service', async import_original => ({
   ... await import_original<typeof import('@server/services/content.service')>(),
-  list_stories: vi.fn(async () => []),
+  list_story_cards: vi.fn(async () => []),
 }))
 vi.mock('@server/services/profile.service', async import_original => ({
   ... await import_original<typeof import('@server/services/profile.service')>(),

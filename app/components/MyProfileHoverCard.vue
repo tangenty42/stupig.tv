@@ -11,7 +11,7 @@
     >
       <MyAvatar :user="profile" size="small" />
       <div class="hidden sm:inline pe-1">
-        <span class="text-sm font-medium">{{ profile.username }}</span><MyIcon v-if="profile.is_verified" name="lucide:badge-check" class="ms-2 text-emerald-500" />
+        <span class="text-sm font-medium">{{ profile.username }}</span><MyIcon v-if="profile.is_verified" name="lucide:badge-check" class="ms-1 text-emerald-500" />
       </div>
     </div>
 
