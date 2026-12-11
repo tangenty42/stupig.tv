@@ -10,15 +10,8 @@ export function story_front_cover_url(static_url: (path: string) => string, cove
   return cover
 }
 
-/**
- * Alt text for a cover image: the markdown label (`![label](file.jpg)`) when
- * present, otherwise the cover's file name.
- */
-export function cover_alt(cover: string | null | undefined, cover_label: string | null | undefined, fallback: string) {
-  const label = cover_label?.trim()
-  if (label) {
-    return label
-  }
+/** Use the cover's file name when available. */
+export function cover_alt(cover: string | null | undefined, fallback: string) {
   return cover?.split('/').pop() || fallback
 }
 

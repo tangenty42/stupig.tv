@@ -89,7 +89,7 @@ vi.mock('@server/lib/db', () => {
     }
     if (sql.startsWith('UPDATE content_stories SET title')) {
       state.story.title = String(params[0])
-      update_markdown(state.story, params[8])
+      update_markdown(state.story, params.at(- 3))
       state.story.revision ++
       return [{ affectedRows: 1 }]
     }

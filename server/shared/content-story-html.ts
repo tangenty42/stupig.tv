@@ -195,7 +195,7 @@ export function parse_story_html(source: string, config: StoryHtmlLintConfig, pa
     ? (event_precision === 'day' ? expand_day_range : expand_month_range)(dates[0]!, dates[1]!)
     : dates
   const meta = doc.structureValid && ! issues.some(issue => issue.severity === 'error')
-    ? { title, labels, desc: desc ?? null, cover, cover_label: null, event_precision, event_entries } satisfies ContentStoryMeta
+    ? { title, labels, desc: desc ?? null, cover, event_precision, event_entries } satisfies ContentStoryMeta
     : null
   return { meta, document: doc, issues: sort_issues() }
 }

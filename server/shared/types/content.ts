@@ -21,7 +21,7 @@ export interface ContentStorySummary {
   desc: string | null
   /** Cover image link from the front matter (attachment file name or external URL). */
   cover: string | null
-  /** Cover image alt text (`![label](file.jpg)`); null when written as a bare link. */
+  /** Legacy response field, emitted as null by the current server. */
   cover_label: string | null
   /** Stored cover object's ETag; the read identity is carried separately by cover_url. */
   cover_version: string | null

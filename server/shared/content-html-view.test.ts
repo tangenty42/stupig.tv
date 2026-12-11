@@ -259,6 +259,17 @@ labels:
     expect(JSON.stringify(view)).not.toMatch(/private-version|unchecked-alt/)
   })
 
+  it('uses the displayed cover file name for a related story card', () => {
+    const story: ContentStorySummary = {
+      id: 8, title: '另一篇', labels: [], event_precision: 'day', event_dates: [],
+      created_at: '', updated_at: '', desc: null, cover: 'https://example.test/album/cover.png',
+      cover_url: null, cover_label: '旧封面说明', cover_version: null,
+    }
+    const document = parseArchive(`${title}<story-card src="content://另一篇" />`)
+    const view = projectContentHtml(document, { canReadPrivate: false, stories: [story] })
+    expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', story: { coverAlt: 'cover.png', cover: { status: 'ready', url: story.cover } } } })
+  })
+
   it('anchors a standalone carousel by its whole source range and skips horizontally positioned descendants', () => {
     const source = [
       '---',

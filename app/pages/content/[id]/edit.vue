@@ -8,7 +8,7 @@
     <Transition v-else name="site-page" :mode="cloud ? 'out-in' : undefined" :css="!! cloud">
       <div v-if="cloud" key="ready">
         <div :key="`edit-${editor_session_key}`">
-          <MyContentStoryHeader back :invalid="! header_meta" :title="header_title" :labels="header_labels" :desc="header_desc" :cover="header_cover" :cover-label="header_cover_label" :cover-url="header_cover_url" :cover-image="header_cover_image" :date="header_date" :story-id="is_edit ? story_id : null">
+          <MyContentStoryHeader back :invalid="! header_meta" :title="header_title" :labels="header_labels" :desc="header_desc" :cover="header_cover" :cover-url="header_cover_url" :cover-image="header_cover_image" :date="header_date" :story-id="is_edit ? story_id : null">
             <template #actions>
               <Button
                 v-if="is_edit"
@@ -290,7 +290,6 @@ useSeoMeta({ robots: 'noindex, nofollow' })
 const header_labels = computed(() => header_meta.value?.labels ?? [])
 const header_desc = computed(() => header_meta.value?.desc ?? null)
 const header_cover = computed(() => header_meta.value?.cover ?? null)
-const header_cover_label = computed(() => header_meta.value?.cover_label ?? null)
 const header_date = computed(() => {
   const meta = header_meta.value
   return meta ? format_event_range(meta.event_precision, meta.event_entries, time_context.value.timezone) : null

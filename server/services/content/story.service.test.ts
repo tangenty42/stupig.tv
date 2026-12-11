@@ -70,11 +70,15 @@ describe('independent viewer-specific story body', () => {
   })
 
   it('includes the same public cover dimensions and LQIP in the homepage list and story body', async () => {
+    mocks.story.cover_label = '旧封面说明'
     const [summary] = await list_stories()
     const body = await get_story_body(1, null)
     expect(summary?.cover_image).toMatchObject({ width: 60, height: 40, lqip: 'data:image/jpeg;base64,/9j/2Q==' })
     expect(body?.cover_image).toEqual(summary?.cover_image)
     expect(body?.cover_url).toBe(summary?.cover_url)
+    expect(summary?.cover_label).toBeNull()
+    expect(body?.cover_label).toBeNull()
+    expect(mocks.execute.mock.calls.some(([sql]) => /\bcover_label\b/.test(String(sql)))).toBe(false)
   })
   it('returns only the body projection and a scoped cover lookup, without attachment keys or task resources', async () => {
     mocks.story.public_html_body = serializePublicContentHtmlBody(String(mocks.story.markdown), '7')
@@ -343,10 +347,12 @@ describe('story publication', () => {
     await update_story(1, markdown, 9)
     const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
-    expect(inserted[1].slice(5, 7)).toEqual([precision, JSON.stringify(dates)])
-    expect(updated[1].slice(6, 8)).toEqual([precision, JSON.stringify(dates)])
-    expect(inserted[1].slice(8, 10)).toEqual(['1', serializePublicContentHtmlBody(markdown, '1')])
-    expect(updated[1][9]).toBe(serializePublicContentHtmlBody(markdown, time ? '9007199254740994' : '9007199254740993'))
+    expect(inserted[0]).not.toContain('cover_label')
+    expect(updated[0]).not.toContain('cover_label')
+    expect(inserted[1].slice(4, 6)).toEqual([precision, JSON.stringify(dates)])
+    expect(updated[1].slice(5, 7)).toEqual([precision, JSON.stringify(dates)])
+    expect(inserted[1].slice(7, 9)).toEqual(['1', serializePublicContentHtmlBody(markdown, '1')])
+    expect(updated[1][8]).toBe(serializePublicContentHtmlBody(markdown, time ? '9007199254740994' : '9007199254740993'))
   })
 
   it('persists replayed source and its public projection using LF on creation and update', async () => {
@@ -370,8 +376,8 @@ describe('story publication', () => {
     expect(vi.mocked(replay_locked_references).mock.calls.map(([, , markdown]) => markdown)).toEqual([submitted, submitted])
     const inserted = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO content_stories'))!
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
-    expect(inserted[1].slice(7, 10)).toEqual([published, '1', serializePublicContentHtmlBody(published, '1')])
-    expect(updated[1].slice(8, 10)).toEqual([published, serializePublicContentHtmlBody(published, '8')])
+    expect(inserted[1].slice(6, 9)).toEqual([published, '1', serializePublicContentHtmlBody(published, '1')])
+    expect(updated[1].slice(7, 9)).toEqual([published, serializePublicContentHtmlBody(published, '8')])
   })
 })
 
@@ -411,7 +417,7 @@ describe('story publication cover access', () => {
 
     await expect(update_story(1, markdown, 9)).resolves.toMatchObject({ revision: 10 })
     const updated = mocks.execute.mock.calls.find(([sql]) => sql.startsWith('UPDATE content_stories'))!
-    expect(updated[1][5]).toBe(version)
+    expect(updated[1][4]).toBe(version)
     expect(mocks.commit).toHaveBeenCalledOnce()
   })
 })

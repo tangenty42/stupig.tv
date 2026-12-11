@@ -40,7 +40,6 @@ interface StoryRow extends RowDataPacket {
   description: string
   cover: string
   /** Retained for the cover presentation contract; new archive covers have no alt text. */
-  cover_label: string
   /** Cover object's ETag; null for external covers or unwritten rows. */
   cover_version: string | null
   event_precision: 'day' | 'month'
@@ -119,11 +118,11 @@ function parse_event_dates(value: string | string[]) {
   return dates.sort((a, b) => a.localeCompare(b))
 }
 
-function format_desc_cover(story: Pick<StoryRow, 'description' | 'cover' | 'cover_label' | 'cover_version'>, presentation?: { url: string, image: ContentStoryAttachment['image'] }) {
+function format_desc_cover(story: Pick<StoryRow, 'description' | 'cover' | 'cover_version'>, presentation?: { url: string, image: ContentStoryAttachment['image'] }) {
   return {
     desc: story.description || null,
     cover: story.cover || null,
-    cover_label: story.cover_label || null,
+    cover_label: null,
     cover_version: story.cover ? story.cover_version : null,
     // Root-relative object URL for a local-attachment cover; null for external covers.
     cover_url: story.cover ? presentation?.url ?? null : null,
@@ -135,7 +134,7 @@ async function list_story_summaries(executor: Connection, title_revision: number
   if (titles && ! titles.length)
     return []
   const [stories] = await executor.execute<StoryRow[]>(
-    `SELECT id, title, label, description, cover, cover_label, cover_version, event_precision, event_dates, created_at, updated_at FROM content_stories${titles ? ` WHERE title IN (${titles.map(() => '?').join(', ')})` : ''} ORDER BY updated_at DESC`,
+    `SELECT id, title, label, description, cover, cover_version, event_precision, event_dates, created_at, updated_at FROM content_stories${titles ? ` WHERE title IN (${titles.map(() => '?').join(', ')})` : ''} ORDER BY updated_at DESC`,
     titles ? [... titles] : undefined,
   )
   const cover_urls = await list_cover_presentations(stories.flatMap(story => story.cover ? [{ story_id: story.id, file_name: story.cover }] : []), executor)
@@ -187,7 +186,7 @@ export async function get_story_body(id: number, viewer: AuthUser | null, base_r
   try {
     await connection.beginTransaction()
     const title = await lock_title_namespace(connection)
-    const [rows] = await connection.execute<StoryRow[]>(`SELECT id, title, label, description, cover, cover_label, cover_version,
+    const [rows] = await connection.execute<StoryRow[]>(`SELECT id, title, label, description, cover, cover_version,
       event_precision, event_dates, markdown, created_at, updated_at, revision, namespace_revision${private_readable ? '' : ', public_html_body, CAST(body_revision AS CHAR) AS body_revision'}
       FROM content_stories WHERE id = ? FOR SHARE`, [id])
     const story = rows[0]
@@ -277,8 +276,8 @@ export async function create_story(created_by: number, markdown: string, base_ti
     await ensure_unique_title(meta.title, 0, connection)
     const body_revision = '1'
     const [result] = await connection.execute<ResultSetHeader>(
-      'INSERT INTO content_stories (title, label, description, cover, cover_label, event_precision, event_dates, markdown, body_revision, public_html_body, created_by) VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?)',
-      [meta.title, serialize_story_labels(meta.labels), meta.desc ?? '', meta.cover ?? '', meta.cover_label ?? '', meta.event_precision, story_event_dates(meta), markdown, body_revision, serializePublicContentHtmlBody(markdown, body_revision, document), created_by],
+      'INSERT INTO content_stories (title, label, description, cover, event_precision, event_dates, markdown, body_revision, public_html_body, created_by) VALUES (?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?)',
+      [meta.title, serialize_story_labels(meta.labels), meta.desc ?? '', meta.cover ?? '', meta.event_precision, story_event_dates(meta), markdown, body_revision, serializePublicContentHtmlBody(markdown, body_revision, document), created_by],
     )
     story_id = Number(result.insertId)
     await ensure_workspace_root(connection, story_id)
@@ -344,8 +343,8 @@ export async function update_story(id: number, markdown: string, base_revision: 
       // The locked row gives the version that the database trigger will write.
       const body_revision = markdown === story.markdown ? story.body_revision : (BigInt(story.body_revision) + 1n).toString()
       await connection.execute(
-        'UPDATE content_stories SET title = ?, label = ?, description = ?, cover = ?, cover_label = ?, cover_version = ?, event_precision = ?, event_dates = CAST(? AS JSON), markdown = ?, public_html_body = ?, revision = revision + 1 WHERE id = ?',
-        [meta.title, serialize_story_labels(meta.labels), meta.desc ?? '', meta.cover ?? '', meta.cover_label ?? '', cover_attachment?.version ?? null, meta.event_precision, story_event_dates(meta), markdown, serializePublicContentHtmlBody(markdown, body_revision, document), id],
+        'UPDATE content_stories SET title = ?, label = ?, description = ?, cover = ?, cover_version = ?, event_precision = ?, event_dates = CAST(? AS JSON), markdown = ?, public_html_body = ?, revision = revision + 1 WHERE id = ?',
+        [meta.title, serialize_story_labels(meta.labels), meta.desc ?? '', meta.cover ?? '', cover_attachment?.version ?? null, meta.event_precision, story_event_dates(meta), markdown, serializePublicContentHtmlBody(markdown, body_revision, document), id],
       )
       let title_revision = title_namespace.revision
       if (story.title !== meta.title) {
