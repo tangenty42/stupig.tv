@@ -47,7 +47,7 @@ export function flow_scroll_start({ start, end }: SourceSpan) {
   return `archive-scroll:${start}:${end}`
 }
 
-export function flow_scroll_spans(source: string, archive: ArchiveDocument, view: ContentHtmlView): FlowScrollSpans {
+export function flow_scroll_spans(source: string, archive: ArchiveDocument, view: Pick<ContentHtmlView, 'nodes'>): FlowScrollSpans {
   const body = archive.frontMatter.bodyFrom
   const starts = [body]
   for (const ending of source.slice(body).matchAll(/\r\n?|\n/gu))
