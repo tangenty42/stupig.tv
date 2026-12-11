@@ -4,7 +4,7 @@
 - 覆盖范围：本板块的人类裁定、LAW 解读、落实与验证、代码出入、待办
 - 旧文档：`docs-legacy/` 已于 2026-11-19 删除；本文提到的旧手册、旧台账以及“留在原文”的内容，原文都在 git tag `docs-legacy-final`
 - 核对基线：2026-11-15 01:00:58 +08:00（Asia/Shanghai）；提交 `722c1cd3392cb4cdb5c8b051f3354c8e3905e355` 及未提交工作区
-- 核对范围：导航、提示、时间、自动更新及首屏遮罩。历次实际运行的检查见『落实与验证』，真实浏览器验收仍待完成
+- 核对范围：导航、提示、时间、自动更新及首屏遮罩。浏览器回归结果见『落实与验证』，尚待目视核对的项目见『待办』
 - 实现设计：[SID#2.0.AGENT-DESIGN](AGENT-DESIGN.md)
 
 ## 人类裁定
@@ -44,11 +44,15 @@
 | --- | --- |
 | `pnpm exec vitest run app/utils/error.test.ts app/composables/useMyConfirm.test.ts app/composables/useTrpcClient.test.ts` | 3 文件 25 项通过。修复前，H3 校验原文和字符串／H3 两类取消提示共 3 项失败。确认气泡用真实按钮点击，核对弹出时机与定位目标 |
 | `pnpm exec vitest run --config vitest.component.config.ts` | 20 文件 97 项通过，其中包含根组件按 Esc 清掉全部提示的测试 |
-| `pnpm test:e2e tests/e2e/accounts-lifecycle.spec.ts tests/e2e/first-paint-mask.spec.ts tests/e2e/pages-plain.spec.ts tests/e2e/pages-render.spec.ts` | Playwright 的 `--list` 列出 4 项。实际运行在启动阶段连接本机 MySQL（127.0.0.1:3306）遇到 EACCES，尚未进入浏览器用例 |
+| 框架 E2E 的本地检查 | 当次在启动阶段连接本机 MySQL（127.0.0.1:3306）遇到 `EACCES`，未进入浏览器用例。后续结果见[框架 E2E 的 CI 复验](#2026-12-11-框架-e2e-的-ci-复验) |
 
 ### 2026-12-06 应用版本更新提示
 
 人类确认版本更新提示已成功验收。 [实现说明](AGENT-DESIGN.md#应用版本更新) · [既有浏览器回归](../../../tests/e2e/app-version-update.spec.ts)
+
+### 2026-12-11 框架 E2E 的 CI 复验
+
+PR #122 的 CI 日志确认，原定向检查涉及的 4 个文件在隔离 Chromium 环境中共运行 6 个用例，全部通过。分片 1 通过账号生命周期用例。分片 3 通过首屏遮罩超时释放、主页水合及联系页导航、路由转场、减少动效与锚点导航，以及页面水合后主动移除遮罩的 5 个用例。 [分片 1](https://github.com/tangenty42/stupig.tv/actions/runs/48730578270/job/149798704470) · [分片 3](https://github.com/tangenty42/stupig.tv/actions/runs/48730578270/job/149798704437)
 
 ## 代码与 LAW 的出入
 
@@ -65,7 +69,6 @@
 
 | 场景 | 核对点 |
 | --- | --- |
-| 框架 E2E | 上述页面和遮罩用例覆盖面包屑、标签页标题、遮罩主动移除和超时移除 |
 | 删除确认框 | 核对说明小字在明暗主题下的位置和颜色 |
 
 ## 传统与工作经验
