@@ -301,7 +301,7 @@ it.each(['verifying', 'completed', 'cancelled'])('returns the current %s receipt
     if (status === 'verifying')
       row.result = { key: 'stage', etag: 'etag', oss_version_id: 'v1', size: 3, sha256: 'a'.repeat(64) }
     if (status === 'completed')
-      row.result = { attachment_id: 9, object_key: 'published', version: 'published-version' }
+      row.result = { attachment_id: 9, object_key: 'published', version: 'published-version', refresh: {} }
     return { parts: [], next_marker: null }
   })
   await expect(service.resume(id, 1)).resolves.toMatchObject({ status: status === 'verifying' ? 'ready' : status, revision: 2 })
@@ -313,7 +313,7 @@ it.each(['completed', 'cancelled'])('reconciles NoSuchUpload against a concurren
     row.status = status
     row.revision = 2
     if (status === 'completed')
-      row.result = { attachment_id: 9, object_key: 'published', version: 'published-version' }
+      row.result = { attachment_id: 9, object_key: 'published', version: 'published-version', refresh: {} }
     throw Object.assign(new Error('multipart no longer exists'), { code: 'NoSuchUpload' })
   })
   await expect(service.resume(id, 1)).resolves.toMatchObject({ status, revision: 2 })
@@ -329,16 +329,20 @@ it('does not reinterpret missing multipart or temporary storage failure as succe
 
 it('reads the durable completed attachment identity without replaying writes or outbox events', async () => {
   row.status = 'completed'
-  row.result = { attachment_id: 9, object_key: 'published', version: 'published-version' }
+  row.result = { attachment_id: 9, object_key: 'published', version: 'published-version', refresh: {} }
   expect(await service.get(id, 1)).toMatchObject({ status: 'completed', attachment_id: 9, key: null, upload_id: null, parts: [] })
   expect(execute.mock.calls.every(([sql]) => sql.startsWith('SELECT'))).toBe(true)
   expect(execute.mock.calls.some(([sql]) => /FROM content_transfer_(?:attempts|parts)/.test(sql))).toBe(false)
 })
 
-it('does not expose an invalid completed publication identity', async () => {
-  row.status = 'completed'
-  row.result = { attachment_id: 0, object_key: 'published', version: 'published-version' }
-  await expect(service.get(id, 1)).rejects.toThrow()
+it.each([
+  { field: 'attachment_id', receipt: { attachment_id: 0, refresh: {} } },
+  { field: 'refresh', receipt: { attachment_id: 9 } },
+])('rejects an invalid $field on a completed publication receipt', async ({ field, receipt }) => {
+  const result = { ... receipt, object_key: 'published', version: 'published-version' }
+  execute.mockResolvedValueOnce([[{ intent: row.intent }]])
+    .mockResolvedValueOnce([[{ ... row, status: 'completed', result }]])
+  await expect(service.get(id, 1)).rejects.toMatchObject({ issues: [expect.objectContaining({ path: [field] })] })
   expect(execute.mock.calls.every(([sql]) => sql.startsWith('SELECT'))).toBe(true)
 })
 

@@ -2,10 +2,9 @@ import type { Connection } from 'mysql2/promise'
 import type { WorkspaceChange } from './workspace-change'
 import { sync_resource } from '@shared/types/sync'
 import { enqueue_content_refresh } from './sync-outbox.repository'
-import { legacy_workspace_change } from './workspace-change'
 
 /** Persist on the business connection, including successful receipt replay. */
-export async function enqueue_workspace_change(connection: Pick<Connection, 'execute'>, scope: number, change: WorkspaceChange = legacy_workspace_change) {
+export async function enqueue_workspace_change(connection: Pick<Connection, 'execute'>, scope: number, change: WorkspaceChange) {
   const resources: string[] = []
   if (change.attachments)
     resources.push(sync_resource('content_attachments', scope))

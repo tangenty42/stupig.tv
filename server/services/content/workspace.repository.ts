@@ -8,6 +8,7 @@ import { attachment_name_key } from '@shared/content-workspace'
 import { settings } from '@shared/settings'
 import { expire_transfer } from './transfer-session.repository'
 import { require_workspace_actor } from './workspace-auth.service'
+import { workspace_change_schema } from './workspace-change'
 import { enqueue_workspace_change } from './workspace-sync.service'
 
 export interface WorkspaceRow extends RowDataPacket {
@@ -108,7 +109,7 @@ export async function active_reservations(connection: Connection, scope: number)
   return { rows, expired_sessions }
 }
 /** Receipt and effects commit together. Rejected batches keep a replayable rejection only. */
-export async function workspace_transaction<T extends { refresh?: WorkspaceChange }>(actor: number, request: string, scope: number, body: unknown, action: (connection: Connection) => Promise<T>) {
+export async function workspace_transaction<T extends { refresh: WorkspaceChange }>(actor: number, request: string, scope: number, body: unknown, action: (connection: Connection) => Promise<T>) {
   const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex')
   const connection = await db.getConnection()
   let outcome: { value: T } | { error: { message: string, public_data: NonNullable<ApiError['public_data']> } }
@@ -126,11 +127,6 @@ export async function workspace_transaction<T extends { refresh?: WorkspaceChang
       // A compacted receipt remains rejected even if the database clock moves back.
       if (Object.keys(outcome).length === 0)
         throw new ApiError(409, '请求内容已变化或请求已过期，请重新确认当前状态')
-      if ('error' in outcome) {
-        const data = outcome.error.public_data
-        if (data.code === 'PRIVACY_CONFIRMATION' && data.details.changes.length !== data.details.total)
-          throw new ApiError(409, '旧回执未包含全部机密状态变化，请重新发起操作')
-      }
     }
     else {
       await connection.query('SAVEPOINT workspace_effects')
@@ -147,7 +143,7 @@ export async function workspace_transaction<T extends { refresh?: WorkspaceChang
         [actor, request, scope, fingerprint, JSON.stringify(outcome), settings.app.content.workspace.receiptHours])
     }
     if ('value' in outcome)
-      await enqueue_workspace_change(connection, scope, outcome.value.refresh)
+      await enqueue_workspace_change(connection, scope, workspace_change_schema.parse(outcome.value.refresh))
     await connection.commit()
   }
   catch (error) {

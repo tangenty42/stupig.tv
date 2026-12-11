@@ -35,7 +35,7 @@
   - 附件操作（`workspace-command.service.ts`）和上传受理（`upload-admission.service.ts`）在冲突全部解决、整批写入之后、`finish_namespace_change` 之前，调用 `require_privacy_confirmation` 对比操作前后各 item 的 `{机密, 删减版}`；
   - 新上传的 item 以「目标路径上的一般 item」为操作前状态；替换类上传视为原行移到目标路径；被删除的 item 不列出，但它引起的其他 item 的变化要列出；
   - 『设为机密』和『取消机密』按实际执行的直接选中项 ID 判定免确认。最终机密状态符合指令且删减版关系未变时，省略该项。目录子孙、其他项目及删减版关系变化仍参与确认。
-  - 有变化且请求里的 `privacy_digest` 与变化列表的 SHA-256 不符时，抛 `PRIVACY_CONFIRMATION`。回执的 `changes` 与摘要使用同一份完整列表，不受单批操作数量限制，`total` 必须等于列表长度。`workspace_transaction` 像 `BATCH_REJECTED` 一样回滚到 savepoint 并存回执；旧截断回执提示重新发起操作；
+  - 有变化且请求里的 `privacy_digest` 与变化列表的 SHA-256 不符时，抛 `PRIVACY_CONFIRMATION`。回执的 `changes` 与摘要使用同一份完整列表，不受单批操作数量限制，`total` 必须等于列表长度。`workspace_transaction` 像 `BATCH_REJECTED` 一样回滚到 savepoint 并存回执；
   - 客户端弹 `PrivacyConfirm.vue`，按预计最终路径在一棵可滚动的树中列出全部待确认变化，底部注明「以上为打开此框时的检查结果」。「继续」带上 `digest`、换新 `request_id` 重交；变化不同则再问一次；
   - 上传发布（文件传完后落地）不再检查；
 - 设为机密或取消机密、拖动移动、上传都直接提交，由上面的检查决定是否确认；
@@ -55,7 +55,7 @@
 ## 提交与回执
 
 - 每条附件命令在 `workspace_transaction` 里执行：先锁档案行（`SELECT … FOR UPDATE`），同一篇档案的命令因此串行；上传字节不经过这里，长时间上传从不持锁；
-- 每条命令带 `request_id`，按 `(操作人, request_id)` 存回执，内容指纹不同或回执过期时返回 409。成功后返回最新的附件目录，前端直接采用；
+- 每条命令带 `request_id`，按 `(操作人, request_id)` 存回执，内容指纹不同或回执过期时返回 409。成功回执的 `refresh` 记录需要通知的投影，`{}` 表示无变化。成功后返回最新的附件目录，前端直接采用；
 - 前端遇到结果未知的失败（不是 `BATCH_REJECTED`、`PRIVACY_CONFIRMATION`），保留原命令和原 `request_id`，只让用户重试这一条，避免已提交的操作被换个 `request_id` 再执行一次（`app/features/content/attachments/panel.ts`）。
 - 回执未确认时，附件命令显示『附件操作结果待确认』，上传受理显示『上传受理结果待确认』。失败的上传会话菜单用『重试』，主动暂停的会话用『继续』。上传重试沿用原受理请求或原上传会话。
 
@@ -68,7 +68,7 @@
 3. 传分片：浏览器每片先报 MD5 申请签名（`sign`），服务端登记“第几片、多大、MD5”，同一片之后不能改内容；浏览器用签名 URL 直接 PUT 到 OSS，分片大小 `partSizeMb`（8 MiB）；
 4. 续传和对账（`resume`）：用 ListParts 读 OSS 上已有的分片，逐片和登记的大小、MD5 核对，不符就拒绝；ListParts 期间会话若被别人完成、取消或换了尝试，结果作废；
 5. 封口（`seal`）：分片必须连续、齐全、大小与计划一致。OSS 上还没有对象就合并分片，合并回执的 ETag、版本号须与 HEAD 一致；然后核对大小、版本号和 ACL 为私有。只有带来源的图片编辑上传，以及旧的、不带图片意图的删减版上传，才在封口时读至多 12 字节的文件头核对实际格式；普通图片上传不做这一步，格式由后续的图片任务识别和处理。核对通过后记下结果，会话进入 `verifying`，对外显示为 `ready`；
-6. 采用（`adopt`）：在一个事务里把对象发布成附件行（新建或替换），会话变为 `completed` 并存下发布回执；重复采用返回同一回执。普通文件由浏览器调用 `adopt_upload_session`，返回当前的附件目录和新附件的 `attachment_id`；要做图片处理的，由 `images` 扫描处理完后采用（`upload-image.service.ts`），浏览器之后查询会话时拿到同样的结果。
+6. 采用（`adopt`）：在一个事务里把对象发布成附件行（新建或替换），会话变为 `completed` 并存下含 `refresh` 的发布回执；重复采用返回同一回执。普通文件由浏览器调用 `adopt_upload_session`，返回当前的附件目录和新附件的 `attachment_id`；要做图片处理的，由 `images` 扫描处理完后采用（`upload-image.service.ts`），浏览器之后查询会话时拿到同样的结果。
 
 - 对象身份只认 ETag、OSS 版本号、大小和 ACL，不把 ETag 当摘要，也不另算字节摘要，所以结果里的 `sha256` 恒为 `null`；
 - 会话列表只列本人的会话（`actor_id`）；占用路径的预约对同一档案的所有人可见；

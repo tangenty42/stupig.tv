@@ -6,7 +6,7 @@ import { workspace_change_schema } from './workspace-change'
 
 export const upload_publication_schema = z.object({
   attachment_id: z.number().int().positive(), object_key: z.string(), version: z.string(),
-  refresh: workspace_change_schema.optional(),
+  refresh: workspace_change_schema,
 })
 export type UploadPublication = z.infer<typeof upload_publication_schema>
 

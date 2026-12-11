@@ -11,7 +11,6 @@ import { redaction_image_mime } from '@shared/content-upload'
 import { z } from 'zod'
 import { attach_transfer_upload, cancel_transfer, claim_transfer, create_transfer_attempt, heartbeat_transfer, upload_intent_schema, verify_transfer_attempt } from './transfer-session.repository'
 import { adopt_upload_in_transaction, claim_upload_completion, confirm_upload_parts, get_upload, get_upload_attempt, release_upload, reserve_upload_part, upload_publication_schema } from './upload-session.repository'
-import { legacy_workspace_change } from './workspace-change'
 import { enqueue_workspace_change } from './workspace-sync.service'
 
 interface Dependencies {
@@ -282,14 +281,14 @@ export function create_upload_sessions({ pool, storage, target, authorize, limit
     return owned(session, actor, async (connection, row) => {
       if (row.status === 'completed') {
         const receipt = upload_publication_schema.parse(row.result)
-        await enqueue_workspace_change(connection, Number(row.scope_id), { ... (receipt.refresh ?? legacy_workspace_change), upload_sessions: [session] })
+        await enqueue_workspace_change(connection, Number(row.scope_id), { ... receipt.refresh, upload_sessions: [session] })
         return receipt
       }
       if (row.status !== 'verifying' || ! row.result)
         throw new ApiError(409, '上传对象尚未就绪')
       const result = await publish(connection, row)
       await adopt_upload_in_transaction(connection, row, result)
-      await enqueue_workspace_change(connection, Number(row.scope_id), { ... (result.refresh ?? legacy_workspace_change), upload_sessions: [session] })
+      await enqueue_workspace_change(connection, Number(row.scope_id), { ... result.refresh, upload_sessions: [session] })
       return result
     })
   }
