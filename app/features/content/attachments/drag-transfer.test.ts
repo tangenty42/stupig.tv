@@ -1,6 +1,6 @@
 import type { ContentStoryAttachment } from '@shared/types/content'
 import { describe, expect, it } from 'vitest'
-import { content_attachment_drag_type, content_attachment_markdown, content_folder_drag_type, content_folder_markdown, content_selection_html, resolve_markdown_selection } from '~/features/content/attachments/drag'
+import { content_attachment_drag_type, content_attachment_html, content_folder_drag_type, content_selection_html, resolve_markdown_selection } from '~/features/content/attachments/drag'
 import { get_content_attachment_drag_data, get_content_folder_drag_data, set_content_attachment_drag_data, set_content_folder_drag_data } from './drag-transfer'
 
 /** Minimal DataTransfer stand-in; the module only reads/writes these members. */
@@ -125,7 +125,7 @@ describe('attachment drag payload', () => {
     const file = attachment({ file_name: 'docs/secret.pdf.good', is_private: true, is_image: false, url: null })
     const data = get_content_attachment_drag_data(start_attachment_drag(file) as unknown as DataTransfer)
     expect(data).toMatchObject({ file_name: file.file_name, is_image: false, url: null })
-    expect(content_attachment_markdown(data!)).toBe('[](att://docs/secret.pdf.good)')
+    expect(content_attachment_html(data!)).toBe('<file-card src="att://docs/secret.pdf.good"></file-card>')
   })
 
   it('round-trips the file identity and its image flag', () => {
@@ -146,24 +146,6 @@ describe('attachment drag payload', () => {
     transfer.setData(content_attachment_drag_type, JSON.stringify({ file_name: 'a.png' }))
 
     expect(get_content_attachment_drag_data(transfer as unknown as DataTransfer)).toBeNull()
-  })
-})
-
-describe('markdown shorthand', () => {
-  it('prefixes an image reference with !', () => {
-    expect(content_attachment_markdown({ file_name: 'a.png', is_image: true })).toBe('![](att://a.png)')
-  })
-
-  it('leaves a non-image reference as a plain link', () => {
-    expect(content_attachment_markdown({ file_name: 'a.zip', is_image: false })).toBe('[](att://a.zip)')
-  })
-
-  it('uses the same plain-link form for a folder', () => {
-    expect(content_folder_markdown('cards')).toBe('[](att://cards)')
-  })
-
-  it('keeps nested paths intact', () => {
-    expect(content_folder_markdown('a/b')).toBe('[](att://a/b)')
   })
 })
 

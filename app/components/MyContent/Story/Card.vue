@@ -72,9 +72,9 @@ const labels = computed(() => visible_story_labels(props.story?.labels ?? []))
 /* Mini StoryHeader look: centered title/date/desc/labels stack on the card
    chrome; the tier SVG watermark is shared with StoryHeader.
 
-   The card itself is unpadded and the text rows own the inset instead (same
-   split as the MarkdownPreview reference cards), so a cover spans the card
-   edge to edge without having to cancel a padding it does not know. */
+   The card itself is unpadded and the text rows own the inset instead,
+   so a cover spans the card edge to edge without having to cancel a padding
+   it does not know. */
 .story-card {
   @apply flex w-full min-w-0 flex-col rounded-sm text-sm leading-5 transition-all duration-300;
   background-color: var(--content-card-surface);

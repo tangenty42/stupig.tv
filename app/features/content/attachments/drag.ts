@@ -1,6 +1,6 @@
 import type { ImageAttachment } from '@shared/content-markdown'
 import type { ContentStoryAttachment } from '@shared/types/content'
-import { attachment_folder_of, attachment_markdown_path, compare_attachment_names } from '@shared/content-markdown'
+import { attachment_folder_of, compare_attachment_names } from '@shared/content-markdown'
 import { content_name_key } from '@shared/content-reference'
 import { formatArchiveReference } from '@stupig/stml/references'
 
@@ -20,22 +20,6 @@ export type ContentAttachmentDragData = Pick<ContentStoryAttachment, 'file_name'
 /** Every file name carried by a drag payload (the selection for multi-drags, else the single file). */
 export function content_attachment_drag_file_names(data: ContentAttachmentDragData) {
   return data.file_names?.length ? data.file_names : [data.file_name]
-}
-
-export function content_attachment_markdown(attachment: ImageAttachment) {
-  // Label-off: the preview renders the file name itself (card / caption-off).
-  // Current copy and editor drops insert HTML cards; this form only serves the frozen legacy renderer.
-  return `${attachment.is_image ? '!' : ''}[](${attachment_markdown_path(attachment.file_name)})`
-}
-
-/**
- * Markdown shorthand for a folder: the same un-prefixed link form a non-image
- * file uses, which the legacy Markdown preview renders as a folder card.
- * Current copy and editor drops insert HTML cards through
- * `content_selection_html`; this form only serves the frozen legacy renderer.
- */
-export function content_folder_markdown(folder: string) {
-  return content_attachment_markdown({ file_name: folder, is_image: false })
 }
 
 export function content_attachment_html(attachment: ImageAttachment) {
