@@ -63,4 +63,6 @@
 
 档案列表、详情与发布已去掉对该列的查询和写入，列表与详情仍发出 `cover_label: null` 以兼容旧客户端。封面替代文字继续使用文件名或档案标题。应用版本 `0986b881` 已部署。 [档案查询](../../../../server/services/content/story.service.ts) · [档案卡投影](../../../../server/shared/content-html-view.ts) · [应用部署](https://github.com/tangenty42/stupig.tv/actions/runs/48723952430)
 
-独立维护迁移在计划和执行时检查非空值。有存量说明就阻止删列，列已删除时可安全重跑并校验结构。生产执行走维护发布。 [删列迁移](../../../../migrations/20261211055749_drop_cover_label.ts) · [隔离验证](../../../../scripts/verify/deployment.ts)
+独立维护迁移在计划和执行时检查非空值。有存量说明就阻止删列，列已删除时可安全重跑并校验结构。 [删列迁移](../../../../migrations/20261211055749_drop_cover_label.ts) · [隔离验证](../../../../scripts/verify/deployment.ts)
+
+2026-12-11，#120 合并后，生产预检确认 9 篇档案的旧列均为空。维护发布完成一致性备份和隔离恢复验证后执行删列。发布后只读核对确认生产列已删除、迁移账本为 `completed` 且有完成时间，仍有 9 篇档案。公网健康检查、档案列表和详情抽查通过，旧客户端响应继续提供 `cover_label` 空值。 [#120](https://github.com/tangenty42/stupig.tv/pull/120) · [生产维护发布](https://github.com/tangenty42/stupig.tv/actions/runs/48727396886)
