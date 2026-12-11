@@ -5,11 +5,13 @@ import { parseArchive } from '@stupig/stml'
 import { planArchiveFormat } from '@stupig/stml/format-fixes'
 import { flushPromises } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+import { observe_table_widths } from '~/features/content/markdown/preview/table-widths'
 import DraftPreview from './DraftPreview.vue'
 import Preview from './Preview.vue'
 
 mockNuxtImport('useMyToast', () => () => ({ info: vi.fn() }))
 vi.mock('@shared/content-html-view', { spy: true })
+vi.mock('~/features/content/markdown/preview/table-widths', { spy: true })
 
 const prefix = '---\ntitle: 档案\n---\n'
 const secret = '机密原文不能进入公开视图'
@@ -107,6 +109,29 @@ it('skips equal catalogs and keeps the preview view when changed catalogs projec
     expect(project).toHaveBeenCalledTimes(2)
     expect(rendered.props('view')).not.toBe(initial_view)
     expect(wrapper.get('a').attributes('href')).toBe(updated_url)
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps the published body layout when a new server projection has equivalent nodes', async () => {
+  const markup = `${prefix}<h2>正文</h2><table><tbody><tr><td>原值</td></tr></tbody></table>`
+  const view = projectContentHtml(parseArchive(markup), { canReadPrivate: false })!
+  const wrapper = await mountSuspended(Preview, { props: { view, viewerKey: 'public' } })
+  try {
+    const measure = vi.mocked(observe_table_widths)
+    const initial_measurements = measure.mock.calls.length
+    const table = wrapper.get('table').element
+
+    await wrapper.setProps({ view: structuredClone(view) })
+    await wrapper.setProps({ view: projectContentHtml(parseArchive(markup.replace('title: 档案', 'title: 摘要更新')), { canReadPrivate: false })! })
+    expect(measure).toHaveBeenCalledTimes(initial_measurements)
+    expect(wrapper.get('table').element).toBe(table)
+
+    await wrapper.setProps({ view: projectContentHtml(parseArchive(markup.replace('原值', '新值')), { canReadPrivate: false })! })
+    expect(wrapper.get('td').text()).toBe('新值')
+    expect(measure).toHaveBeenCalledTimes(initial_measurements + 1)
   }
   finally {
     wrapper.unmount()

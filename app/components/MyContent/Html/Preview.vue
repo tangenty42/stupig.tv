@@ -24,6 +24,7 @@ import { isArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import { createCommentVNode, Fragment, h, toRaw } from 'vue'
 import MyIcon from '~/components/MyIcon.vue'
 import { alert_labels } from '~/features/content/markdown/alerts'
+import { same_preview_data } from '~/features/content/markdown/preview/data-equality'
 import { flow_scroll_end, flow_scroll_start } from '~/features/content/markdown/preview/flow-scroll-anchors'
 import { compensate_section_push, layout_heading_offsets, observe_heading_layout, reset_heading_compensation } from '~/features/content/markdown/preview/sticky-headings'
 import { observe_table_widths } from '~/features/content/markdown/preview/table-widths'
@@ -51,6 +52,12 @@ const gallery_open = ref(false)
 const gallery_index = ref(0)
 const gallery_images = shallowRef<string[]>([])
 
+const body_nodes = computed<readonly ContentHtmlNode[]>((previous) => {
+  const nodes = props.view.nodes
+  // The draft supplies its own stable projection, with spans keyed by node.
+  return previous && ! props.flowSpans && same_preview_data(previous, nodes) ? previous : nodes
+})
+
 const media = computed(() => {
   const urls: string[] = []
   const entries = new Map<ElementNode, { index: number, key: string }>()
@@ -68,7 +75,7 @@ const media = computed(() => {
       collect(node.children)
     }
   }
-  collect(props.view.nodes)
+  collect(body_nodes.value)
   return { entries, urls }
 })
 
@@ -295,7 +302,7 @@ interface HeadingSection { level: number, children: VNodeChild[] }
 const RenderedBody: FunctionalComponent = () => {
   const output: VNodeChild[] = []
   const sections: HeadingSection[] = []
-  for (const [index, node] of props.view.nodes.entries()) {
+  for (const [index, node] of body_nodes.value.entries()) {
     const rendered = render_flow_node(node, String(index))
     const level = node.type === 'element' ? Number(/^h([1-6])$/u.exec(node.tag)?.[1]) : NaN
     if (level) {
@@ -329,11 +336,11 @@ function refresh_layout() {
   }
 }
 onMounted(refresh_layout)
-watch(() => props.view, () => {
+watch(body_nodes, () => {
   if (body.value)
     reset_heading_compensation(body.value)
 }, { flush: 'pre' })
-watch(() => props.view, refresh_layout, { flush: 'post' })
+watch(body_nodes, refresh_layout, { flush: 'post' })
 onBeforeUnmount(() => cleanup?.())
 </script>
 

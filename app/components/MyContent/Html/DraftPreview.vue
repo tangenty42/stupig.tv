@@ -10,6 +10,7 @@ import type { ContentHtmlView } from '@shared/content-html-view'
 import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
 import { projectAuthoredContentHtml } from '@shared/content-html-view'
 import { parseArchive } from '@stupig/stml'
+import { same_preview_data } from '~/features/content/markdown/preview/data-equality'
 import { flow_scroll_spans } from '~/features/content/markdown/preview/flow-scroll-anchors'
 
 const props = defineProps<{
@@ -23,25 +24,6 @@ const props = defineProps<{
 interface DraftPreviewState {
   view: Pick<ContentHtmlView, 'nodes'> | null
   failed: boolean
-}
-
-// Catalogs and projected nodes are plain data. Keep array order and compare
-// object fields by name so a new response can reuse an equivalent value.
-function same_preview_data(left: unknown, right: unknown): boolean {
-  if (left === right)
-    return true
-  if (! left || ! right || typeof left !== 'object' || typeof right !== 'object')
-    return false
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length
-      && left.every((item, index) => same_preview_data(item, right[index]))
-  }
-
-  const left_fields = left as Record<string, unknown>
-  const right_fields = right as Record<string, unknown>
-  const keys = Object.keys(left_fields)
-  return keys.length === Object.keys(right_fields).length && keys.every(key =>
-    Object.hasOwn(right_fields, key) && same_preview_data(left_fields[key], right_fields[key]))
 }
 
 function stable_catalog<T>(read: () => readonly T[]) {
@@ -72,8 +54,7 @@ const preview = computed<DraftPreviewState>((previous) => {
     origin,
   })
   const failed = view === null
-  // Layout refreshes depend on the view reference. The renderer reads only
-  // the projected body, and source edits still refresh the scroll spans below.
+  // Keep the nodes and their scroll spans paired when the body is equivalent.
   if (previous?.failed === failed && same_preview_data(previous.view?.nodes, view?.nodes))
     return previous
   return { view: view && { nodes: view.nodes }, failed }
