@@ -18,6 +18,7 @@ import { run_migrations } from '../migration/local'
 const previous_baseline = '20261112150000_baseline.sql'
 const retire_redaction = '20261204152700_retire_legacy_redaction.ts'
 const retire_webp = '20261205054400_retire_webp_migration_details.ts'
+const drop_cover_label = '20261211055749_drop_cover_label.ts'
 const webp_migration = '20261101133000_content_webp.ts'
 const story = '---\ntitle: Fixture\n---\n\n<p>公开正文</p>\n\n<good><p>机密正文</p></good>\n'
 const draft = `${story}\n<p>未发布段落</p>\n`
@@ -37,10 +38,14 @@ async function schema(connection: Connection) {
 }
 
 async function snapshot(connection: Connection, legacy = false) {
-  const [stories] = await connection.query('SELECT * FROM content_stories ORDER BY id')
+  const [stories] = await connection.query<RowDataPacket[]>('SELECT * FROM content_stories ORDER BY id')
   const [drafts] = await connection.query('SELECT * FROM content_story_drafts ORDER BY id')
   const [attachments] = await connection.query<RowDataPacket[]>('SELECT * FROM content_story_attachments ORDER BY id')
   if (legacy) {
+    for (const row of stories) {
+      assert.equal(row.cover_label, '')
+      delete row.cover_label
+    }
     for (const row of attachments) {
       row.link_version_seed = row.redacted_revision
       for (const key of ['redacted_revision', 'redacted_display_key', 'redacted_fallback_key', 'redacted_metadata', 'redacted_lqip'])
@@ -109,14 +114,16 @@ async function verify() {
     const empty = await create('empty')
     const preflight = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]),
-      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance'], [retire_webp, undefined, 'maintenance']])
+      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance'], [retire_webp, undefined, 'maintenance'], [drop_cover_label, undefined, 'maintenance']])
     await assert.rejects(run_migrations(empty), { code: 'maintenance_required' })
     await run_migrations({ ... empty, maintenance: true })
     const initialized = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.equal(initialized.pending.length, 0)
-    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 3)
+    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 4)
     assert(initialized.ledger.every(row => row.finished))
     const initialized_schema = await schema(connection)
+    const [cover_columns] = await connection.query<RowDataPacket[]>('SHOW COLUMNS FROM content_stories WHERE Field = \'cover_label\'')
+    assert.equal(cover_columns.length, 0)
     const [[seed]] = await connection.query<RowDataPacket[]>('SELECT id,revision,revision_floor FROM content_title_namespace')
     assert.deepEqual([Number(seed!.id), Number(seed!.revision), Number(seed!.revision_floor)], [1, 0, 0])
     await connection.query(`INSERT INTO content_stories (id,title,event_precision,event_dates,markdown)
@@ -142,10 +149,17 @@ async function verify() {
     await connection.query('UPDATE content_webp_migration_objects SET adopted=0')
     await assert.rejects(run_migrations({ ... frozen, maintenance: true }), { code: 'plan_blocked' })
     await connection.query('UPDATE content_webp_migration_objects SET adopted=1')
-    // Both DDL steps can commit before the runner saves their receipts.
+    await connection.query('UPDATE content_stories SET cover_label=?, updated_at=updated_at WHERE id=1', ['Historical alt text'])
+    // DDL can commit before the runner saves its receipt.
     await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_redaction])
-    await run_migrations({ ... frozen, maintenance: true })
+    await assert.rejects(run_migrations({ ... frozen, maintenance: true }), { code: 'plan_blocked', message: `迁移预检未通过：${drop_cover_label}` })
+    const [[cover]] = await connection.query<RowDataPacket[]>('SELECT cover_label FROM content_stories WHERE id=1')
+    assert.equal(cover?.cover_label, 'Historical alt text')
     await connection.execute('DELETE FROM migration_runs WHERE filename=?', [retire_webp])
+    await assert.rejects(run_migrations({ ... frozen, maintenance: true }), { code: 'plan_blocked', message: `迁移预检未通过：${drop_cover_label}` })
+    await connection.query('UPDATE content_stories SET cover_label=?, updated_at=updated_at WHERE id=1', [''])
+    await run_migrations({ ... frozen, maintenance: true })
+    await connection.execute('DELETE FROM migration_runs WHERE filename=?', [drop_cover_label])
     await run_migrations({ ... frozen, maintenance: true })
     assert.deepEqual(await schema(connection), initialized_schema)
     assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
@@ -162,7 +176,7 @@ async function verify() {
     const original_rows = await snapshot(connection, true)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]),
-      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined], [retire_webp, 'maintenance', undefined]])
+      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined], [retire_webp, 'maintenance', undefined], [drop_cover_label, 'maintenance', undefined]])
     await assert.rejects(run_migrations(options), { code: 'maintenance_required' })
     assert.deepEqual((await run_migrations({ ... options, preflight: true })).preflight!.ledger, before.ledger)
 
@@ -196,7 +210,7 @@ async function verify() {
     await execute(process.execPath, [migrate], { env: bundle_env })
     const after = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.equal(after.pending.length, 0)
-    assert.deepEqual(after.ledger.filter(row => ! [baseline_migration, retire_redaction, retire_webp].includes(row.filename)), before.ledger)
+    assert.deepEqual(after.ledger.filter(row => ! [baseline_migration, retire_redaction, retire_webp, drop_cover_label].includes(row.filename)), before.ledger)
     assert.equal(after.ledger.find(row => row.filename === baseline_migration)?.attempts, 0)
     assert.deepEqual(await snapshot(connection), original_rows)
     assert.deepEqual(await schema(connection), initialized_schema)
@@ -209,7 +223,7 @@ async function verify() {
     const receipt = JSON.parse(await readFile(resolve(directory, 'result.json'), 'utf8'))
     assert.equal(receipt.plan_id, packaged_plan.id)
     assert.equal(receipt.execution_id, 'integration-1')
-    console.log('Deployment verified: fresh schema, both predecessor histories, redaction and WebP guards, recovery, unchanged receipts, admission and rollback fencing')
+    console.log('Deployment verified: fresh schema, both predecessor histories, redaction, WebP and cover label guards, recovery, unchanged receipts, admission and rollback fencing')
   }
   finally {
     try {

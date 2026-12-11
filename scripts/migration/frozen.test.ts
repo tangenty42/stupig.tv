@@ -40,6 +40,7 @@ const migrations_dir = resolve(import.meta.dirname, '../../migrations')
 const frozen_scripts: Record<string, string> = {
   '20261204152700_retire_legacy_redaction.ts': 'b2230531b532c6715a60f5faea7773d9506df877b49786e9e147b573a7bc81a3',
   '20261205054400_retire_webp_migration_details.ts': 'e733c971bde4aaaac6829f718bffa85ef0b905eebff166c80e404cc037a697d1',
+  '20261211055749_drop_cover_label.ts': 'b7896a6d118bd9576866d7e6a9178c0f8b014058ab5d34865fde69ee39d246be',
 }
 
 function canonical_sha256(filename: string) {
