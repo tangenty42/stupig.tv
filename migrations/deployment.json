@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "automatic_sql": {}
+  "automatic_sql": {
+    "20261211102900_create_content_story_visits.sql": "eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29"
+  }
 }

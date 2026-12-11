@@ -211,6 +211,8 @@ export function useApi() {
     },
 
     get_story_body,
+    get_story_visitors: (id: number, exclude_user_id?: number) => trpc_call(trpc.content.getStoryVisitors.query({ id, exclude_user_id })),
+    record_story_visit: (id: number, signal: AbortSignal) => trpc_call(trpc.content.recordStoryVisit.mutate({ id }, { signal })),
 
     async rewrite_draft_references(id: number, payload: { markdown: string, base_namespace_revision: number | null, base_title_revision: number | null }) {
       return draft_call(signal => trpc.content.rewriteDraftReferences.mutate({ id, ... payload }, { signal }))

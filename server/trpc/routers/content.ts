@@ -10,6 +10,7 @@ import { get_delete_impact } from '@server/services/content/delete-impact.servic
 import { draft_sync_credentials } from '@server/services/content/draft-sync.service'
 import { acquire_draft, command_draft, create_draft, get_draft, list_drafts } from '@server/services/content/draft.service'
 import { get_title_reference_version, rewrite_draft_references } from '@server/services/content/reference-history.service'
+import { get_story_visitors, record_story_visit } from '@server/services/content/story-visits.service'
 import { adopt_upload_session, begin_upload_batch, list_upload_sessions, operate_upload_session, sign_upload_session_part } from '@server/services/content/upload-api.service'
 import { execute_workspace_command } from '@server/services/content/workspace-command.service'
 import { optional_auth_user, permission_procedure, protected_procedure, public_procedure, router } from '@server/trpc/init'
@@ -17,7 +18,7 @@ import { api_schema, draft_schema } from '@server/trpc/schemas'
 import { upload_batch_schema } from '@shared/content-upload'
 import { workspace_command_schema } from '@shared/content-workspace'
 import { has_permission } from '@shared/permissions'
-import { getRequestURL } from 'h3'
+import { getRequestURL, setResponseHeader } from 'h3'
 
 const content_admin_procedure = permission_procedure('content_access', 'full')
 
@@ -61,6 +62,15 @@ export const content_router = router({
     .mutation(({ ctx, input }) => sign_upload_session_part(input.session_id, ctx.auth_user.id, input.part, input.md5)),
   listStories: public_procedure.query(() => list_stories()),
   getTitleReferenceVersion: public_procedure.query(() => get_title_reference_version()),
+  getStoryVisitors: public_procedure
+    .input(api_schema.content.get_story_visitors)
+    .query(({ ctx, input }) => {
+      setResponseHeader(ctx.event, 'Cache-Control', 'no-store')
+      return get_story_visitors(input.id, input.exclude_user_id ?? null)
+    }),
+  recordStoryVisit: public_procedure
+    .input(api_schema.content.record_story_visit)
+    .mutation(async ({ ctx, input }) => record_story_visit(input.id, await optional_auth_user(ctx.event), ctx.event.context.identity_token)),
   getStoryBody: public_procedure
     .input(api_schema.content.get_story_body)
     .query(async ({ ctx, input }) => get_story_body(input.id, await optional_auth_user(ctx.event), input.base_representation_version, getRequestURL(ctx.event).origin)),

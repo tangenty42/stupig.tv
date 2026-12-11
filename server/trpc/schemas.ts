@@ -117,6 +117,8 @@ export const api_schema = {
     upload_session: upload_session_schema,
     upload_session_part: upload_part_schema,
     get_attachment_workspace: public_id_input,
+    get_story_visitors: public_id_input.extend({ exclude_user_id: public_id_input.shape.id.optional() }),
+    record_story_visit: public_id_input,
     get_story_body: public_id_input.extend({ base_representation_version: z.string().regex(/^[\da-f]{64}$/).optional() }),
     rewrite_draft_references: z.object({
       id: z.number().int().nonnegative(),

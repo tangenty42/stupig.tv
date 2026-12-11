@@ -318,7 +318,7 @@ async function mount_active_editor({ story_id = 7, get_delete_impact }: {
     attachTo: document.body,
     global: { stubs: {
       MyContentMarkdownEditor: { methods: { validate }, template: '<section><slot name="toolbar-start" /></section>' },
-      MyContentStoryHeader: { template: '<header><slot name="actions" /></header>' },
+      MyContentStoryHeader: true,
       MyContentAttachmentWorkspace: true,
       MyIcon: true,
     } },
@@ -339,7 +339,8 @@ it('shows the story delete dialog only on a successful reference check', async (
   toast.error.mockClear()
   const f = await mount_active_editor({ get_delete_impact: check })
   try {
-    const button = f.wrapper.get<HTMLButtonElement>('button[aria-label="删除"]')
+    const toolbar = f.wrapper.get('[aria-label="档案操作"]')
+    const button = toolbar.get<HTMLButtonElement>('button[aria-label="删除"]')
     const body = new DOMWrapper(document.body)
     const dialog = '[role="dialog"][aria-label="空城计？"]'
 

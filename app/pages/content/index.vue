@@ -42,9 +42,7 @@
       </Suspense>
     </MyHeightSection>
 
-    <MyDivider v-if="shown_view === 'published' && stories" class="mt-24">
-      事件日历
-    </MyDivider>
+    <MyDivider v-if="shown_view === 'published' && stories" class="mt-24" label="事件日历" icon="lucide:calendar-days" />
 
     <MyHeightSection v-if="shown_view === 'published' && stories" tag="section" class="mt-6">
       <MyContentStoryCalendar :stories="stories" />

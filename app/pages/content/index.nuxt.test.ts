@@ -40,7 +40,6 @@ it('sorts by rating by default, pins stories in both sorts and shows the union o
     MyHeightSection: { template: '<section><slot /></section>' },
     MyContentStoryCard: { props: ['story'], template: '<article :data-story="story.id" />' },
     MyContentStoryCalendar: true,
-    MyDivider: true,
     MyIcon: { props: ['name'], template: '<span :data-icon="name" />' },
   } } })
   wrappers.push(page)
@@ -48,6 +47,9 @@ it('sorts by rating by default, pins stories in both sorts and shows the union o
   const cards = () => [... page.get('[data-story]').element.parentElement!.children].map(card => card.getAttribute('data-story'))
   const badge = (label: string) => page.findAll('.badge-button').find(button => button.text() === label)!
   const sort = page.get('button[aria-label="排序"]')
+  const calendar_divider = page.get('.my-divider')
+  expect(calendar_divider.text()).toBe('事件日历')
+  expect(calendar_divider.get('[data-icon]').attributes('data-icon')).toBe('lucide:calendar-days')
   expect(cards()).toEqual(['1', '2', '3'])
   expect(sort.text()).toContain('排序：按评分')
   expect(sort.attributes('aria-pressed')).toBe('true')

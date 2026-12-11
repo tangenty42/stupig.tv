@@ -1,11 +1,23 @@
 import type { ContentStoryBody } from '@shared/types/content'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { settings } from '@shared/settings'
+import { flushPromises } from '@vue/test-utils'
+import dayjs from 'dayjs'
 import { expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 import StoryDetail from './index.vue'
 
-const { mock_story_detail } = vi.hoisted(() => ({ mock_story_detail: vi.fn() }))
-mockNuxtImport('useAuth', () => () => ({ user: ref(null) }))
+const { mock_story_detail, get_story_visitors, record_story_visit } = vi.hoisted(() => ({
+  mock_story_detail: vi.fn(),
+  get_story_visitors: vi.fn(),
+  record_story_visit: vi.fn(),
+}))
+const signed_in_user = ref<{ id: number } | null>(null)
+const now = ref(dayjs())
+mockNuxtImport('useApi', () => () => ({ content: { get_story_visitors, record_story_visit } }))
+mockNuxtImport('useAuth', () => () => ({ user: signed_in_user }))
+mockNuxtImport('useDataSync', () => () => ({ subscribe: () => () => {} }))
+mockNuxtImport('useReactiveDateNow', () => () => now)
 vi.mock('~/features/content/stories', () => ({
   useContentStory: () => mock_story_detail(),
   useContentStories: () => ({ stories: ref([]), ready: Promise.resolve() }),
@@ -47,6 +59,10 @@ function setup_story_detail(initial_story: ContentStoryBody | null) {
   })
   const detail = { story, loading, error, refresh, ready: Promise.resolve({ refresh }) }
   mock_story_detail.mockReturnValue(detail)
+  signed_in_user.value = null
+  now.value = dayjs()
+  get_story_visitors.mockReset()
+  record_story_visit.mockReset().mockResolvedValue({ total: 0, latest_user: null })
   return detail
 }
 
@@ -67,10 +83,19 @@ it.each([
   setup_story_detail({ ... saved_story, event_dates })
   const page = await mount_detail()
   try {
+    const toolbar = page.get('[aria-label="档案操作"]')
+    expect(toolbar.find('button[aria-label="返回"]').exists()).toBe(true)
+    expect(toolbar.find('button[aria-label="编辑"]').exists()).toBe(false)
+    expect(toolbar.element.nextElementSibling).toBe(page.get('.story-header').element)
     expect(page.get('h1').text()).toBe('测试档案')
     expect(page.get('h1').element.nextElementSibling?.textContent?.trim() || '').toBe(date)
     expect(page.text().includes('事件日历')).toBe(Boolean(date))
     expect(page.find('my-content-story-calendar-stub').exists()).toBe(Boolean(date))
+    expect(page.findAll('.my-divider').map(divider => [divider.text(), divider.get('my-icon-stub').attributes('name')])).toEqual([
+      ['正文', 'lucide:file-text'],
+      ... (date ? [['事件日历', 'lucide:calendar-days']] : []),
+      ['附件', 'lucide:paperclip'],
+    ])
   }
   finally {
     page.unmount()
@@ -128,5 +153,75 @@ it('does not mount a cached private view after access changes', async () => {
   }
   finally {
     page.unmount()
+  }
+})
+
+it('polls for the latest other reader without recording another visit', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const detail = setup_story_detail(saved_story)
+  let visibility: DocumentVisibilityState = 'hidden'
+  const visibility_override = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+  const poll_interval = settings.app.content.story.visitorPollIntervalSeconds * 1000
+  const last_viewed_at = new Date(Date.now() - 18 * 60_000 - 5_000).toISOString()
+  const latest_user = { id: 7, username: '小明', avatar_file: null, avatar_version: null, last_viewed_at }
+  signed_in_user.value = { id: 8 }
+  record_story_visit.mockResolvedValue({ total: 12, latest_user })
+  get_story_visitors.mockResolvedValue({ total: 13, latest_user })
+
+  async function advance_clock() {
+    vi.setSystemTime(Date.now() + poll_interval)
+    now.value = dayjs()
+    await flushPromises()
+  }
+
+  const page = await mount_detail()
+  try {
+    expect(record_story_visit).not.toHaveBeenCalled()
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+
+    expect(record_story_visit).toHaveBeenCalledExactlyOnceWith(1, expect.any(AbortSignal))
+    expect(get_story_visitors).not.toHaveBeenCalled()
+    const time = page.get('time')
+    expect(time.attributes('datetime')).toBe(last_viewed_at)
+    expect(time.element.parentElement?.parentElement?.textContent).toMatch(/小明.*18 分钟前看过/u)
+    expect(time.element.parentElement?.parentElement?.nextElementSibling?.textContent?.trim()).toBe('共 12 位访客')
+
+    detail.story.value = { ... saved_story, revision: 2 }
+    visibility = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    await advance_clock()
+    expect(get_story_visitors).not.toHaveBeenCalled()
+
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    await advance_clock()
+    expect(get_story_visitors).toHaveBeenCalledExactlyOnceWith(1, 8)
+    expect(record_story_visit).toHaveBeenCalledOnce()
+    expect(page.get('time').attributes('datetime')).toBe(last_viewed_at)
+    expect(page.text()).toContain('共 13 位访客')
+  }
+  finally {
+    page.unmount()
+    visibility_override.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('shows just the count when the visits are from the current reader and anonymous visitors', async () => {
+  setup_story_detail(saved_story)
+  const visibility_override = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  signed_in_user.value = { id: 8 }
+  record_story_visit.mockResolvedValue({ total: 2, latest_user: null })
+  const page = await mount_detail()
+  try {
+    await flushPromises()
+    expect(page.text()).toContain('共 2 位访客')
+    expect(page.find('time').exists()).toBe(false)
+  }
+  finally {
+    page.unmount()
+    visibility_override.mockRestore()
   }
 })
