@@ -17,14 +17,9 @@ beforeEach(() => {
   boundary.execute.mockResolvedValue([{ affectedRows: 1 }])
 })
 
-it('invalidates every projection when the receipt cannot name what changed', async () => {
-  await enqueue_workspace_change(connection, 7)
-  expect(resources().sort()).toEqual([
-    'content_attachments:7',
-    'content_stories:all',
-    'content_story:7',
-    'content_uploads:7',
-  ])
+it('does not enqueue refresh events for an explicit no-op', async () => {
+  await enqueue_workspace_change(connection, 7, {})
+  expect(inserted()).toHaveLength(0)
 })
 
 it('maps each declared projection to its own resource', async () => {

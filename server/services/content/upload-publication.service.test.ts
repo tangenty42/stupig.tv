@@ -23,7 +23,7 @@ vi.mock('@config/loader', () => ({ runtime_config: () => ({ aliyun: { oss: { buc
 
 // Exercise admission/publication through the real API and receipt/namespace services.
 // Only SQL, storage and sync boundaries are substituted; no cloud data is touched.
-const { begin_upload_batch, adopt_upload_session, list_upload_sessions, sweep_content_images } = await import('./upload-api.service')
+const { begin_upload_batch, adopt_upload_session, list_upload_sessions, operate_upload_session, sweep_content_images } = await import('./upload-api.service')
 const { node_version } = await import('./workspace.repository')
 let rows: WorkspaceRow[]
 let story: { cover: string, cover_version: string | null, markdown: string, namespace_revision: number, body_revision: string }
@@ -654,14 +654,21 @@ it('returns authorized reservation summaries through the real list API without f
   expect(await list_upload_sessions(1, 7)).toEqual({ enabled: true, sessions: [], reservations: [{ id: 'foreign', path: 'remote.txt', parent_id: 1, source_id: 2, replacement_id: undefined }] })
 })
 
-it('handles completed legacy receipts without leaking metadata or running publication again', async () => {
+it('reads and replays a completed upload with legacy intent and a current receipt', async () => {
   session.status = 'completed'
+  session.remaining_seconds = 0
   session.intent.purpose = 'redact'
   session.intent.redacted_policy = 'keep'
-  session.result = { attachment_id: 2, object_key: 'old-key', version: 'v1' }
-  await adopt_upload_session(session_id, 7)
-  expect(resources()).toEqual(['content_attachments:1', 'content_stories:all', 'content_story:1', `content_upload_session:${session_id}`, 'content_uploads:1'])
-  expect(boundary.execute.mock.calls.some(([sql]) => sql.startsWith('UPDATE content_story_attachments'))).toBe(false)
+  session.result = { attachment_id: 2, object_key: 'old-key', version: 'v1', refresh: { attachments: true } }
+  await expect(operate_upload_session('get', session_id, 7)).resolves.toMatchObject({ status: 'completed', completion: { attachment_id: 2 } })
+  expect(resources()).toEqual([])
+
+  const replay = await adopt_upload_session(session_id, 7)
+  expect(replay.attachment_id).toBe(2)
+  expect(replay).not.toHaveProperty('object_key')
+  expect(replay).not.toHaveProperty('refresh')
+  expect(resources()).toEqual(['content_attachments:1', `content_upload_session:${session_id}`, 'content_uploads:1'])
+  expect(boundary.execute.mock.calls.some(([sql]) => /^(?:INSERT INTO|UPDATE) content_story_attachments/.test(sql))).toBe(false)
 })
 
 it('rejects a retired upload object through the real publication entry without writing or notifying', async () => {

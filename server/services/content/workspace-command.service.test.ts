@@ -391,11 +391,11 @@ function redacted_command() {
     target: { id: 4, version: node_version(rows, rows[3]!) } })
 }
 
-it('replays an existing legacy deletion receipt without changing attachment data', async () => {
+it('replays a current receipt for the retired deletion command without changing attachment data', async () => {
   const input = redacted_command()
   const owner = JSON.stringify(rows[3])
   const report = { succeeded: ['b.txt'], skipped: [], renamed: [] }
-  receipts.set(input.request_id, { fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex'), result: JSON.stringify({ value: report }) })
+  receipts.set(input.request_id, { fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex'), result: JSON.stringify({ value: { ... report, refresh: { attachments: true } } }) })
   await expect(execute_workspace_command(7, input)).resolves.toEqual(report)
   expect(JSON.stringify(rows[3])).toBe(owner)
   expect(mocks.execute.mock.calls.some(([sql]) => String(sql).startsWith('INSERT IGNORE INTO content_object_retirements'))).toBe(false)
@@ -599,7 +599,7 @@ it('refreshes only sessions whose reserved target moved with a directory', async
   expect(resources()).toEqual(['content_attachments:1', 'content_upload_session:upload', 'content_uploads:1'])
 })
 
-it('replays legacy receipts conservatively without reapplying their business effects', async () => {
+it('rejects a successful receipt missing refresh without rerunning its effects', async () => {
   const input = command([4], true)
   await confirmed(input)
   const receipt = receipts.get(input.request_id)!
@@ -607,8 +607,8 @@ it('replays legacy receipts conservatively without reapplying their business eff
   delete stored.value.refresh
   receipt.result = JSON.stringify(stored)
   mocks.refresh.mockClear()
-  await execute_workspace_command(7, input)
-  expect(resources()).toEqual(['content_attachments:1', 'content_stories:all', 'content_story:1', 'content_uploads:1'])
+  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'invalid_type', expected: 'object' })] })
+  expect(resources()).toEqual([])
   expect(updates()).toHaveLength(1)
 })
 
@@ -749,7 +749,7 @@ it('reports the prospective rename under its parent after a cleanup decision', a
   expect(rows[2]?.file_name).toBe('docs/a.txt')
 })
 
-it('returns every collateral privacy change in a large folder and refuses an old truncated receipt', async () => {
+it('returns and replays every collateral privacy change in a large folder', async () => {
   const names = Array.from({ length: 501 }, (_, index) => `file-${String(index).padStart(3, '0')}.txt`)
   rows.push(... names.map((name, index) => ({ ... rows[2]!, id: index + 5, parent_id: 2, name, name_key: name, file_name: `docs/${name}` })))
   const input = command([2], true)
@@ -760,11 +760,6 @@ it('returns every collateral privacy change in a large folder and refuses an old
   expect(data.details.changes.map((change: { path: string }) => change.path)).toEqual(names.map(name => `docs.good/${name}`))
   await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ public_data: data })
 
-  const receipt = receipts.get(input.request_id)!
-  const legacy = JSON.parse(receipt.result)
-  legacy.error.public_data.details.changes.length = 500
-  receipt.result = JSON.stringify(legacy)
-  await expect(execute_workspace_command(7, input)).rejects.toMatchObject({ statusCode: 409, message: '旧回执未包含全部机密状态变化，请重新发起操作' })
   await execute_workspace_command(7, { ... input, request_id: crypto.randomUUID(), privacy_digest: data.details.digest })
   expect(rows.find(row => row.name === names.at(- 1))).toMatchObject({ file_name: 'docs.good/file-500.txt', is_private: 1 })
 })
