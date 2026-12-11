@@ -217,3 +217,18 @@ STML 轮播原先把快照留在组件实例内，卸载后丢失。现行共享
 核对 `faaaa8ee` 的 Nuxt 注册、档案详情、编辑预览、浏览器夹具及工具测试。旧 Markdown 预览和正文组件只剩专属测试，旧渲染器还服务旧 Markdown lint 的间距试算。已移除这些入口及专属测试。现行 STML 预览继续共用正文样式、布局、滚动、吸顶标题和轮播，并通过既有投影读取迁移生成的引用提示。
 
 把附件恢复的断言移到 STML 草稿预览，把旧直链撤权的断言移到实际附件读取服务。历史浏览器的 Unicode 集合正则仍在真实 Vite 构建中验证，缺少 `Intl.Segmenter` 的断言使用应用 polyfill 和现行 STML 诊断。 [草稿预览回归](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts) · [附件读取回归](../../../../server/services/content/attachment-access.service.test.ts) · [旧浏览器构建回归](../../../../scripts/verify/browser-regexp.test.ts)
+
+## 2026-12-11 旧 STML 提示存量盘点
+
+在生产只读事务中统计正式正文、云端草稿和公开投影缓存，离线解析备份中的正文与草稿。按 `projectCutoverAlert` 的实际条件匹配旧提示引用。这类引用有旧类名，缺少 `var` 和 `title`，首个非空白子节点是仅含加粗纯文本标题的段落。另统计带旧类名的引用和切换前 Markdown 中的 `> [!NOTE]` 等五类标记。 [冻结转换](https://github.com/tangenty42/stupig.tv/blob/9ff67246c4a201957904f9b3c2a5af37bfa12709/prototypes/story-html/migration/legacy-dry-run.ts#L288)
+
+| 范围 | 正文 | 云端草稿 | 公开投影缓存 | 旧提示命中 |
+| --- | --- | --- | --- | --- |
+| 当前生产库 | 9 | 11 | 9 | 0 |
+| 生产发布目录的 8 份维护快照，含 #120 删列前备份 | 75 | 91 | 未查 | 0 |
+| 本地 4 份切换前快照，含 11-30 开发库和 10-25 生产的两份快照 | 27 | 69（1 份含草稿表） | 未查 | 0 |
+| 本地 12-04 切换后快照 | 4 | 69 | 未查 | 0 |
+
+快照按各份记录累加。同库快照可以重复包含同一篇正文或草稿。盘点范围限于表中副本，本轮未执行恢复演练。现行投影的 17 项单测和预览的 21 项组件测试通过。 [服务端投影](../../../../server/shared/content-html-view.ts#L163) · [预览组件回归](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts#L247) · [#120 维护备份回执](https://github.com/tangenty42/stupig.tv/actions/runs/48727396886)
+
+已查范围没有旧提示存量，可以单独退役 `projectCutoverAlert`。退役时覆盖现行 `var`／`title` 提示和公开投影缓存重建。冻结迁移与切换前库的恢复仍走匹配的发布版本。现行 `var`／`title` 提示继续由预览组件生成 `markdown-alert` 类并使用共用样式。 [现行预览](../../../../app/components/MyContent/Html/Preview.vue#L280) · [历史升级入口](#生产切换与基线)
