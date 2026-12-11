@@ -18,18 +18,22 @@ const deniedFile = attachment('vault.good/photo.png', 5, {
 })
 
 describe('pure HTML viewer projection', () => {
-  it('projects the frozen cutover’s generated quote heading without consuming ordinary quote content', () => {
+  it('preserves authored quote attributes and body paragraphs in the public projection', () => {
     const source = title + [
-      '<blockquote id="old" class="markdown-alert markdown-alert-caution"><p><strong>旧 &lt;标题&gt;</strong></p><p>正文</p></blockquote>',
-      '<blockquote class="markdown-alert markdown-alert-caution" var="info" title="新标题"><p><strong>第一段</strong></p></blockquote>',
-      '<blockquote class="markdown-alert markdown-alert-caution"><p><strong><good>机密内容</good></strong></p></blockquote>',
+      '<blockquote class="markdown-alert markdown-alert-caution"><p><strong>原样 &lt;文字&gt;</strong></p><p>正文</p></blockquote>',
+      '<blockquote var="info" title="新标题"><p><strong>第一段</strong></p><p><good>机密内容</good></p></blockquote>',
     ].join('')
     const document = parseArchive(source)
     const published = projectContentHtml(document, { canReadPrivate: false })
     expect(published?.nodes).toMatchObject([
-      { attrs: { id: 'old', var: 'error', title: '旧 <标题>' }, children: [{ tag: 'p', children: [{ type: 'text', text: '正文' }] }] },
-      { attrs: { var: 'info', title: '新标题' }, children: [{ tag: 'p', children: [{ tag: 'strong' }] }] },
-      { children: [{ tag: 'p', children: [{ tag: 'strong', children: [{ type: 'redacted' }] }] }] },
+      { attrs: { class: 'markdown-alert markdown-alert-caution' }, children: [
+        { tag: 'p', children: [{ tag: 'strong', children: [{ text: '原样 <文字>' }] }] },
+        { tag: 'p', children: [{ text: '正文' }] },
+      ] },
+      { attrs: { var: 'info', title: '新标题' }, children: [
+        { tag: 'p', children: [{ tag: 'strong', children: [{ text: '第一段' }] }] },
+        { tag: 'p', children: [{ type: 'redacted' }] },
+      ] },
     ])
     expect(JSON.stringify(published)).not.toContain('机密内容')
   })
