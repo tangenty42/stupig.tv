@@ -226,7 +226,7 @@ export default defineNuxtConfig({
     '@nuxtjs/robots',
   ],
   icon: {
-    customCollections: [{ prefix: 'stupig', dir: './public/imgs', recursive: true }],
+    customCollections: [{ prefix: 'stupig', dir: resolve(__dirname, 'public/imgs'), recursive: true }],
     // Runtime icon CSS bypasses Vite's static selector lowering.
     cssWherePseudo: false,
     clientBundle: {
