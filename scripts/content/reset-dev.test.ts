@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const boundary = vi.hoisted(() => ({ runtime_config: vi.fn(), load_config: vi.fn(), createConnection: vi.fn(), readFile: vi.fn(), writeFile: vi.fn() }))
+const boundary = vi.hoisted(() => ({ runtime_config: vi.fn(), load_storage_config: vi.fn(), createConnection: vi.fn(), readFile: vi.fn(), writeFile: vi.fn() }))
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), readFile: boundary.readFile, writeFile: boundary.writeFile }))
 vi.mock('@config/loader', () => boundary)
 vi.mock('mysql2/promise', () => ({ default: { createConnection: boundary.createConnection } }))
@@ -56,7 +56,7 @@ describe('development Content reset boundary', () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(console, 'log').mockImplementation(() => {})
     boundary.runtime_config.mockReturnValue(reset_config('dev'))
-    boundary.load_config.mockReturnValue(reset_config('prod'))
+    boundary.load_storage_config.mockReturnValue(reset_config('prod'))
     const connection = { execute: vi.fn(async (sql: string): Promise<Record<string, unknown>[][]> => {
       if (/content_task_items|content_tasks|content_locks|content_attachment_encryption_backup|content_attachment_storage_migrations/.test(sql))
         throw new Error('Retired table queried')
@@ -71,7 +71,7 @@ describe('development Content reset boundary', () => {
     await expect(reset_development_content_main([])).rejects.toThrow('Stop before writing development rows')
     expect(connection.beginTransaction).toHaveBeenCalledOnce()
     expect(boundary.writeFile).toHaveBeenCalledOnce()
-    boundary.load_config.mockReturnValue(reset_config('dev'))
+    boundary.load_storage_config.mockReturnValue(reset_config('dev'))
     await expect(reset_development_content_main([])).rejects.toThrow('Development and production buckets must be distinct')
     expect(boundary.createConnection).toHaveBeenCalledTimes(2)
   })
@@ -91,7 +91,7 @@ describe('development Content reset boundary', () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(console, 'log').mockImplementation(() => {})
     boundary.runtime_config.mockReturnValue(reset_config('dev'))
-    boundary.load_config.mockReturnValue(reset_config('prod'))
+    boundary.load_storage_config.mockReturnValue(reset_config('prod'))
     boundary.readFile.mockResolvedValue(JSON.stringify({ database: 'stupig_dev', buckets: ['aliyun-dev', 'public-dev'], objects: [] }))
     await reset_development_content_main(['--manifest=.nuxt/content-reset/resume.json'])
     expect(boundary.readFile).toHaveBeenCalledOnce()

@@ -407,7 +407,7 @@ describe('get_otp_cooldown', () => {
 })
 
 describe('send_otp_for_request', () => {
-  const captcha = { lot_number: 'lot', captcha_output: 'out', pass_token: 'pass', gen_time: '1' }
+  const captcha = { turnstile_token: 'verified' }
 
   it('verifies the captcha before doing anything else', async () => {
     mocks.captcha.verify_captcha.mockRejectedValue(new Error('captcha rejected'))
@@ -415,7 +415,7 @@ describe('send_otp_for_request', () => {
     await expect(send_otp_for_request(create_event(), { ... captcha, phone: PHONE, purpose: 'login' }, DEVICE))
       .rejects.toThrow('captcha rejected')
 
-    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith({ ... captcha, phone: PHONE, purpose: 'login' })
+    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith({ ... captcha, phone: PHONE, purpose: 'login' }, 'sms_login')
     expect(mocks.sms.send_otp_sms).not.toHaveBeenCalled()
   })
 
@@ -602,11 +602,11 @@ describe('register_user token issuance', () => {
 
   it('verifies the captcha before spending the code or touching the database', async () => {
     mocks.captcha.verify_captcha.mockRejectedValue(new Error('captcha rejected'))
-    const input = { ... payload, lot_number: 'lot' }
+    const input = { ... payload, turnstile_token: 'verified' }
 
     await expect(register_user(create_event(), input, create_device_context(), DEVICE)).rejects.toThrow('captcha rejected')
 
-    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith(input)
+    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith(input, 'register')
     expect(mocks.sms.check_otp_sms).not.toHaveBeenCalled()
     expect(mocks.db.execute).not.toHaveBeenCalled()
   })
@@ -675,11 +675,11 @@ describe('login_with_phone token issuance', () => {
 
   it('verifies the captcha before spending the code or looking the account up', async () => {
     mocks.captcha.verify_captcha.mockRejectedValue(new Error('captcha rejected'))
-    const input = { ... payload, lot_number: 'lot' }
+    const input = { ... payload, turnstile_token: 'verified' }
 
     await expect(login_with_phone(create_event(), input, create_device_context(), DEVICE)).rejects.toThrow('captcha rejected')
 
-    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith(input)
+    expect(mocks.captcha.verify_captcha).toHaveBeenCalledWith(input, 'login_phone')
     expect(mocks.sms.check_otp_sms).not.toHaveBeenCalled()
     expect(mocks.db.execute).not.toHaveBeenCalled()
   })

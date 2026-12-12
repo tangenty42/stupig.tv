@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { load_config, runtime_config } from '@config/loader'
+import { load_storage_config, runtime_config } from '@config/loader'
 import { create_aliyun_oss } from '@server/lib/aliyun-oss'
 import { abort_multipart_upload, delete_object, list_multipart_uploads, list_objects } from '@server/lib/storage'
 import { image_original_key } from '@server/services/content/image-original-object'
@@ -82,7 +82,7 @@ export function reset_image_attempt_objects(row: { id: string, job_id: string, d
 /** Write a resumable manifest before deleting development rows. */
 export async function reset_development_content(apply: boolean, all_content_objects = false) {
   const config = runtime_config()
-  const production = load_config({ ... process.env, NODE_ENV: 'production', NUXT_OTP_DEBUG: 'false', NUXT_CAPTCHA_DEBUG: 'false' })
+  const production = load_storage_config({ ... process.env, NODE_ENV: 'production' })
   assert.ok(config.aliyun.oss && production.aliyun.oss)
   assert_development_reset(process.env.NODE_ENV, config.db.name,
     configured_reset_buckets(config), configured_reset_buckets(production), config.db.host)
@@ -193,7 +193,7 @@ export async function reset_development_content(apply: boolean, all_content_obje
 
 async function cleanup_manifest(path: string) {
   const config = runtime_config()
-  const production = load_config({ ... process.env, NODE_ENV: 'production', NUXT_OTP_DEBUG: 'false', NUXT_CAPTCHA_DEBUG: 'false' })
+  const production = load_storage_config({ ... process.env, NODE_ENV: 'production' })
   assert_development_reset(process.env.NODE_ENV, config.db.name,
     configured_reset_buckets(config), configured_reset_buckets(production), config.db.host)
   assert.ok(resolve(path).startsWith(`${resolve('.nuxt/content-reset')}/`) || resolve(path).startsWith(`${resolve('.nuxt/content-reset')}\\`), 'Manifest must stay inside the development reset directory')

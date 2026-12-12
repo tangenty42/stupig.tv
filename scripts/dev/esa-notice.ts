@@ -6,7 +6,6 @@ import { load_environment } from '../../config/lib/environment.mjs'
 import { create_api } from '../esa/api'
 import { load_publish_config, require_publish_credentials } from '../esa/config'
 import { inspect_dev_esa } from '../esa/dev-status'
-import { sync_assets_main } from '../storage/sync-assets'
 
 /** Run the optional network check separately so it cannot delay Nuxt startup. */
 export function start_dev_esa_notice(env: NodeJS.ProcessEnv) {
@@ -48,6 +47,8 @@ async function report_dev_esa() {
 
 async function report_dev_assets() {
   try {
+    // Only the notice child loads scripts/tsconfig.json for storage's path aliases.
+    const { sync_assets_main } = await import('../storage/sync-assets')
     await sync_assets_main(['--dry-run'])
   }
   catch {

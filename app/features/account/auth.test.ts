@@ -76,7 +76,7 @@ describe('account authentication flow', () => {
       send_otp: vi.fn(async () => {}),
     }
     const apply_auth = vi.fn()
-    const verify = vi.fn(async () => ({ captcha_verify_param: 'verified' }))
+    const verify = vi.fn(async () => ({ turnstile_token: 'verified' }))
     const toast = { error: vi.fn(), ok: vi.fn(), info: vi.fn() }
     vi.stubGlobal('useApi', () => ({ auth }))
     vi.stubGlobal('useAuth', () => ({ apply_auth }))
@@ -90,19 +90,20 @@ describe('account authentication flow', () => {
     complete_login(result)
     await expect(login).resolves.toBe(result)
     expect(flow.pending.value).toBe(false)
-    expect(auth.login_with_password).toHaveBeenCalledWith({ username_or_phone: 'user', password: 'secret', captcha_verify_param: 'verified' })
+    expect(auth.login_with_password).toHaveBeenCalledWith({ username_or_phone: 'user', password: 'secret', turnstile_token: 'verified' })
     expect(apply_auth).toHaveBeenCalledWith(result)
 
     await flow.send_otp('13800000000', 'login')
-    expect(auth.send_otp).toHaveBeenCalledWith({ phone: '13800000000', purpose: 'login', captcha_verify_param: 'verified' })
+    expect(auth.send_otp).toHaveBeenCalledWith({ phone: '13800000000', purpose: 'login', turnstile_token: 'verified' })
     expect(toast.info).toHaveBeenCalledWith('验证码已发送！')
 
     // The submit-time challenge is sent along, so the server can verify it too.
     await expect(flow.login_with_phone({ phone: '13800000000', otp: '123456' })).resolves.toBe(phone_result)
-    expect(auth.login_with_phone).toHaveBeenCalledWith({ phone: '13800000000', otp: '123456', captcha_verify_param: 'verified' })
+    expect(auth.login_with_phone).toHaveBeenCalledWith({ phone: '13800000000', otp: '123456', turnstile_token: 'verified' })
     const registration = { username: 'newbie', phone: '13800000000', password: 'Example!123', confirm_password: 'Example!123', otp: '123456' }
     await flow.register(registration)
-    expect(auth.register).toHaveBeenCalledWith({ ... registration, captcha_verify_param: 'verified' })
+    expect(verify.mock.calls).toEqual([['login_password'], ['sms_login'], ['login_phone'], ['register']])
+    expect(auth.register).toHaveBeenCalledWith({ ... registration, turnstile_token: 'verified' })
   })
 
   it('reports a rejected login without replacing identity', async () => {

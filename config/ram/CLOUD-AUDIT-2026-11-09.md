@@ -62,7 +62,7 @@
 2. **创建自定义策略和日常用户。** 用文件名去掉 `.json` 作为策略名，显式在 RAM 中创建或更新默认版本。每环境各建四个仅需 OpenAPI 访问的用户，按下表绑定。沿用用户时核对额外直接授权及用户组，避免原有宽权限继续生效。专项盘点另用 `stupig-oss-inventory-{dev,prod}` 用户绑定对应只读策略，应用用户保持各自的 app 策略。ACR 的两个备用策略和用户可按需保留，现行镜像交付使用 Registry 登录。[RAM 配置步骤](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#4-建-ram-用户并填各自的密钥)
 3. **配置 OSS。** 每环境建一个私有桶供 `content/att/`、`imgs/`、`avatar/` 使用，启用版本控制及阻止公共访问。设置该环境页面 Origin 的 CORS，至少允许 `PUT`、允许请求头 `*` 并暴露 `ETag`、`x-oss-request-id`。配置非当前版本、过期删除标记和未完成分片的生命周期，保留期按恢复与续传窗口定，正式 Content 对象的当前版本须保留。填 `aliyun.oss` 的 bucket、region、HTTPS API endpoint 和 ESA 读取地址，同时同步静态资源兼容配置 `oss.buckets.public`。浏览器使用精确的 UploadPart 签名 URL，`uploadRoleArn` 保持 `null`。[OSS 初配](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#2-在-oss-建桶)
 4. **准备 ESA。** 为两个分发域名配置代理 DNS、证书及对应桶的 HTTPS 私有回源，通过 ESA 产品授权服务角色。每环境手工创建一个授权函数，使用各自的 `production` 槽位。自定义路由覆盖对应 host 的全部 `/content/`，启用路由、Bypass 开、Fallback 关。缓存键忽略查询参数，回源时才去掉查询参数，开启 Range 回源。边缘可长缓存，发给浏览器的 Content 响应设为 `private, no-store`，同时配置跨域读取与动态文件名响应头。静态图片和头像通过同一分发域名公开交付。填 `ALIYUN_ESA_SITE_ID`、`aliyun.esa.baseUrl`、`esaFunction.name` 和完整 HTTPS `callbackUrl`。每环境生成独立的 `ALIYUN_ESA_AUTH_KEY`，发布工具同步该密钥、回调及超时。[ESA 初配](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#3-在-esa-准备分发和授权) · [函数发布](../../docs/1_workflows/3_deliver/AGENT-DESIGN.md#单独发布-esa)
-5. **开通号码认证。** 准备已审核的短信签名、模板及方案。模板使用 `code` 和 `min`，发送和核验用同一方案，在 `aliyun.sms` 填入 `signName`、`templateCode`、`schemeName`。开通 PNVS 图形验证并核对允许域名，公开标识填 `aliyun.captcha.appId`，服务端密钥填 `ALIYUN_DYPNS_CAPTCHA_APP_KEY`。图形验证使用产品 appKey 验签，无需另外建 RAM 策略。[短信和图形验证](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#5-开通短信和图形验证)
+5. **开通号码认证。** 准备已审核的短信签名、模板及方案。模板使用 `code` 和 `min`，发送和核验用同一方案，在 `aliyun.sms` 填入 `signName`、`templateCode`、`schemeName`。人机验证用 Cloudflare Turnstile，另配站点键和私钥，不增加阿里云 RAM 权限。[短信和图形验证](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#5-开通短信和图形验证)
 
 | 用途 | 开发用户 | 生产用户 | 策略 | 各自环境的凭据变量 |
 | --- | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ OSS 策略按桶隔离，对象读写限于本环境的业务前缀，允许列�
 
 ## 开发首次启动
 
-1. 安装 Node.js 24、pnpm（CI 为 12.10.1）、Docker 与 Compose。执行 `pnpm install --frozen-lockfile` 和 `pnpm env:build:dev`，补齐 `.env.dev`，包括 JWT、数据库和上述云服务凭据。开发默认 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，测试账号使用调试流程或密码登录。[开发启动](../../docs/1_workflows/1_develop/DESIGN.md)
+1. 安装 Node.js 24、pnpm（CI 为 12.10.1）、Docker 与 Compose。执行 `pnpm install --frozen-lockfile` 和 `pnpm env:build:dev`，补齐 `.env.dev`，包括 JWT、数据库和上述云服务凭据。开发默认 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，可以独立关闭。两套密钥始终必填。测试账号使用调试流程或密码登录。[开发启动](../../docs/1_workflows/1_develop/DESIGN.md)
 2. 需要真实附件读取时，安装与 frps 匹配的 frpc（当前项目为 0.71.0），本机路径可在 `config/local.yaml` 覆盖。公网 HTTPS 连接域名将 WSS 转发到 frps 的控制端口 7000，另一回调域名仅将 `POST /api/hooks/esa/authorize` 转发到 frps 的远程代理端口 15550。开发机通过 `DEV_FRP_TOKEN` 认证，在 `devAuthTunnel.frp.serverAddr` 填连接域名，`esaFunction.callbackUrl` 填完整回调地址。执行 `pnpm dev:tunnel --prepare`、`pnpm dev:tunnel --verify`。[开发隧道初配](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#6-连上开发回调并启动)
 3. 执行 `pnpm dev` 启动本地依赖、应用和授权通道。当前开发启动脚本对空库自动执行迁移，已有库只检查迁移状态，待执行项按维护流程处理。回调可达后用 `pnpm esa:deploy:dev --check` 检查目标，首次正式发布运行 `pnpm esa:deploy:dev`。[开发入口](../../scripts/dev/cli.ts) · [开发迁移](../../scripts/migration/dev-bootstrap.ts)
 

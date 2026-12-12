@@ -21,7 +21,7 @@ vi.mock('~/composables/useApi', () => ({
   }),
 }))
 mockNuxtImport('useAuth', () => () => ({ apply_auth: mocks.apply_auth }))
-mockNuxtImport('useCaptcha', () => () => ({ verify: async () => ({ captcha_verify_param: 'verified' }), showing: ref(false) }))
+mockNuxtImport('useCaptcha', () => () => ({ verify: async () => ({ turnstile_token: 'verified' }), showing: ref(false) }))
 mockNuxtImport('useMyToast', () => () => ({ ok: vi.fn(), error: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useDataSync', () => () => ({ subscribe: () => () => {} }))
 

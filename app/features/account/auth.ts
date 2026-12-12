@@ -90,7 +90,7 @@ export function useAccountAuthFlow() {
   async function send_otp(phone: string, purpose: 'login' | 'register') {
     otp_pending.value = true
     try {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha(`sms_${purpose}`)
       await auth.send_otp({ phone, purpose, ... captcha })
       info('验证码已发送！')
       return true
@@ -106,21 +106,21 @@ export function useAccountAuthFlow() {
 
   function login_with_password(values: PasswordLogin) {
     return authenticate(async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('login_password')
       return auth.login_with_password({ ... values, ... captcha })
     }, '登录成功！')
   }
 
   function login_with_phone(values: PhoneLogin) {
     return authenticate(async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('login_phone')
       return auth.login_with_phone({ ... values, ... captcha })
     }, '登录成功！')
   }
 
   function register(values: Registration) {
     return authenticate(async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('register')
       return auth.register({ ... values, ... captcha })
     }, '注册成功！欢迎新生小猪~')
   }

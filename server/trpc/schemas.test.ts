@@ -109,7 +109,7 @@ describe('account request boundaries', () => {
     expect(message(username)).toBe('用户名不能是纯数字')
   })
   it('carries the submit-time captcha through registration and phone login', () => {
-    const captcha = { lot_number: 'lot', captcha_output: 'output', pass_token: 'pass', gen_time: 'time' }
+    const captcha = { turnstile_token: 'verified' }
     expect(api_schema.auth.register.parse({ ... registration, ... captcha })).toMatchObject(captcha)
     expect(api_schema.auth.login_with_phone.parse({ phone: '13800138000', otp: '123456', ... captcha })).toMatchObject(captcha)
   })

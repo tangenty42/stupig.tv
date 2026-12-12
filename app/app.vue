@@ -110,6 +110,7 @@
       <NuxtPage :transition="page_transition" />
     </main>
 
+    <MyAccountTurnstileDialog />
     <MyAccountAuthDialog v-model:visible="auth_dialog_visible" />
   </div>
 </template>

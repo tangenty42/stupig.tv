@@ -112,7 +112,8 @@ const mqtt_config_schema = z.object({
   password: z.string(),
   web: mqtt_web_config_schema,
 })
-const captcha_config_schema = z.object({ appId: required_string, appKey: z.string() })
+const verification_key = required_string.refine(value => value !== '<required>' && value.trim() === value, 'Fill the verification credential')
+const turnstile_schema = z.object({ siteKey: verification_key, secretKey: verification_key })
 export const oss_bucket_config_schema = z.object({
   endpoint: z.url({ protocol: /^https?$/ }),
   region: required_string,
@@ -241,10 +242,10 @@ export const deployment_config_schema = z.object({
     esa: aliyun_esa_config_schema.nullable().default(null),
     esaPurge: aliyun_esa_purge_config_schema.nullable().default(null),
     oss: aliyun_oss_config_schema.nullable().default(null),
-    dypns: z.object({ endpoint: required_string, regionId: required_string, accessKeyId: required_string, accessKeySecret: required_string }),
+    dypns: z.object({ endpoint: required_string, regionId: required_string, accessKeyId: verification_key, accessKeySecret: verification_key }),
     sms: z.object({ signName: required_string, templateCode: required_string, schemeName: required_string }),
-    captcha: captcha_config_schema,
   }),
+  turnstile: turnstile_schema,
   site: site_config_schema,
   app: z.object({
     storageAudit: storage_audit_config_schema,
@@ -271,7 +272,7 @@ export const public_config_schema = z.object({
   site: site_config_schema,
   oss: z.object({ buckets: z.object({ public: public_bucket_config_schema.pick({ publicBaseUrl: true }) }) }),
   mqtt: z.object({ web: mqtt_web_config_schema }),
-  aliyun: z.object({ captcha: captcha_config_schema.pick({ appId: true }) }),
+  turnstile: turnstile_schema.pick({ siteKey: true }),
   app: z.object({ captcha: deployment_config_schema.shape.app.shape.captcha }),
 })
 
@@ -280,6 +281,6 @@ export const public_config_defaults = {
   site: { url: '', indexable: false },
   oss: { buckets: { public: { publicBaseUrl: '' } } },
   mqtt: { web: { wsUrl: '', draftWsUrl: '' } },
-  aliyun: { captcha: { appId: '' } },
+  turnstile: { siteKey: '' },
   app: { captcha: { debug: false } },
 } satisfies z.input<typeof public_config_schema>

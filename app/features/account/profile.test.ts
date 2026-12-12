@@ -117,7 +117,7 @@ describe('account profile operations', () => {
   it('routes profile and security mutations through the selected account', async () => {
     const profile = ref(profile_value)
     const operating_other = ref(true)
-    const captcha = { captcha_verify_param: 'verified' }
+    const captcha = { turnstile_token: 'verified' }
     const api = {
       update_birthday: vi.fn(async () => {}),
       delete_avatar: vi.fn(async () => {}),
@@ -130,7 +130,8 @@ describe('account profile operations', () => {
     const auth = { send_otp: vi.fn(async () => {}) }
     const toast = { error: vi.fn(), ok: vi.fn() }
     vi.stubGlobal('useApi', () => ({ auth, profile: api }))
-    vi.stubGlobal('useCaptcha', () => ({ verify: vi.fn(async () => captcha) }))
+    const verify = vi.fn(async () => captcha)
+    vi.stubGlobal('useCaptcha', () => ({ verify }))
     vi.stubGlobal('useMyToast', () => toast)
 
     const details = useAccountProfileDetails(profile, operating_other)
@@ -145,6 +146,7 @@ describe('account profile operations', () => {
     await security.change_password_by_otp({ otp: '123456', new_password: 'New!1234', confirm_new_password: 'New!1234' })
     expect(toast.ok).toHaveBeenLastCalledWith('密码已修改！')
     await security.send_otp('change_phone', '13900000000')
+    expect(verify.mock.calls).toEqual([['change_password'], ['change_password_otp'], ['sms_change_phone']])
     expect(toast.ok).toHaveBeenLastCalledWith('验证码已发送！')
 
     expect(api.update_birthday).toHaveBeenCalledWith('2020-01-02T00:00:00.000Z', 7)

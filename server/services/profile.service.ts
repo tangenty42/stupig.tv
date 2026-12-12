@@ -1,4 +1,5 @@
 import type { AuthUser } from '@server/types/auth'
+import type { CaptchaInput } from '@shared/types/captcha'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
@@ -54,13 +55,6 @@ interface UserAvatarRow extends RowDataPacket {
 
 interface SessionUserIdRow extends RowDataPacket {
   user_id: number
-}
-
-interface CaptchaInput {
-  lot_number?: string
-  captcha_output?: string
-  pass_token?: string
-  gen_time?: string
 }
 
 const mime_to_ext: Record<string, string> = {
@@ -162,7 +156,7 @@ interface ChangePasswordInput extends CaptchaInput {
 }
 
 export async function change_profile_password(user_id: number, payload: ChangePasswordInput) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'change_password')
 
   const [rows] = await db.execute<PasswordHashRow[]>(
     'SELECT password_hash FROM users WHERE id = ?',
@@ -192,7 +186,7 @@ interface ChangePasswordByOtpInput extends CaptchaInput {
 }
 
 export async function change_profile_password_by_otp(auth_user: AuthUser, payload: ChangePasswordByOtpInput) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'change_password_otp')
   await check_otp_sms({ phone: auth_user.phone, code: payload.otp })
 
   if (payload.new_password !== payload.confirm_new_password) {
@@ -230,7 +224,7 @@ interface ChangePhoneInput extends CaptchaInput {
 }
 
 export async function change_profile_phone(auth_user: AuthUser, payload: ChangePhoneInput) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'change_phone')
   if (! auth_user.phone) {
     throw new ApiError(400, '当前账号未绑定手机号，无法验证原手机号')
   }

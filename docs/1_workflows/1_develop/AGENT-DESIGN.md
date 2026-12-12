@@ -14,7 +14,7 @@
 
 公开参数由 `config/app-settings.yaml` 经 `config/lib/schema.ts` 校验，生成 `server/shared/settings.generated.ts`，调用方从 `@shared/settings` 取得。改动后运行 `pnpm settings:generate`，用 `pnpm settings:check` 核对生成结果。部署 YAML、env 模板和 schema 涉及同一配置变更时一并更新。真实凭据保存在本机 env 或运行环境，缺少时向人类确认本地配置，不编造或输出其值。
 
-开发优先复用已有登录态和 DESIGN 中的两个测试账号。执行任何发送验证码的流程前，核对运行中服务的 `NUXT_OTP_DEBUG=true`，否则使用密码或已有会话。保持调试开关以跳过真实短信，禁止给这两个测试号码发送真实验证码。
+短信和 Turnstile 的密钥在开发、生产都必填。开发的 `NUXT_OTP_DEBUG` 和 `NUXT_CAPTCHA_DEBUG` 默认均为 `true`，可独立设为 `false` 联调对应服务。使用 DESIGN 中的两个测试账号时，短信调试关闭就用密码或已有会话。禁止给测试号码发送真实短信。
 
 ## 开发进程与端口
 

@@ -16,7 +16,7 @@
 1. 装 Node.js 24 最新补丁版（密码哈希使用 24.7 起提供的 Argon2id）、pnpm（CI 使用 12.10.1）、Docker 和 Compose。要生成或校验生产密文，再装 GnuPG。拉取仓库，在根目录执行 `pnpm install --frozen-lockfile`。
 2. 在本机执行 `pnpm env:build:dev`。需要交付生产时，再执行 `pnpm env:build:prod`。它们分别从共享模板和对应环境模板生成 `.env.dev`、`.env.prod`。已有资源的同事可从受保护渠道取得本环境凭据，新建资源时按后面的步骤补齐 `<required>`。明文 env 留在本机或受控运行环境。
 3. 地址、桶名、函数名等放在 [共享配置](../../../config/shared.yaml) 和 [开发](../../../config/dev.yaml)／[生产](../../../config/prod.yaml) YAML 中。仅自己这台开发机需要改的值放 `config/local.yaml`，可参照 [local.example.yaml](../../../config/local.example.yaml)。密钥按 [环境变量模板](../../../.env.shared.layer) 填入 env 文件。
-4. 先补齐本机启动用的 JWT、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`。
+4. 先补齐本机启动用的 JWT、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发环境的短信和人机验证调试开关默认开启，可分别关闭。
 5. 首次在 Windows 使用该项目，执行 `pnpm dev:cert --install` 并确认当前用户的证书安装提示，再执行 `pnpm dev`。已有开发身份的电脑会复用原证书，同一用户的新检出可直接启动。证书只在本机生成、不入库；要在另一台机器复用同一身份，把 `ca.pem`、`localhost.pem`、`localhost.key` 一起放进 `.dev/https/`。生成、信任与轮换见[本机 HTTPS 证书](../1_develop/AGENT-DESIGN.md#本机-https-证书)。
 
 ## 2. 在 OSS 建桶
@@ -92,8 +92,10 @@
 ## 5. 开通短信和图形验证
 
 1. 在「号码认证服务」控制台开通短信认证，确认签名、模板均审核通过，并准备发送和核验使用的同一方案。模板须支持验证码 `code` 和有效分钟数 `min`。把签名、模板号、方案名分别填入 `aliyun.sms.signName`、`templateCode`、`schemeName`。
-2. 在同一产品里配置图形验证应用，核对要用真实验证的页面域名已获允许。公开的 appId 填入 `aliyun.captcha.appId`，服务端 appKey 填入对应 env 的 `ALIYUN_DYPNS_CAPTCHA_APP_KEY`。
-3. 开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，测试账号用调试流程或密码登录。生产两个开关都填 `false`，上线后用自己的受控号码验证发送和核验，再验证图形挑战。
+2. 在 [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) 创建全球 Managed 小组件，生产仅允许 `www.stupig.tv`。将公开站点键和私钥分别填入 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`。浏览器须可从 `https://challenges.cloudflare.com` 加载脚本和 iframe，服务端须可访问该域名的 Siteverify。无需迁移 DNS 或开通 ESA。
+3. 开发和生产都必须填写本环境的短信 RAM 凭据和 Turnstile 两个键，开启调试也要填。开发使用单独允许 `localhost` 的小组件。生产两个调试开关均为 `false`，禁止使用官方测试密钥。
+4. 开发时分别设置 `NUXT_OTP_DEBUG` 和 `NUXT_CAPTCHA_DEBUG`。设为 `true` 时跳过对应服务，设为 `false` 时启用真实调用。联调 Turnstile 可保留短信调试。真实短信仅发给受控号码，测试账号改用密码登录。
+5. 迁移旧环境时，用本分支的 `pnpm env:build:dev` 和 `pnpm env:build:prod` 更新配置。生成器会移除旧阿里云图形认证应用密钥，保留号码认证 RAM 凭据和已有调试选择。生产填写新键后重新加密并校验。待旧版本不再需要回滚时再停用对应图形认证方案。
 
 重建开发库后，按日常开发需要另行注册账号并设置权限。`pnpm dev` 初始化数据库结构，E2E 启动器在自己的隔离测试库创建夹具账号。
 
@@ -159,9 +161,9 @@
 | aliyun.esaPurge | ALIYUN_ESA_ACCESS_KEY_ID/SECRET、ALIYUN_ESA_SITE_ID | 维护凭据成对，启用时须提供 SiteId |
 | esaFunction | ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID/SECRET、ALIYUN_ESA_SITE_ID | 仅发布工具，不进入应用运行配置 |
 | aliyun.dypns | ALIYUN_DYPNS_ACCESS_KEY_ID/SECRET | PNVS 短信身份 |
-| aliyun.captcha.appKey | ALIYUN_DYPNS_CAPTCHA_APP_KEY | 图形验证产品密钥，非 RAM key |
+| turnstile.siteKey / secretKey | TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY | 仅 siteKey 公开。secretKey 仅供服务端调用 Siteverify |
 | app.auth.jwt.secret | JWT_SECRET | 至少 32 字符，轮换影响既有令牌 |
-| app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发默认 true；生产必须 false，loader 会拒绝生产 debug |
+| app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发分别默认 true，可单独关闭。生产均须 false |
 | Compose | EXTERNAL_DOCKER_NETWORK | 外部网络须存在 |
 | Compose / 发布回执 | APP_IMAGE、MQTT_IMAGE、CONTENT_DRAFT_PROTOCOL | Deploy 推送提交 SHA tag 并固定到实际 RepoDigest；cloud-v1 阻止跨回旧正文协议的自动恢复 |
 | 开发依赖 | MYSQL_DEV_ROOT_PASSWORD、PHPMYADMIN_DEV_PORT、EMQX_DEV_DASHBOARD_PORT | 本地容器和诊断 |
@@ -178,7 +180,7 @@
 - aliyun.esa.baseUrl：仅 HTTPS origin，无路径/query/用户信息，与 Content 交付域名一致。
 - esaFunction.name / callbackUrl：两个不同函数、不同环境回调。开发隧道也共用此回调；只有发布命令才同步到云端。
 - aliyun.oss.uploadRoleArn：保留字段，dev/prod 均为 null；当前上传不调用 STS，不需要配置上传角色策略。
-- aliyun.dypns / sms / captcha：endpoint/region、签名/模板/方案、appId；迁账号时整体核对。
+- aliyun.dypns / sms：endpoint/region、签名/模板/方案；迁账号时整体核对。
 - aliyun.esaPurge：region 与 endpoint 成对，使用目标 ESA 接入地域。
 
 ### FRP 服务端配置

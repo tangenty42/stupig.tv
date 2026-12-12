@@ -63,6 +63,22 @@ describe('sync_env_files', () => {
     expect(readFileSync(env_path, 'utf8')).toBe(filled)
   })
 
+  it.each(['dev', 'prod'] as const)('migrates verification keys without changing local debug choices in %s', (environment) => {
+    const paths = ['shared', 'dev', 'prod'].map(tag => join(process.cwd(), `.env.${tag}.layer`))
+    const keys = ['ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY']
+    writeFileSync(env_path, [
+      'TURNSTILE_SITE_KEY=', 'TURNSTILE_SECRET_KEY="   "', 'NUXT_OTP_DEBUG=false', 'NUXT_CAPTCHA_DEBUG=false',
+      'ALIYUN_DYPNS_CAPTCHA_APP_KEY=obsolete', 'ALIYUN_CAPTCHA_APP_KEY=obsolete', 'LOCAL_ONLY=value',
+    ].join('\n'))
+    expect(missing_required_keys(paths, env_path, environment)).toEqual(expect.arrayContaining(keys))
+    const credentials = Object.fromEntries(keys.map(key => [key, key.toLowerCase()]))
+    const result = sync_env_files(paths, env_path, credentials, environment)
+    expect(result.unknown).toEqual(['LOCAL_ONLY'])
+    const synced = readFileSync(env_path, 'utf8')
+    expect(synced).not.toContain('obsolete')
+    expect(parse_dotenv(synced)).toMatchObject({ ... credentials, LOCAL_ONLY: 'value', NUXT_OTP_DEBUG: 'false', NUXT_CAPTCHA_DEBUG: 'false' })
+  })
+
   it('rebuilds the template with existing values and moves local-only keys to the end', () => {
     writeFileSync(shared_path, '# Application\nSECRET=example-secret\n')
     writeFileSync(environment_path, '# MQTT / EMQX\n# Browser WebSocket URL\nMQTT_WEB_URL=ws://localhost:8083/mqtt\nNEW_KEY=sample\n')

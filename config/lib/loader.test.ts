@@ -24,7 +24,8 @@ const deployment_env = {
   OSS_PRIVATE_ACCESS_KEY_SECRET: 'private-secret',
   ALIYUN_DYPNS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'placeholder',
-  ALIYUN_DYPNS_CAPTCHA_APP_KEY: 'placeholder',
+  TURNSTILE_SITE_KEY: 'test-site',
+  TURNSTILE_SECRET_KEY: 'placeholder',
   ALIYUN_OSS_ACCESS_KEY_ID: 'aliyun-oss-id',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'aliyun-oss-secret',
   JWT_SECRET: 'x'.repeat(40),
@@ -174,7 +175,7 @@ describe('deployment configuration', () => {
       ... deployment_env,
       ALIYUN_DYPNS_ACCESS_KEY_ID: 'dypns-id',
       ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'dypns-secret',
-      ALIYUN_DYPNS_CAPTCHA_APP_KEY: 'captcha-secret',
+      TURNSTILE_SECRET_KEY: 'captcha-secret',
       ALIYUN_OSS_ACCESS_KEY_ID: 'aliyun-oss-id',
       ALIYUN_OSS_ACCESS_KEY_SECRET: 'aliyun-oss-secret',
       ALIYUN_ACCESS_KEY_ID: 'legacy-id',
@@ -183,13 +184,13 @@ describe('deployment configuration', () => {
     }
     const config = load_config(env)
     expect(config.aliyun.dypns).toMatchObject({ accessKeyId: 'dypns-id', accessKeySecret: 'dypns-secret' })
-    expect(config.aliyun.captcha.appKey).toBe('captcha-secret')
+    expect(config.turnstile.secretKey).toBe('captcha-secret')
     const browser = JSON.stringify(public_config_from(config))
     for (const secret of ['dypns-secret', 'captcha-secret', 'aliyun-oss-secret', 'legacy-secret'])
       expect(browser).not.toContain(secret)
     expect(() => load_config({ ... env, ALIYUN_DYPNS_ACCESS_KEY_ID: undefined })).toThrow(/ALIYUN_DYPNS_ACCESS_KEY_ID/)
     expect(() => load_config({ ... env, ALIYUN_DYPNS_ACCESS_KEY_SECRET: undefined })).toThrow(/ALIYUN_DYPNS_ACCESS_KEY_SECRET/)
-    expect(() => load_config({ ... env, ALIYUN_DYPNS_CAPTCHA_APP_KEY: undefined })).toThrow(/ALIYUN_DYPNS_CAPTCHA_APP_KEY/)
+    expect(() => load_config({ ... env, TURNSTILE_SECRET_KEY: undefined })).toThrow(/TURNSTILE_SECRET_KEY/)
   })
 
   it('uses current OSS credentials for static assets without exposing them to the browser', () => {
@@ -282,7 +283,7 @@ describe('deployment configuration', () => {
   it('requires explicit database identity and captcha configuration', () => {
     expect(() => load_database_config({ ... database_env, MYSQL_USER: undefined })).toThrow(/MYSQL_USER/)
     expect(() => load_database_config({ ... database_env, MYSQL_DATABASE: undefined })).toThrow(/MYSQL_DATABASE/)
-    expect(() => load_config({ ... deployment_env, ALIYUN_DYPNS_CAPTCHA_APP_KEY: undefined })).toThrow(/ALIYUN_DYPNS_CAPTCHA_APP_KEY/)
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SECRET_KEY: undefined })).toThrow(/TURNSTILE_SECRET_KEY/)
   })
 
   it('loads non-secret Aliyun settings from YAML and credentials from the environment', () => {
@@ -305,6 +306,30 @@ describe('deployment configuration', () => {
     vi.stubEnv('NODE_ENV', 'production')
     expect(load_config(deployment_env).site.indexable).toBe(true)
     expect(() => load_config({ ... deployment_env, NUXT_OTP_DEBUG: 'true' })).toThrow(/app\.otp\.debug/)
+  })
+
+  it('requires distinct production keys and rejects Cloudflare dummy credentials', () => {
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SITE_KEY: '' })).toThrow(/turnstile.siteKey/)
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SITE_KEY: '1x00000000000000000000AA' })).toThrow(/TURNSTILE_SITE_KEY/)
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA' })).toThrow(/TURNSTILE_SECRET_KEY/)
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SECRET_KEY: deployment_env.TURNSTILE_SITE_KEY })).toThrow(/must differ/)
+  })
+
+  it.each(['development', 'production'])('requires both sets of credentials even with default debug settings (%s)', (NODE_ENV) => {
+    for (const name of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET']) {
+      for (const value of [undefined, '', '   ', '<required>'])
+        expect(() => load_config({ ... deployment_env, NODE_ENV, [name]: value })).toThrow(/turnstile|dypns/i)
+    }
+  })
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])('allows independent development switches (OTP %s, CAPTCHA %s)', (otp, captcha) => {
+    const config = load_config({
+      ... deployment_env, NODE_ENV: 'development',
+      NUXT_OTP_DEBUG: String(otp), NUXT_CAPTCHA_DEBUG: String(captcha),
+    })
+    expect(config.app.otp.debug).toBe(otp)
+    expect(config.app.captcha.debug).toBe(captcha)
+    expect(public_config_from(config).app.captcha.debug).toBe(captcha)
   })
 
   it('captcha debug defaults on only in development and can be suppressed there', () => {
@@ -354,7 +379,7 @@ describe('deployment configuration', () => {
       site: { url: 'https://www.stupig.tv', indexable: true },
       oss: { buckets: { public: { publicBaseUrl: 'https://stupig-static.oss.tangenty.cn' } } },
       mqtt: { web: { wsUrl: public_env.MQTT_WEB_URL } },
-      aliyun: { captcha: { appId: '804af2e773219386ce8ff865dac64fbe' } },
+      turnstile: { siteKey: 'test-site' },
       app: { captcha: { debug: false } },
     })
     expect(() => load_config({ ... deployment_env, MQTT_WEB_URL: 'https://invalid.example.com' })).toThrow(/mqtt\.web\.wsUrl/)
