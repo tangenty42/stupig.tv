@@ -33,7 +33,7 @@
         "oss:DeleteObject"
       ],
       "Resource": [
-        "acs:oss:*:1225000469589595:stupig-static-dev/imgs/*",
+        "acs:oss:*:1225000469589595:stupig-static-dev/assets/*",
         "acs:oss:*:1225000469589595:stupig-static-dev/avatar/*"
       ]
     },

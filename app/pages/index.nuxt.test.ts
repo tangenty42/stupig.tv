@@ -30,7 +30,12 @@ it('introduces the group and offers the way to the archive and the contact page'
   const text = wrapper.text().replace(/\s/g, '')
   for (const part of ['蠢猪小组', '广州市西关外国语学校', '2026届', '高三1班'])
     expect(text).toContain(part)
-  expect(wrapper.get('img[alt="Stupig Chant"]').attributes('src')).toMatch(/\/imgs\/whats_up\.svg$/)
+  const chant = wrapper.get('svg[role="img"][aria-label="Stupig Chant"]')
+  expect(chant.attributes('aria-hidden')).not.toBe('true')
+  expect(chant.findAll('path').length).toBeGreaterThan(0)
+  const texture = wrapper.get('.band-texture')
+  expect(texture.classes()).toContain('i-stupig:good')
+  expect(texture.attributes('aria-hidden')).toBe('true')
 
   expect(wrapper.get('a[href="/content"]').text()).toMatch(/<\d+>/)
   expect(wrapper.get('a[href="/contact"]').text()).toBeTruthy()

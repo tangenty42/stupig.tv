@@ -77,18 +77,6 @@ app:
       enabled: false
       minAgeSeconds: 604800
       minObservations: 2
-    staticKeys:
-      - imgs/Stupig_fancy.svg
-      - imgs/Stupig_fancy_light.svg
-      - imgs/Stupig_icon.svg
-      - imgs/Stupig_regular.svg
-      - imgs/good!.svg
-      - imgs/whats_up.svg
-      - imgs/ratings/1.svg
-      - imgs/ratings/2.svg
-      - imgs/ratings/3.svg
-      - imgs/ratings/4.svg
-      - imgs/ratings/5.svg
   backgroundRunner:
     mode: app
     shutdownTimeoutMs: 30000

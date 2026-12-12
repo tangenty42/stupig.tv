@@ -18,6 +18,7 @@ In Chinese unfortunately :) But anyway, LLMs are always willing to help you.
 - [Swordoc 文档说明](docs/README.md)
 - [总体架构](docs/0_overall/1_architecture/DESIGN.md)
 - [开发、测试、部署与维护](docs/1_workflows/DESIGN.md)
+- [脚本目录与命令](docs/1_workflows/AGENT-DESIGN.md)
 - [文档编写与迁移进度](docs/AGENT.md)
 
 <!-- THIS IS A GOOD SECTION BEGIN -->
@@ -31,6 +32,12 @@ I went through extreme painful days reorganising those documents, while attempti
 
 I may not try that hard working on such "Swordoc mechanism" ever again. It really dawned on me that, humans are NOT THAT CAPABLE of dealing with any AI generated code or docs.
 <!-- THIS IS A GOOD SECTION END -->
+
+# License and assets
+
+The project's original source code and accompanying software documentation are licensed under the [MIT License](LICENSE).
+
+Artwork, logos, images, and screenshots are governed by any license expressly provided for them. Their respective rights holders reserve all rights where no license is stated. The third-party SDKs in [`public/sdks/`](public/sdks/) are subject to their vendors' terms.
 
 <!-- THIS IS A GOOD SECTION BEGIN -->
 # This is why you should always update your VSCode without reading the changelog

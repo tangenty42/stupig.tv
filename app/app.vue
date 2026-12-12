@@ -52,19 +52,20 @@
           :class="{ invisible: header_shift_progress === 1 }"
           :style="logo_style"
           to="/"
+          aria-label="Stupig Logo"
         >
-          <img
+          <MyIcon
+            name="stupig:stupig-fancy"
+            mode="svg"
             class="h-10 w-auto transition-opacity duration-200 dark:hidden"
             :class="{ 'opacity-30': route_loading }"
-            :src="static_url('/imgs/Stupig_fancy.svg')"
-            alt="Stupig Logo"
-          >
-          <img
+          />
+          <MyIcon
+            name="stupig:stupig-fancy-light"
+            mode="svg"
             class="hidden h-10 w-auto transition-opacity duration-200 dark:block"
             :class="{ 'opacity-30': route_loading }"
-            :src="static_url('/imgs/Stupig_fancy_light.svg')"
-            alt="Stupig Logo"
-          >
+          />
         </NuxtLink>
 
         <div class="absolute right-2 top-2 z-30 flex items-center gap-2">
@@ -119,7 +120,6 @@ import { useAccountIdentity } from '~/features/account/auth'
 import { provide_app_update } from '~/features/app-update/browser'
 
 provide_app_update()
-const static_url = useStaticUrl()
 const { clear: clear_toasts } = useMyToast()
 const toast_icons: Record<string, string> = {
   success: 'lucide:check',
@@ -193,10 +193,11 @@ useSeoMeta({
   ogUrl: computed(() => `${site_url}${route.path}`),
 })
 
+const static_url = useStaticUrl()
 useHead({
   link: computed(() => [
     { rel: 'canonical', href: `${site_url}${route.path}` },
-    { rel: 'icon', href: static_url('/imgs/Stupig_icon.svg') },
+    { rel: 'icon', href: static_url('public://imgs/stupig-icon.svg') },
   ]),
 })
 

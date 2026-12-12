@@ -1,8 +1,6 @@
-import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import MyAvatar from './MyAvatar.vue'
-
-mockNuxtImport('useStaticUrl', () => () => (path: string) => path)
 
 it.each([false, true])('shows the spinner until the image loads (lazy: %s)', async (lazy) => {
   const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)

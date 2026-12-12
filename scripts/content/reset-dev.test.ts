@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const boundary = vi.hoisted(() => ({ runtime_config: vi.fn(), load_config: vi.fn(), createConnection: vi.fn(), writeFile: vi.fn() }))
-vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), readFile: vi.fn(), writeFile: boundary.writeFile }))
+const boundary = vi.hoisted(() => ({ runtime_config: vi.fn(), load_config: vi.fn(), createConnection: vi.fn(), readFile: vi.fn(), writeFile: vi.fn() }))
+vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), readFile: boundary.readFile, writeFile: boundary.writeFile }))
 vi.mock('@config/loader', () => boundary)
 vi.mock('mysql2/promise', () => ({ default: { createConnection: boundary.createConnection } }))
 vi.mock('@server/lib/storage', () => ({ abort_multipart_upload: vi.fn(), delete_object: vi.fn() }))
 vi.mock('@server/lib/aliyun-oss', () => ({ create_aliyun_oss: vi.fn() }))
-const { assert_development_reset, assert_reset_object, configured_reset_buckets, inventory_aliyun_content, reset_attachment_objects, reset_image_attempt_objects, reset_development_content } = await import('./reset-dev')
+const { assert_development_reset, assert_reset_object, configured_reset_buckets, inventory_aliyun_content, reset_attachment_objects, reset_image_attempt_objects, reset_development_content_main } = await import('./reset-dev')
+
+function reset_config(suffix: string) {
+  return { db: { name: 'stupig_dev', host: 'localhost' }, aliyun: { oss: { bucket: `aliyun-${suffix}` } }, oss: { buckets: { public: { bucket: `public-${suffix}` }, private: null } } }
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.clearAllMocks()
   vi.unstubAllEnvs()
 })
 
@@ -47,25 +52,51 @@ describe('development Content reset boundary', () => {
     await expect(inventory_aliyun_content(client as unknown as Parameters<typeof inventory_aliyun_content>[0])).rejects.toThrow('Incomplete Content object inventory')
   })
 
-  it('finishes a read-only inventory without a legacy private bucket and refuses tracked private objects', async () => {
+  it('previews with --dry-run and prepares a transaction with no flags, only for distinct development targets', async () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    const config = (suffix: string) => ({ db: { name: 'stupig_dev', host: 'localhost' }, aliyun: { oss: { bucket: `aliyun-${suffix}` } }, oss: { buckets: { public: { bucket: `public-${suffix}` }, private: null } } })
-    boundary.runtime_config.mockReturnValue(config('dev'))
-    boundary.load_config.mockReturnValue(config('prod'))
+    boundary.runtime_config.mockReturnValue(reset_config('dev'))
+    boundary.load_config.mockReturnValue(reset_config('prod'))
     const connection = { execute: vi.fn(async (sql: string): Promise<Record<string, unknown>[][]> => {
       if (/content_task_items|content_tasks|content_locks|content_attachment_encryption_backup|content_attachment_storage_migrations/.test(sql))
         throw new Error('Retired table queried')
       return [[]]
     }), end: vi.fn(), beginTransaction: vi.fn() }
     boundary.createConnection.mockResolvedValue(connection)
-    await expect(reset_development_content(false)).resolves.toBeUndefined()
+    await expect(reset_development_content_main(['--dry-run'])).resolves.toBeUndefined()
     expect(connection.end).toHaveBeenCalledTimes(1)
     expect(connection.beginTransaction).not.toHaveBeenCalled()
     expect(boundary.writeFile).not.toHaveBeenCalled()
-    boundary.load_config.mockReturnValue(config('dev'))
-    await expect(reset_development_content(true)).rejects.toThrow('Development and production buckets must be distinct')
-    expect(boundary.createConnection).toHaveBeenCalledTimes(1)
+    connection.beginTransaction.mockRejectedValueOnce(new Error('Stop before writing development rows'))
+    await expect(reset_development_content_main([])).rejects.toThrow('Stop before writing development rows')
+    expect(connection.beginTransaction).toHaveBeenCalledOnce()
+    expect(boundary.writeFile).toHaveBeenCalledOnce()
+    boundary.load_config.mockReturnValue(reset_config('dev'))
+    await expect(reset_development_content_main([])).rejects.toThrow('Development and production buckets must be distinct')
+    expect(boundary.createConnection).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects the old flag, typos and ambiguous resume parameters before accessing storage', async () => {
+    for (const args of [
+      ['--apply'], ['--dryrun'], ['--manifest='], ['--manifest=resume.json', '--dry-run'],
+      ['--manifest=resume.json', '--all-content-objects'],
+    ])
+      await expect(reset_development_content_main(args)).rejects.toThrow()
+    expect(boundary.runtime_config).not.toHaveBeenCalled()
+    expect(boundary.createConnection).not.toHaveBeenCalled()
+    expect(boundary.readFile).not.toHaveBeenCalled()
+  })
+
+  it('resumes from an existing manifest without opening the database', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    boundary.runtime_config.mockReturnValue(reset_config('dev'))
+    boundary.load_config.mockReturnValue(reset_config('prod'))
+    boundary.readFile.mockResolvedValue(JSON.stringify({ database: 'stupig_dev', buckets: ['aliyun-dev', 'public-dev'], objects: [] }))
+    await reset_development_content_main(['--manifest=.nuxt/content-reset/resume.json'])
+    expect(boundary.readFile).toHaveBeenCalledOnce()
+    expect(boundary.createConnection).not.toHaveBeenCalled()
+    expect(boundary.writeFile).not.toHaveBeenCalled()
   })
 
   it('checks all configured buckets while allowing the retired private bucket to be absent', () => {

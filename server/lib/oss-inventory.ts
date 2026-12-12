@@ -30,7 +30,7 @@ export function create_oss_inventory(config: z.infer<typeof aliyun_oss_config_sc
     return { objects: page, truncated: result.isTruncated }
   }
   return {
-    list_page: (after: string, limit: number) => list(after, limit),
+    list_page: (after: string, limit: number, prefix?: string) => list(after, limit, prefix),
     async find_object(key: string) {
       return (await list('', 1, key)).objects.find(object => object.key === key) ?? null
     },

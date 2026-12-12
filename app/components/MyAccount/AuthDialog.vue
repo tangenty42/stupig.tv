@@ -8,7 +8,7 @@
   >
     <template #header>
       <div class="flex items-center gap-3">
-        <img class="h-10 w-auto dark:invert" :src="static_url('/imgs/Stupig_regular.svg')" alt="Stupig Logo">
+        <MyIcon name="stupig:stupig-regular" mode="svg" class="h-10 w-auto text-black dark:text-white" role="img" aria-label="Stupig Logo" :aria-hidden="false" />
         <div>
           <p class="text-lg font-semibold">
             登录 / 注册
@@ -193,7 +193,6 @@ import { form_default, form_schema } from '@shared/schemas'
 import { useAccountAuthFlow } from '~/features/account/auth'
 
 const visible = defineModel<boolean>('visible', { default: false })
-const static_url = useStaticUrl()
 const auth = useAccountAuthFlow()
 const mode = ref<'login' | 'register'>('login')
 const login_method = ref<'password' | 'phone'>('password')

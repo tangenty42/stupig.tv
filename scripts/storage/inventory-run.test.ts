@@ -51,6 +51,19 @@ it('resumes paired version cursors without counting completed pages twice', asyn
   expect(f.records.every(row => row.action === 'retain_protected_key')).toBe(true)
 })
 
+it('excludes retired imgs versions and multipart uploads from a bucket-wide report', async () => {
+  const f = fixture()
+  const legacy_key = 'imgs/old.svg'
+  const asset_key = 'assets/current.webp'
+  vi.mocked(f.reader.versions).mockResolvedValue({ items: [version({ key: legacy_key }), version({ key: asset_key })], next: null })
+  vi.mocked(f.reader.uploads).mockResolvedValue({ items: [{ ... upload, key: legacy_key }], next: null })
+  const protection = vi.fn(async () => 'static_namespace' as const)
+  await run_inventory(make_state(true), f.reader, protection, f.sink, options)
+  expect(protection).toHaveBeenCalledExactlyOnceWith(asset_key)
+  expect(f.reader.parts).not.toHaveBeenCalled()
+  expect(f.records.map(row => row.key)).toEqual([asset_key])
+})
+
 it('keeps denied sections incomplete while independently inventorying multipart uploads', async () => {
   const f = fixture()
   vi.mocked(f.reader.configuration).mockImplementation(async (kind) => {

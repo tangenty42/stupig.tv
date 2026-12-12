@@ -72,7 +72,7 @@ export function create_object_retirement(pool: Pick<Pool, 'execute' | 'getConnec
           const audit = audit_policy ?? runtime_config().app.storageAudit
           if (! audit.enabled || ! audit.orphanCleanup.enabled)
             blocked = 'audit_cleanup_disabled'
-          else if (await create_audit_catalog(connection, destination, audit.staticKeys).ownership(key, false))
+          else if (await create_audit_catalog(connection, destination).ownership(key, false))
             blocked = 'audit_object_tracked'
         }
         // Current reads plus the retirement-row lock arbitrate with every adopter.

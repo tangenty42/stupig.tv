@@ -54,13 +54,13 @@ cover: att://cover.jpg
 
 | STML 写法 | 效果 |
 | --- | --- |
-| `/拉完了` `/NPC` `/人上人` `/顶级` `/夯` | 评分，由低到高。`story_rating_rank` 返回 1 到 5，水印图为 `imgs/ratings/{6 - rank}.svg` |
+| `/拉完了` `/NPC` `/人上人` `/顶级` `/夯` | 评分，由低到高。`story_rating_rank` 返回 1 到 5，水印图为 `public/imgs/ratings/{6 - rank}.svg` |
 | 无评分标签 | `story_rating` 返回“难评”，没有水印 |
 | `/置顶` | `story_pinned` 为真，排在最前 |
 
-存储和摘要接口继续用 `#` 表示这六个特殊标签。`label` 列以 Tab 分隔。卡片、详情页和筛选通过 `story-presentation.ts` 的 `visible_story_labels()` 隐藏这六项。评分水印和正文档案卡片的徽章图片共用 `story_rating_image_url()`。
+存储和摘要接口继续用 `#` 表示这六个特殊标签。`label` 列以 Tab 分隔。卡片、详情页和筛选通过 `story-presentation.ts` 的 `visible_story_labels()` 隐藏这六项。评分水印和正文档案卡片的徽章共用 `story_rating_icon()` 选取本地 Nuxt Icon。
 
-列表卡、详情和编辑页摘要共用 `MyContentStoryWatermark`。当前评分的 SVG 加载成功后，斜纹水印用 500 毫秒渐入。切换评分时按新图片的加载结果展示，无法读取时不铺水印。系统开启减少动态效果时直接显示水印。
+列表卡、详情和编辑页摘要共用 `MyContentStoryWatermark`。挂载后用 Nuxt Icon 的 CSS 模式将评分 SVG 内联为平铺遮罩，填充色取水印组件的 CSS `color`。边缘用径向渐变淡出，斜纹水印用 500 毫秒渐入。切换评分时更换遮罩，系统开启减少动态效果时直接显示水印。正文档案卡片内联 SVG 并保留各档默认色。
 
 ## 接口
 

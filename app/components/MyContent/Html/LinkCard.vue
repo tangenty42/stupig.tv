@@ -24,7 +24,7 @@
       <span class="story-card-content">
         <span class="story-card-title">{{ ready.story.title }}</span>
         <span v-if="ready.story.desc" class="story-card-desc">{{ ready.story.desc }}</span>
-        <img v-if="rating" class="built-in-img story-card-rating" :src="rating.url" :alt="rating.alt" loading="lazy" referrerpolicy="no-referrer">
+        <MyIcon v-if="rating" :name="rating.icon" mode="svg" class="story-card-rating" :style="{ color: rating.color }" role="img" :aria-label="rating.alt" :aria-hidden="false" />
       </span>
     </template>
     <Placeholder v-else kind="failed" size="inline" reason="story_failed" />
@@ -81,7 +81,7 @@ import type { ContentHtmlResource, ContentHtmlSourceKind } from '@shared/content
 import { attachment_base_name, attachment_name_without_private_suffix } from '@shared/content-markdown'
 import { story_rating, story_rating_rank } from '@shared/types/content'
 import { file_icon } from '~/features/content/attachments/rules'
-import { story_rating_image_url } from '~/features/content/story-presentation'
+import { story_rating_colors, story_rating_icon } from '~/features/content/story-presentation'
 import { format_bytes } from '~/utils/size'
 import StoryCover from '../Story/Cover.vue'
 import Brand from './Brand.vue'
@@ -108,7 +108,6 @@ const emit = defineEmits<{
 }>()
 
 const { info } = useMyToast()
-const staticUrl = useStaticUrl()
 const ready = computed(() => props.resource.status === 'ready' ? props.resource : undefined)
 const canOpen = computed(() => {
   if (props.sourceKind === 'folder')
@@ -122,7 +121,7 @@ const rating = computed(() => {
   if (! labels)
     return undefined
   const rank = story_rating_rank(labels)
-  return rank ? { url: story_rating_image_url(staticUrl, rank), alt: story_rating(labels) } : undefined
+  return rank ? { icon: story_rating_icon(rank), color: story_rating_colors[rank - 1], alt: story_rating(labels) } : undefined
 })
 const brand = computed(() => props.sourceKind === 'folder' && ready.value?.privacy === 'private' ? 'folder' : ready.value?.privacy)
 const cardClasses = computed(() => ({

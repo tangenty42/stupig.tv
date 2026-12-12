@@ -59,6 +59,8 @@
             >
               <template #toolbar-start>
                 <div
+                  role="group"
+                  aria-label="草稿操作"
                   class="flex flex-wrap items-center gap-1 text-xs"
                   :class="draft_storage_error ? 'text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'"
                 >

@@ -189,9 +189,7 @@ export const storage_audit_config_schema = z.object({
     minAgeSeconds: positive_integer.min(604800).default(604800),
     minObservations: positive_integer.min(2).default(2),
   }).prefault({}),
-  staticKeys: z.array(z.string().regex(/^imgs\/[\w!./-]+$/).max(512)
-    .refine(value => ! value.split('/').some(part => part === '.' || part === '..'))).max(1000),
-}).refine(value => value.batchBudgetMs < value.leaseSeconds * 1000 && new Set(value.staticKeys).size === value.staticKeys.length, 'Invalid audit budget or duplicate static keys')
+}).refine(value => value.batchBudgetMs < value.leaseSeconds * 1000, 'Invalid audit budget')
 
 // The Aliyun destination stays separate from legacy S3 source locations.
 // A null destination permits staging this release before credentials are ready.

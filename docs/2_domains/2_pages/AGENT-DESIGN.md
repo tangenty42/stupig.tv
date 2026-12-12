@@ -15,7 +15,6 @@ LAW 只用两句话交代这两页各自有什么。本文约束具体实现：L
 | [contact.vue](../../../app/pages/contact.vue) | 联系方式页，路径 `/contact` |
 | [random.ts](../../../app/utils/random.ts) | `random_emoji()`，只有首页在用 |
 | [MySpacedText.vue](../../../app/components/MySpacedText.vue) | 把一段文字拆成单字、字间留空，只有首页在用 |
-| [useStaticUrl()](../../../app/composables/useStaticUrl.ts) | 把 `/imgs/...` 拼成站点图片的公开地址 |
 | [app.vue](../../../app/app.vue) | 这两页的面包屑和标签页标题在这里算 |
 
 两页都没有业务模块（`app/features/` 下没有对应目录），没有 store，不调用任何接口，不订阅任何通知，也没有自己的数据表。内容对所有人相同，不读取登录状态。
@@ -27,13 +26,13 @@ LAW 只用两句话交代这两页各自有什么。本文约束具体实现：L
 左栏：
 
 - 『我们是』『蠢猪小组』两行大字。再宽一些（`lg` 及以上）时，『小组』后面拖一长串淡色的感叹号。
-- 一条色带，里面依次是『我们来自』『广州市西关外国语学校』『2026届』『高三1班』，以及去 `/content` 的链接。色带的纹理是把 `imgs/good!.svg` 当遮罩横向平铺出来的。
+- 一条色带，里面依次是『我们来自』『广州市西关外国语学校』『2026届』『高三1班』，以及去 `/content` 的链接。色带的纹理是把 `stupig:good` 当遮罩横向平铺出来的。
 - 链接文字是“快查看『蠢猪档案』”加一个随机表情，再加“了解我们”。
 - 窄屏按可见视口高度调整标题字号、来源文字及留白，档案链接和自我介绍在首屏内。短横屏将两段组名并排。支持小视口单位时用 `svh`，较旧浏览器用 `vh`。
 
 右栏：
 
-- 口号图 `imgs/whats_up.svg`，深色模式下反色显示。
+- 口号图由 Nuxt Icon 内联 SVG，图形用 `currentColor` 填充。浅色主题用黑色，深色主题用白色。
 - 去 `/contact` 的链接，文字是“联系我们这帮『全能型人才』📞”。
 - 再往下隔两个屏幕的高度，是一行小字『蠢人，你在期待什么？』。
 
@@ -43,7 +42,7 @@ LAW 只用两句话交代这两页各自有什么。本文约束具体实现：L
 - 浏览器挂载后每 100 毫秒重新抽一次。指针悬停档案链接时，用 1.2 秒缓动到每 500 毫秒，移开后用同样时长从当前速度缓动回去。速度变化时保留当前这一轮已走过的比例，触摸不切换速度。表情固定占宽，离开首页时停止。
 - `random_emoji()` 不维护表情清单。它在 8 个 Unicode 表情区段里均匀抽一个码位，只接受默认以彩色表情显示的字符；连抽 32 次都不中时返回 🐷。可抽到的表情有一千一百个左右，具体数目随运行环境的 Unicode 版本略有出入。
 
-色带的遮罩图地址来自 `useStaticUrl()`，样式表里拿不到，所以模板把它写进 CSS 变量 `--band-mask-url`，再由 scoped 样式读取。
+色带用 `<MyIcon name="stupig:good" mode="css">` 把 `public/imgs/good.svg` 内联为 `--svg` 遮罩，沿水平方向重复。渐变的起始色取色带的 CSS `color`，明暗主题各设颜色和透明度。
 
 ## 联系方式页
 
@@ -51,18 +50,18 @@ LAW 只用两句话交代这两页各自有什么。本文约束具体实现：L
 
 ## 站点图片
 
-两页用到的图片不在仓库里，放在对象存储的 `imgs/` 下，经 ESA 公开读取。地址的前半段取自公开运行配置 `oss.buckets.public.publicBaseUrl`。
+口号图和色带纹理随应用从 `public/imgs/` 发布。
 
 | 图片 | 用处 |
 | --- | --- |
-| `imgs/whats_up.svg` | 首页口号图 |
-| `imgs/good!.svg` | 首页色带的遮罩纹理 |
+| [whats-up.svg](../../../public/imgs/whats-up.svg) | 首页口号图 |
+| [good.svg](../../../public/imgs/good.svg) | 首页色带的遮罩纹理 |
 
-这两张图都登记在 [shared.yaml](../../../config/shared.yaml) 的 `app.storageAudit.staticKeys` 里。新增站点图片要同时做三件事：传到开发和生产两个桶，在 `staticKeys` 登记，在页面里引用。没登记的图片会被存储审计报成 `unregistered_static`，处理办法见 [日常存储审计](../../1_workflows/4_maintain/AGENT-DESIGN.md#后台任务与日常存储审计)。存储桶和 ESA 的初次配置见 `SID#1.0`。
+`public/imgs/` 是应用本地的 Nuxt Icon 集合。需要放进 OSS 的静态素材另放 `public/assets/`，按 [素材同步流程](../../1_workflows/4_maintain/AGENT-DESIGN.md#同步-oss-静态素材) 发布。
 
-顶栏的 logo、档案评分图标也在 `imgs/` 下，分别归公共框架和蠢猪档案。
+顶栏的 Logo 和档案评分图标分别归公共框架和蠢猪档案。
 
-浏览器测试里 `/imgs/` 下的任何请求都由 [测试夹具](../../../tests/fixtures/e2e/server/routes/imgs/[...path].get.ts)返回一张灰色占位图。
+浏览器测试使用随应用打包的 SVG，口号图与色带纹理在页面内联渲染。
 
 ## 标题、面包屑与收录
 
@@ -115,7 +114,7 @@ LAW 只讲这两页各自有什么，可检验的标准放在这里。改动本�
 | 3 | 首页的随机表情在浏览器里持续变化，悬停减速，离开首页后停止；首屏没有服务端与浏览器渲染不一致的报错 | 轮换、悬停与停止：`app/pages/index.nuxt.test.ts`；首屏一致：`tests/e2e/pages-plain.spec.ts` |
 | 4 | `random_emoji()` 每次都返回一个表情字符；抽不中时返回 🐷 | `app/utils/random.test.ts` |
 | 5 | 首页最底下有彩蛋那句话 | `app/pages/index.nuxt.test.ts` |
-| 6 | 首页的口号图在深色模式下反色显示，浅色模式下不反色 | `tests/e2e/pages-plain.spec.ts` |
+| 6 | 首页口号图可加载，浅色主题为黑色，深色主题为白色 | `tests/e2e/pages-plain.spec.ts` |
 | 7 | 联系方式页显示联系方式，『返回主页』回到首页 | 内容与链接：`app/pages/contact.nuxt.test.ts`；点了能回：`tests/e2e/pages-plain.spec.ts` |
 | 8 | 联系方式页的标签页标题和面包屑是『联系我们』 | `tests/e2e/pages-plain.spec.ts` |
 | 9 | 手机短屏上，组名、来源和档案入口完整显示在首屏 | `tests/e2e/css-production-ssr.spec.ts` |

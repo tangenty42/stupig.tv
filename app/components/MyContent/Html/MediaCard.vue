@@ -11,7 +11,7 @@
       <Brand :kind="brand" image />
     </template>
     <template v-if="iframe_player" #brandIcon>
-      <img class="built-in-img card-brand-logo" :src="iframe_player.provider.icon" alt="">
+      <MyIcon :name="iframe_player.provider.icon" mode="svg" class="card-brand-logo" />
     </template>
     <MediaFrame />
     <template v-if="captioned" #caption>

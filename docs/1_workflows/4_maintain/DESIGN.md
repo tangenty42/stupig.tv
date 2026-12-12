@@ -29,7 +29,7 @@
 | **开发** |||
 | 检查 ESA 预热 | `pnpm content:preload:check:<env>` | 只读查询 ESA 预热额度、缓存配置和预热账本 |
 | 导出数据库样本 | `pnpm db:dump:<env> > sample.sql` | 直连时本机需安装 `mysqldump`；导出时会脱敏：替换手机号、bcrypt 哈希及 IPv4，故不能作为恢复备份 |
-| 清空蠢猪档案 | 先运行 `pnpm content:reset:dev` 盘点并核对范围，确认后加 `--apply` 执行；若数据库已重建、无法作为扫描参考，盘点和执行时均加 `--all-content-objects`，改为全量扫描对象；对象清理中断后，加 `--manifest=<清理记录路径>` 续跑 | 仅提供 dev 入口；`--apply` 先清空数据库，再清理对象，清理记录保存在 `.nuxt/content-reset/`；续跑时使用工具输出的记录，不要重新执行数据库清空 |
+| 清空蠢猪档案 | 先运行 `pnpm content:reset:dev --dry-run` 盘点并核对范围，确认后运行 `pnpm content:reset:dev`；若数据库已重建、无法作为扫描参考，盘点和执行时都要加 `--all-content-objects`；对象清理中断后，用 `--manifest=<清理记录路径>` 续跑 | 仅提供 dev 入口，先清空数据库，再清理对象；清理记录保存在 `.nuxt/content-reset/`，续跑只继续清理对象 |
 
 『导出数据库样本』默认按对应环境配置直连数据库；设置 `MYSQL_CONTAINER` 后，改用当前 Docker 上下文中指定 MySQL 容器执行 `mysqldump`。
 

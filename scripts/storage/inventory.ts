@@ -26,7 +26,7 @@ export function inventory_arguments(args: string[]) {
       throw new Error('invalid_inventory_arguments')
     return value
   }
-  if (Buffer.byteLength(values.prefix!) > 1024 || /[\0\r\n]/.test(values.prefix!))
+  if (Buffer.byteLength(values.prefix!) > 1024 || /[\0\r\n]/.test(values.prefix!) || values.prefix!.startsWith('imgs/'))
     throw new Error('invalid_inventory_arguments')
   return { help: values.help, output: values.output,
     scan: { prefix: values.prefix!, parts: values.parts!, min_age_days: integer('min-age-days', 7, 36500), page_size: integer('page-size', 1, 100), catalog_mode: values['metadata-only'] ? 'unverified' as const : 'database' as const },
@@ -101,7 +101,11 @@ export async function inventory_main(args = process.argv.slice(2)) {
       catalog = create_inventory_catalog(inventory_execute(connection), { bucket: config.bucket, endpoint: config.endpoint })
     }
     // The server identity survives a changed localhost SSH-forward port.
-    const target = createHash('sha256').update(JSON.stringify([process.env.NODE_ENV, config.bucket, new URL(config.endpoint).origin, ... database_identity])).digest('hex')
+    const target_identity = [process.env.NODE_ENV, config.bucket, new URL(config.endpoint).origin, ... database_identity]
+    // Reports spanning the retired prefix need a fresh scan to exclude earlier rows.
+    if ('imgs/'.startsWith(options.scan.prefix))
+      target_identity.push('no-legacy-imgs')
+    const target = createHash('sha256').update(JSON.stringify(target_identity)).digest('hex')
     state ??= new_checkpoint(target, options.scan)
     if (state.target !== target || ! isDeepStrictEqual(state.options, options.scan))
       throw new Error('inventory_resume_target_or_options_mismatch')

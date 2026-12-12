@@ -12,7 +12,7 @@ export function inventory_execute(connection: Pick<Pool, 'execute'>): Pick<Pool,
 }
 /** SELECT-only catalog; key-level protection deliberately retains every historical version of a protected key. */
 export function create_inventory_catalog(connection: Pick<Pool, 'execute'>, destination: { bucket: string, endpoint: string }) {
-  const catalog = create_audit_catalog(connection, destination, [])
+  const catalog = create_audit_catalog(connection, destination)
   const cache = new Map<string, Protection>()
   return async (key: string, upload_id?: string): Promise<Protection> => {
     if (upload_id) {
@@ -23,7 +23,7 @@ export function create_inventory_catalog(connection: Pick<Pool, 'execute'>, dest
     if (cache.has(key))
       return cache.get(key)!
     let result: Protection
-    if (key.startsWith('imgs/')) {
+    if (key.startsWith('assets/')) {
       result = 'static_namespace'
     }
     else if (await catalog.reference(key)) {

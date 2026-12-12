@@ -57,6 +57,11 @@ Original prose and images stay here.
 - 新增工具、共享模块、composable 或格式化与解析逻辑前先找现有实现，在原有模块中扩展。稳定限制和部署值放在所属配置中。[开发配置](../1_workflows/1_develop/AGENT-DESIGN.md#配置实际从哪里来)说明配置边界和生成方式。
 - 测试代码遵循相同格式。修复 lint 时保留断言及文件覆盖范围，确实无法遵守的个别规则才用带 `-- reason` 的 `eslint-disable-next-line`。按 [测试补充](../1_workflows/2_test/AGENT-DESIGN.md)选择验证范围。
 
+## 命令行约定
+
+- 有预演和执行两种模式的命令，通常直接运行就是执行。只读预演优先用 `--dry-run`。
+- 用途不同的检查可用单独的参数，例如 ESA 发布的 `--plan` 输出本地计划，`--check` 做云端只读检查。限定范围和续跑等参数按各命令的操作说明使用。 [维护命令](../1_workflows/4_maintain/AGENT-DESIGN.md) · [ESA 发布](../1_workflows/3_deliver/AGENT-DESIGN.md)
+
 ## 注释与说明
 
 - 在所属代码旁解释难以看出的原因、不变量、兼容约束和失败边界。JSDoc 用来说明有用的 API 契约，普通注释说明局部取舍。避免复述代码、类型和明显动作。

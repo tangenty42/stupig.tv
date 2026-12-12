@@ -266,11 +266,15 @@ export function create_aliyun_oss(config: Destination | null = runtime_config().
     return { stream, size }
   }
 
-  async function soft_delete_object(key: string) {
-    object_key(key)
+  async function require_versioning() {
     const versioning = await client.getBucketVersioning(bucket)
     if (versioning.versionStatus !== 'Enabled')
       throw new ApiError(409, '目标桶未启用版本控制，拒绝执行可恢复删除')
+  }
+
+  async function soft_delete_object(key: string) {
+    object_key(key)
+    await require_versioning()
     await set_object_access(key, 'private')
     // Do not accept options/versionId. A version-specific delete is permanent.
     const response = await client.delete(key)
@@ -300,5 +304,5 @@ export function create_aliyun_oss(config: Destination | null = runtime_config().
     return { acl: acl.acl, versioning: versioning.versionStatus ?? 'Unversioned', lifecycle_rules: lifecycle.rules ?? [] }
   }
 
-  return { head_object, put_object, create_multipart_upload, upload_part, signed_part_upload, list_multipart_parts, list_multipart_uploads, complete_multipart_upload, abort_multipart_upload, copy_object, set_object_access, get_object_access, signed_read_url, get_object_stream, soft_delete_object, inspect_bucket }
+  return { head_object, put_object, create_multipart_upload, upload_part, signed_part_upload, list_multipart_parts, list_multipart_uploads, complete_multipart_upload, abort_multipart_upload, copy_object, set_object_access, get_object_access, signed_read_url, get_object_stream, require_versioning, soft_delete_object, inspect_bucket }
 }

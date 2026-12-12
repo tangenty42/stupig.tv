@@ -104,6 +104,9 @@ jobs:
       - name: Check production ESA target
         run: pnpm esa:deploy:prod --check
 
+      - name: Sync production static assets
+        run: pnpm storage:sync-assets:prod --keep-extra
+
       - name: Prepare server environment
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}

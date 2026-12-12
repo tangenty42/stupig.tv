@@ -155,6 +155,6 @@ function on_image_settled(event: Event) {
   }
 
   .avatar-fallback {
-    @apply absolute inset-0 flex items-center justify-center font-semibold text-slate-700 dark:text-slate-200;
+    @apply absolute inset-0 flex items-center justify-center bg-slate-300 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200;
   }
 </style>
