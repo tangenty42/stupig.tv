@@ -188,6 +188,10 @@ function serialize_input(key: string, value: string) {
   throw new Error(`Cannot safely serialize input for ${key}; target file was not changed`)
 }
 
+function unfilled(value: string | undefined) {
+  return ! value?.trim() || value.trim() === '<required>'
+}
+
 export function missing_required_keys(template_paths: string[], env_path: string | undefined = undefined, environment: EnvironmentName = 'dev'): string[] {
   env_path ??= resolve(process.cwd(), `.env.${environment}`)
   const files = selected_template_files(template_paths, environment)
@@ -196,7 +200,7 @@ export function missing_required_keys(template_paths: string[], env_path: string
   return [... key_tags]
     .filter(([key, tags]) => {
       // A leftover <required> value counts as missing: prompt again until it is filled.
-      const missing = ! Object.hasOwn(env_values, key) || env_values[key] === '<required>'
+      const missing = unfilled(env_values[key])
       // Only prompt for keys the synced environment actually uses.
       return missing
         && (tags.has('shared') || tags.has(environment))
@@ -229,7 +233,9 @@ export function sync_env_files(template_paths: string[], env_path: string | unde
   }
 
   const added = [... key_tags.keys()].filter(key => ! Object.hasOwn(env_values, key))
-  const unknown = Object.keys(env_values).filter(key => ! all_keys.has(key))
+  // These retired provider secrets must not be carried into the local-only section.
+  const retired = new Set(['ALIYUN_DYPNS_CAPTCHA_APP_KEY', 'ALIYUN_CAPTCHA_APP_KEY'])
+  const unknown = Object.keys(env_values).filter(key => ! all_keys.has(key) && ! retired.has(key))
   const overridden = [... key_tags.keys()].filter((key) => {
     const template_value = template_values.get(key)
     return Object.hasOwn(env_values, key)
@@ -278,8 +284,9 @@ export function sync_env_files(template_paths: string[], env_path: string | unde
         continue
       }
 
-      // A leftover <required> placeholder counts as an empty value.
-      const existing_value = env_values[assignment.key] !== '<required>' ? env_values[assignment.key] : undefined
+      const current = env_values[assignment.key]
+      const required_field = template_values.get(assignment.key) === '<required>'
+      const existing_value = current === '<required>' || (required_field && unfilled(current)) ? undefined : current
       const value = existing_value
         ?? provided_values[assignment.key]
         ?? template_values.get(assignment.key)!

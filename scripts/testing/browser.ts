@@ -96,7 +96,7 @@ export default async function setup(playwright: FullConfig) {
     APP_PORT: String(port), NUXT_OTP_DEBUG: 'true', NUXT_CAPTCHA_DEBUG: 'true',
     ALIYUN_OSS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_OSS_ACCESS_KEY_SECRET: 'e2e-local-only',
     ALIYUN_DYPNS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'e2e-local-only',
-    TURNSTILE_SECRET_KEY: 'e2e-local-only', JWT_SECRET: randomUUID().repeat(2),
+    TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'e2e-local-only', JWT_SECRET: randomUUID().repeat(2),
   }
   Object.assign(process.env, environment)
   // Compiler mode is independent of business deployment configuration. Even

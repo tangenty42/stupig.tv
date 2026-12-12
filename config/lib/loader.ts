@@ -198,14 +198,14 @@ export function load_config(env = environment()) {
     }
   }
 
-  if (! value.app.captcha.debug) {
-    const { siteKey, secretKey } = value.turnstile
+  const { siteKey, secretKey } = value.turnstile
+  if (siteKey === secretKey)
+    throw new Error('Invalid configuration: Turnstile public and private keys must differ')
+  if (node_env === 'production') {
     for (const [name, key] of Object.entries({ TURNSTILE_SITE_KEY: siteKey, TURNSTILE_SECRET_KEY: secretKey })) {
-      if (! key || key === '<required>' || (node_env === 'production' && /^[123]x0+[A-Z]{2}$/.test(key)))
-        throw new Error(`Invalid configuration: ${name} must be configured for Turnstile`)
+      if (/^[123]x0+[A-Z]{2}$/.test(key))
+        throw new Error(`Invalid configuration: ${name} cannot use a Turnstile test key in production`)
     }
-    if (siteKey === secretKey)
-      throw new Error('Invalid configuration: Turnstile public and private keys must differ')
   }
 
   return merge_config_layers(settings, value)

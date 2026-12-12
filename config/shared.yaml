@@ -60,8 +60,8 @@ aliyun:
     schemeName: 蠢猪小组官网
 
 turnstile:
-  siteKey: ${TURNSTILE_SITE_KEY:-}
-  secretKey: ${TURNSTILE_SECRET_KEY:-}
+  siteKey: ${TURNSTILE_SITE_KEY}
+  secretKey: ${TURNSTILE_SECRET_KEY}
 
 app:
   storageAudit:

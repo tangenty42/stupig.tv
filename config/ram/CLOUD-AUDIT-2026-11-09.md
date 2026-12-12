@@ -75,7 +75,7 @@ OSS 策略按桶隔离，对象读写限于本环境的业务前缀，允许列�
 
 ## 开发首次启动
 
-1. 安装 Node.js 24、pnpm（CI 为 12.10.1）、Docker 与 Compose。执行 `pnpm install --frozen-lockfile` 和 `pnpm env:build:dev`，补齐 `.env.dev`，包括 JWT、数据库和上述云服务凭据。开发默认 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，测试账号使用调试流程或密码登录。[开发启动](../../docs/1_workflows/1_develop/DESIGN.md)
+1. 安装 Node.js 24、pnpm（CI 为 12.10.1）、Docker 与 Compose。执行 `pnpm install --frozen-lockfile` 和 `pnpm env:build:dev`，补齐 `.env.dev`，包括 JWT、数据库和上述云服务凭据。开发默认 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，可以独立关闭。两套密钥始终必填。测试账号使用调试流程或密码登录。[开发启动](../../docs/1_workflows/1_develop/DESIGN.md)
 2. 需要真实附件读取时，安装与 frps 匹配的 frpc（当前项目为 0.71.0），本机路径可在 `config/local.yaml` 覆盖。公网 HTTPS 连接域名将 WSS 转发到 frps 的控制端口 7000，另一回调域名仅将 `POST /api/hooks/esa/authorize` 转发到 frps 的远程代理端口 15550。开发机通过 `DEV_FRP_TOKEN` 认证，在 `devAuthTunnel.frp.serverAddr` 填连接域名，`esaFunction.callbackUrl` 填完整回调地址。执行 `pnpm dev:tunnel --prepare`、`pnpm dev:tunnel --verify`。[开发隧道初配](../../docs/1_workflows/0_setup/AGENT-DESIGN.md#6-连上开发回调并启动)
 3. 执行 `pnpm dev` 启动本地依赖、应用和授权通道。当前开发启动脚本对空库自动执行迁移，已有库只检查迁移状态，待执行项按维护流程处理。回调可达后用 `pnpm esa:deploy:dev --check` 检查目标，首次正式发布运行 `pnpm esa:deploy:dev`。[开发入口](../../scripts/dev/cli.ts) · [开发迁移](../../scripts/migration/dev-bootstrap.ts)
 

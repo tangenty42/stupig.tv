@@ -112,7 +112,8 @@ const mqtt_config_schema = z.object({
   password: z.string(),
   web: mqtt_web_config_schema,
 })
-const turnstile_schema = z.object({ siteKey: z.string().trim(), secretKey: z.string().trim() })
+const verification_key = required_string.refine(value => value !== '<required>' && value.trim() === value, 'Fill the verification credential')
+const turnstile_schema = z.object({ siteKey: verification_key, secretKey: verification_key })
 export const oss_bucket_config_schema = z.object({
   endpoint: z.url({ protocol: /^https?$/ }),
   region: required_string,
@@ -241,7 +242,7 @@ export const deployment_config_schema = z.object({
     esa: aliyun_esa_config_schema.nullable().default(null),
     esaPurge: aliyun_esa_purge_config_schema.nullable().default(null),
     oss: aliyun_oss_config_schema.nullable().default(null),
-    dypns: z.object({ endpoint: required_string, regionId: required_string, accessKeyId: required_string, accessKeySecret: required_string }),
+    dypns: z.object({ endpoint: required_string, regionId: required_string, accessKeyId: verification_key, accessKeySecret: verification_key }),
     sms: z.object({ signName: required_string, templateCode: required_string, schemeName: required_string }),
   }),
   turnstile: turnstile_schema,

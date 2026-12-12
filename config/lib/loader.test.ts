@@ -309,13 +309,27 @@ describe('deployment configuration', () => {
   })
 
   it('requires distinct production keys and rejects Cloudflare dummy credentials', () => {
-    expect(() => load_config({ ... deployment_env, TURNSTILE_SITE_KEY: '' })).toThrow(/TURNSTILE_SITE_KEY/)
+    expect(() => load_config({ ... deployment_env, TURNSTILE_SITE_KEY: '' })).toThrow(/turnstile.siteKey/)
     expect(() => load_config({ ... deployment_env, TURNSTILE_SITE_KEY: '1x00000000000000000000AA' })).toThrow(/TURNSTILE_SITE_KEY/)
     expect(() => load_config({ ... deployment_env, TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA' })).toThrow(/TURNSTILE_SECRET_KEY/)
     expect(() => load_config({ ... deployment_env, TURNSTILE_SECRET_KEY: deployment_env.TURNSTILE_SITE_KEY })).toThrow(/must differ/)
-    const local = { ... deployment_env, NODE_ENV: 'development', TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' }
-    expect(load_config(local).app.captcha.debug).toBe(true)
-    expect(() => load_config({ ... local, NUXT_CAPTCHA_DEBUG: 'false' })).toThrow(/TURNSTILE_SITE_KEY/)
+  })
+
+  it.each(['development', 'production'])('requires both sets of credentials even with default debug settings (%s)', (NODE_ENV) => {
+    for (const name of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET']) {
+      for (const value of [undefined, '', '   ', '<required>'])
+        expect(() => load_config({ ... deployment_env, NODE_ENV, [name]: value })).toThrow(/turnstile|dypns/i)
+    }
+  })
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])('allows independent development switches (OTP %s, CAPTCHA %s)', (otp, captcha) => {
+    const config = load_config({
+      ... deployment_env, NODE_ENV: 'development',
+      NUXT_OTP_DEBUG: String(otp), NUXT_CAPTCHA_DEBUG: String(captcha),
+    })
+    expect(config.app.otp.debug).toBe(otp)
+    expect(config.app.captcha.debug).toBe(captcha)
+    expect(public_config_from(config).app.captcha.debug).toBe(captcha)
   })
 
   it('captcha debug defaults on only in development and can be suppressed there', () => {
