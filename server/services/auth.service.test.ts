@@ -112,6 +112,20 @@ afterEach(() => {
 })
 
 describe('send_otp rate limiting', () => {
+  it('includes legacy restrictions in the locked check but never writes or publishes the old UUID', async () => {
+    const event = create_event()
+    event.context.legacy_otp_identity = { uuid: 'old-device', issued: 123 }
+    use_otp_log(10)
+    await expect(send_otp_for_request(event, { phone: PHONE, purpose: 'login' }, DEVICE)).rejects.toMatchObject({ statusCode: 429 })
+    expect(mocks.db.execute).toHaveBeenCalledWith(expect.stringContaining('requested_at >= UTC_DATE()'), [DEVICE, 'old-device', 123, PHONE])
+    expect(insert_call()).toBeUndefined()
+    expect(mocks.sms.send_otp_sms).not.toHaveBeenCalled()
+    use_otp_log(0)
+    await send_otp_for_request(event, { phone: PHONE, purpose: 'login' }, DEVICE)
+    expect(insert_call()?.[1][0]).toBe(DEVICE)
+    expect(mocks.sync.publish_refresh).not.toHaveBeenCalledWith({ resource: 'otp_cooldown_by_identity:old-device' })
+  })
+
   function insert_call() {
     return mocks.db.execute.mock.calls.find(call => String(call[0]).includes('INSERT INTO otp_send_logs'))
   }
@@ -348,6 +362,14 @@ describe('send_otp rate limiting', () => {
 })
 
 describe('get_otp_cooldown', () => {
+  it('inherits only the remaining cooldown and keeps the new device channel', async () => {
+    use_cooldown_row('2026-09-11T08:00:30.000Z')
+    const result = await get_otp_cooldown({ identity_token: DEVICE, legacy_otp_identity: { uuid: 'old-device', issued: 123 } })
+    expect(mocks.db.execute).toHaveBeenCalledWith(expect.stringContaining('requested_at <= FROM_UNIXTIME(?)'), [DEVICE, 'old-device', 123])
+    expect(result.next_available_at).toBe('2026-09-11T08:00:30.000Z')
+    expect(result.channels).toEqual((await get_otp_cooldown({ identity_token: DEVICE })).channels)
+  })
+
   function use_cooldown_row(cooldown_until: string | null) {
     mocks.db.execute.mockResolvedValue([cooldown_until ? [{ cooldown_until }] : [], []])
   }

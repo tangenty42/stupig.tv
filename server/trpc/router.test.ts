@@ -62,6 +62,7 @@ for (const [key, value] of Object.entries({
   ALIYUN_OSS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'placeholder',
   JWT_SECRET: 'x'.repeat(40),
+  IDENTITY_SECRET: 'i'.repeat(40),
 })) {
   vi.stubEnv(key, value)
 }

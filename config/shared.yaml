@@ -154,6 +154,9 @@ app:
   auth:
     jwt:
       secret: ${JWT_SECRET}
+  identity:
+    secret: ${IDENTITY_SECRET}
+    previousSecret: ${IDENTITY_PREVIOUS_SECRET:-}
   otp:
     debug: ${NUXT_OTP_DEBUG:-false}
   captcha:

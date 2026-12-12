@@ -192,6 +192,9 @@ export function load_config(env = environment()) {
     delete deployment.esaFunction
   }
   const value = parse_config(deployment_config_schema, interpolate_config(deployment, env))
+  const { secret, previousSecret } = value.app.identity
+  if (new Set([secret, previousSecret, value.app.auth.jwt.secret.trim()]).size !== 3)
+    throw new Error('Invalid configuration: device and JWT signing keys must be distinct')
   for (const kind of ['otp', 'captcha'] as const) {
     if (node_env !== 'development' && value.app[kind].debug) {
       throw new Error(`Invalid configuration: app.${kind}.debug: debug mode is only allowed in development`)

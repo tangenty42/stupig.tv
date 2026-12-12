@@ -11,6 +11,7 @@ const config_env = {
   APP_PORT: '3042',
   MYSQL_PASSWORD: 'placeholder',
   JWT_SECRET: 'y'.repeat(40),
+  IDENTITY_SECRET: 'i'.repeat(40),
   ALIYUN_DYPNS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'placeholder',
   TURNSTILE_SITE_KEY: 'test-site',

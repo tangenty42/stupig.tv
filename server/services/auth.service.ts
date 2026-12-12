@@ -173,14 +173,23 @@ async function build_auth_result(event: H3Event, user_id: number, device: Device
   }
 }
 
+function otp_filter({ identity_token, legacy_otp_identity, phone }: AuthOtpCooldownInput) {
+  const params: (string | number)[] = [identity_token]
+  const clauses = ['identity_token = ?']
+  if (legacy_otp_identity) {
+    clauses.push('(identity_token = ? AND requested_at <= FROM_UNIXTIME(?))')
+    params.push(legacy_otp_identity.uuid, legacy_otp_identity.issued)
+  }
+  if (phone) {
+    clauses.push('phone = ?')
+    params.push(phone)
+  }
+  return { where_clause: clauses.length === 1 ? clauses[0]! : `(${clauses.join(' OR ')})`, params }
+}
+
 export async function get_otp_cooldown(input: AuthOtpCooldownInput) {
   const now = dayjs.utc()
-  const where_clause = input.phone
-    ? '(identity_token = ? OR phone = ?)'
-    : 'identity_token = ?'
-  const params = input.phone
-    ? [input.identity_token, input.phone]
-    : [input.identity_token]
+  const { where_clause, params } = otp_filter(input)
 
   const [rows] = await db.execute<OtpCooldownRecord[]>(
     `SELECT cooldown_until FROM otp_send_logs WHERE ${where_clause} ORDER BY cooldown_until DESC LIMIT 1`,
@@ -213,7 +222,7 @@ function calc_otp_send_tier(sent_count: number) {
   }
 }
 
-async function reserve_otp_send(payload: AuthSendOtpInput, identity_token: string) {
+async function reserve_otp_send(payload: AuthSendOtpInput, identity_token: string, legacy_otp_identity?: AuthOtpCooldownInput['legacy_otp_identity']) {
   const connection = await db.getConnection()
   let reusable = false
   try {
@@ -230,12 +239,13 @@ async function reserve_otp_send(payload: AuthSendOtpInput, identity_token: strin
     try {
       // Keep yesterday's active cooldown across UTC midnight, but count only
       // today's reservations. Use the DB clock for checks and writes alike.
+      const { where_clause, params } = otp_filter({ identity_token, legacy_otp_identity, phone: payload.phone })
       const [rows] = await connection.execute<OtpSendCountRow[]>(
         `SELECT COUNT(CASE WHEN requested_at >= UTC_DATE() THEN 1 END) AS send_count,
           MAX(cooldown_until) > UTC_TIMESTAMP() AS cooling_down
-        FROM otp_send_logs WHERE (identity_token = ? OR phone = ?)
+        FROM otp_send_logs WHERE ${where_clause}
           AND (requested_at >= UTC_DATE() OR cooldown_until > UTC_TIMESTAMP())`,
-        [identity_token, payload.phone],
+        params,
       )
       const sent_count = Number(rows[0]?.send_count ?? 0)
       if (calc_otp_send_tier(sent_count) === 0)
@@ -275,8 +285,8 @@ async function reserve_otp_send(payload: AuthSendOtpInput, identity_token: strin
   }
 }
 
-export async function send_otp(payload: AuthSendOtpInput, meta: { identity_token: string }) {
-  await reserve_otp_send(payload, meta.identity_token)
+export async function send_otp(payload: AuthSendOtpInput, meta: Pick<AuthOtpCooldownInput, 'identity_token' | 'legacy_otp_identity'>) {
+  await reserve_otp_send(payload, meta.identity_token, meta.legacy_otp_identity)
   // Notify only after a reservation exists, including when SMS later fails.
   // Rejected requests must not cause cross-tab refresh traffic.
   publish_refresh({ resource: sync_resource('otp_cooldown', payload.phone) })
@@ -304,5 +314,5 @@ export async function send_otp_for_request(event: H3Event, input: SendOtpRequest
     : input.phone
   const payload = { phone: phone_schema.parse(phone), purpose: input.purpose }
 
-  await send_otp(payload, { identity_token })
+  await send_otp(payload, { identity_token, legacy_otp_identity: event.context?.legacy_otp_identity })
 }
