@@ -10,25 +10,39 @@ interface StoryVisitorRow extends RowDataPacket {
   username: string | null
   avatar_file: string | null
   avatar_version: string | null
+  is_verified: number | null
   last_viewed_at: Date
 }
 
 const device_uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const write_grant = { field: 'content_access', level: 'full' } as const
 
+const eligible_visitor_sql = `(visit.user_id IS NULL OR (
+  u.is_admin = 0
+  AND NOT COALESCE(JSON_TYPE(u.permissions) = 'ARRAY' AND JSON_CONTAINS(u.permissions, ?), 0)
+))`
+
+export async function list_story_visit_totals() {
+  const [rows] = await db.execute<(RowDataPacket & { story_id: number, total: number })[]>(`
+    SELECT visit.story_id, COUNT(*) AS total
+    FROM content_story_visits visit
+    LEFT JOIN users u ON u.id = visit.user_id
+    WHERE ${eligible_visitor_sql}
+    GROUP BY visit.story_id
+  `, [JSON.stringify(write_grant)])
+  return new Map(rows.map(row => [row.story_id, Number(row.total)]))
+}
+
 export async function get_story_visitors(story_id: number, excluded_user_id: number | null) {
   // Apply current grants to existing visits as well as checking the actor at admission.
   // The JSON array check mirrors normalize_permission_grants for legacy values.
   // The presentation exclusion only affects the selected row. COUNT still sees all eligible visits.
   const [rows] = await db.execute<StoryVisitorRow[]>(`
-    SELECT COUNT(*) OVER () AS total, visit.user_id, u.username, u.avatar_file, u.avatar_version, visit.last_viewed_at
+    SELECT COUNT(*) OVER () AS total, visit.user_id, u.username, u.avatar_file, u.avatar_version, u.is_verified, visit.last_viewed_at
     FROM content_story_visits visit
     LEFT JOIN users u ON u.id = visit.user_id
     WHERE visit.story_id = ?
-      AND (visit.user_id IS NULL OR (
-        u.is_admin = 0
-        AND NOT COALESCE(JSON_TYPE(u.permissions) = 'ARRAY' AND JSON_CONTAINS(u.permissions, ?), 0)
-      ))
+      AND ${eligible_visitor_sql}
     ORDER BY (visit.user_id IS NULL OR visit.user_id <=> ?), visit.last_viewed_at DESC, visit.user_id DESC
     LIMIT 1
   `, [story_id, JSON.stringify(write_grant), excluded_user_id])
@@ -41,6 +55,7 @@ export async function get_story_visitors(story_id: number, excluded_user_id: num
           username: latest.username,
           avatar_file: latest.avatar_file,
           avatar_version: latest.avatar_version,
+          is_verified: Boolean(latest.is_verified),
           last_viewed_at: latest.last_viewed_at.toISOString(),
         }
       : null,

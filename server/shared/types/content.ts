@@ -8,6 +8,8 @@ export { content_rating_tiers, pinned_label, rating_label, story_pinned, story_r
 
 export interface ContentStorySummary {
   title_revision?: number
+  /** Public visit total, present on published list cards. */
+  visit_total?: number
   id: number
   title: string
   /** Materialized front matter labels. Special tags use their presentation identifiers. */

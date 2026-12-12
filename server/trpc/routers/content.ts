@@ -1,7 +1,7 @@
 import type { ContentWorkspaceCommandResult } from '@shared/types/content'
 import {
   get_story_body,
-  list_stories,
+  list_story_cards,
   sign_attachment_download,
 } from '@server/services/content.service'
 import { image_editor_source } from '@server/services/content/attachment-access.service'
@@ -60,7 +60,7 @@ export const content_router = router({
     .mutation(({ ctx, input }) => operate_upload_session('cancel', input.session_id, ctx.auth_user.id)),
   signUploadSessionPart: content_admin_procedure.input(api_schema.content.upload_session_part)
     .mutation(({ ctx, input }) => sign_upload_session_part(input.session_id, ctx.auth_user.id, input.part, input.md5)),
-  listStories: public_procedure.query(() => list_stories()),
+  listStories: public_procedure.query(() => list_story_cards()),
   getTitleReferenceVersion: public_procedure.query(() => get_title_reference_version()),
   getStoryVisitors: public_procedure
     .input(api_schema.content.get_story_visitors)

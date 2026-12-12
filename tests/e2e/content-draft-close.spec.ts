@@ -34,14 +34,21 @@ test('saves the final draft edit and releases the lease when the writer tab clos
     await set_page_visibility(page, 'hidden')
     await writer.click()
 
-    // Hold both writer timers so earlier autosave or renewal cannot carry the last edit.
+    // The first edit can sync immediately, including on a non-timer refresh.
+    // Establish a confirmed save and keep the final edit inside its throttle window.
     await writer_page.clock.pauseAt(await writer_page.evaluate(() => Date.now() + 1000))
+    await expect.poll(() => pending_commands.size).toBe(0)
+    const saved = html_document('Draft close test', '<p>Autosaved before closing</p>')
+    await writer.fill(saved)
+    await writer_page.clock.runFor(50)
+    await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', draft)).snapshot)
+      .toMatchObject({ occupied: true, markdown: saved })
     await expect.poll(() => pending_commands.size).toBe(0)
     const last_edit = html_document('Draft close test', '<p>Final edit saved on close</p>')
     await writer.fill(last_edit)
     const observed_at = performance.now()
     const { snapshot } = await content_mutation<DraftResult>(page, 'getDraft', draft)
-    expect(snapshot).toMatchObject({ occupied: true, markdown: initial!.markdown })
+    expect(snapshot).toMatchObject({ occupied: true, markdown: saved })
     const remaining_ms = snapshot!.lease_remaining_ms
     const expiry = observed_at + remaining_ms
 

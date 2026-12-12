@@ -22,7 +22,8 @@ vi.mock('./reference-history.service', () => ({
 vi.mock('./workspace.repository', () => ({ ensure_workspace_root: vi.fn() }))
 vi.mock('./sync-outbox.repository', () => ({ enqueue_content_refresh: vi.fn() }))
 
-const { create_story, get_story_body, list_stories, update_story } = await import('./story.service')
+const { create_story, get_story_body, list_stories, list_story_cards, update_story } = await import('./story.service')
+const { record_story_visit } = await import('./story-visits.service')
 const { replay_locked_references } = await import('./reference-history.service')
 const header = '---\ntitle: story\n---\n'
 const snapshot_update_prefix = 'UPDATE content_stories SET public_html_body = ?'
@@ -58,6 +59,45 @@ beforeEach(() => {
     }
     throw new Error(`Unexpected body query: ${sql}`)
   })
+})
+
+it('attaches each published card’s visitor count from a single grouped query', async () => {
+  const execute = mocks.execute.getMockImplementation()!
+  mocks.execute.mockImplementation(async (sql: string, args: readonly unknown[] = []) => {
+    if (sql.includes('FROM content_story_visits'))
+      return [[{ story_id: 1, total: 17 }]]
+    if (sql.includes('FROM content_stories'))
+      return [[mocks.story, { ... mocks.story, id: 2, cover: '' }]]
+    return execute(sql, args)
+  })
+
+  expect(await list_story_cards()).toMatchObject([
+    { id: 1, visit_total: 17 },
+    { id: 2, visit_total: 0 },
+  ])
+  expect(mocks.execute.mock.calls.filter(([sql]) => String(sql).includes('FROM content_story_visits'))).toHaveLength(1)
+})
+
+it('reuses per-device and per-account visitor keys and skips privileged readers', async () => {
+  const device = 'aabbccdd-0000-4000-8000-000000000001'
+  const other = 'aabbccdd-0000-4000-8000-000000000002'
+  const reader = { id: 7 } as AuthUser
+  mocks.execute.mockResolvedValue([[]])
+  await record_story_visit(1, null, device)
+  await record_story_visit(1, null, device.toUpperCase())
+  await record_story_visit(1, null, other)
+  await record_story_visit(1, reader, device)
+  await record_story_visit(1, reader, other)
+  await record_story_visit(1, null, 'invalid')
+  await record_story_visit(1, { ... reader, is_admin: true }, device)
+  await record_story_visit(1, { ... reader, permissions: [{ field: 'content_access', level: 'full' }] }, device)
+
+  const writes = mocks.execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO content_story_visits'))
+  expect(writes.map(([, args]) => args[1])).toEqual([null, null, null, 7, 7])
+  const keys = writes.map(([, args]) => args[0].toString('hex'))
+  expect(keys[0]).toBe(keys[1])
+  expect(keys[3]).toBe(keys[4])
+  expect(new Set(keys).size).toBe(3)
 })
 
 describe('independent viewer-specific story body', () => {
