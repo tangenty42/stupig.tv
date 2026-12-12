@@ -29,6 +29,7 @@ const deployment_env = {
   ALIYUN_OSS_ACCESS_KEY_ID: 'aliyun-oss-id',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'aliyun-oss-secret',
   JWT_SECRET: 'x'.repeat(40),
+  IDENTITY_SECRET: 'i'.repeat(40),
 }
 
 // Deployment tests select an explicit layer; NODE_ENV=test is not a deployment.
@@ -36,6 +37,19 @@ beforeEach(() => vi.stubEnv('NODE_ENV', 'production'))
 afterEach(() => vi.unstubAllEnvs())
 
 describe('deployment configuration', () => {
+  it.each(['development', 'production'])('requires independent server-only device keys in %s', (NODE_ENV) => {
+    const env = { ... deployment_env, NODE_ENV, IDENTITY_PREVIOUS_SECRET: 'o'.repeat(40) }
+    expect(() => load_config({ ... env, IDENTITY_SECRET: undefined })).toThrow(/IDENTITY_SECRET/)
+    expect(() => load_config({ ... env, IDENTITY_SECRET: 'short' })).toThrow(/identity.secret/)
+    expect(() => load_config({ ... env, IDENTITY_SECRET: env.JWT_SECRET })).toThrow(/distinct/)
+    const config = load_config(env)
+    expect(config.app.identity.secret).toBe(env.IDENTITY_SECRET)
+    const browser = JSON.stringify(public_config_from(config))
+    expect(browser).not.toContain(env.IDENTITY_SECRET)
+    expect(browser).not.toContain(env.IDENTITY_PREVIOUS_SECRET)
+    expect(settings.app.identity).not.toHaveProperty('secret')
+  })
+
   it('excludes ESA publisher credentials from application and browser configuration', () => {
     const config = load_config({ ... deployment_env, ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID: 'publisher-id', ALIYUN_ESA_PUBLISH_ACCESS_KEY_SECRET: 'publisher-secret' })
     expect(config).not.toHaveProperty('esaFunction')

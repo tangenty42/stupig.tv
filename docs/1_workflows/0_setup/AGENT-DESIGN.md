@@ -16,7 +16,7 @@
 1. 装 Node.js 24 最新补丁版（密码哈希使用 24.7 起提供的 Argon2id）、pnpm（CI 使用 12.10.1）、Docker 和 Compose。要生成或校验生产密文，再装 GnuPG。拉取仓库，在根目录执行 `pnpm install --frozen-lockfile`。
 2. 在本机执行 `pnpm env:build:dev`。需要交付生产时，再执行 `pnpm env:build:prod`。它们分别从共享模板和对应环境模板生成 `.env.dev`、`.env.prod`。已有资源的同事可从受保护渠道取得本环境凭据，新建资源时按后面的步骤补齐 `<required>`。明文 env 留在本机或受控运行环境。
 3. 地址、桶名、函数名等放在 [共享配置](../../../config/shared.yaml) 和 [开发](../../../config/dev.yaml)／[生产](../../../config/prod.yaml) YAML 中。仅自己这台开发机需要改的值放 `config/local.yaml`，可参照 [local.example.yaml](../../../config/local.example.yaml)。密钥按 [环境变量模板](../../../.env.shared.layer) 填入 env 文件。
-4. 先补齐本机启动用的 JWT、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发环境的短信和人机验证调试开关默认开启，可分别关闭。
+4. 先补齐本机启动用的 JWT、设备签名、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发环境的短信和人机验证调试开关默认开启，可分别关闭。
 5. 首次在 Windows 使用该项目，执行 `pnpm dev:cert --install` 并确认当前用户的证书安装提示，再执行 `pnpm dev`。已有开发身份的电脑会复用原证书，同一用户的新检出可直接启动。证书只在本机生成、不入库；要在另一台机器复用同一身份，把 `ca.pem`、`localhost.pem`、`localhost.key` 一起放进 `.dev/https/`。生成、信任与轮换见[本机 HTTPS 证书](../1_develop/AGENT-DESIGN.md#本机-https-证书)。
 
 ## 2. 在 OSS 建桶
@@ -165,6 +165,8 @@
 | aliyun.dypns | ALIYUN_DYPNS_ACCESS_KEY_ID/SECRET | PNVS 短信身份 |
 | turnstile.siteKey / secretKey | TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY | 仅 siteKey 公开。secretKey 仅供服务端调用 Siteverify |
 | app.auth.jwt.secret | JWT_SECRET | 至少 32 字符，轮换影响既有令牌 |
+| app.identity.secret | IDENTITY_SECRET | 两套环境各自生成独立的随机密钥（建议 48 随机字节转 base64url），至少 32 字符，禁止复用 JWT 密钥 |
+| app.identity.previousSecret | IDENTITY_PREVIOUS_SECRET | 默认留空。计划轮换时填原密钥并同时更新当前密钥，重新加密、校验、部署。30 天后清空再发布。泄露时立即撤掉旧密钥，旧设备身份会重发，登录令牌仍独立校验 |
 | app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发分别默认 true，可单独关闭。生产均须 false |
 | Compose | EXTERNAL_DOCKER_NETWORK | 外部网络须存在 |
 | Compose / 发布回执 | APP_IMAGE、MQTT_IMAGE、CONTENT_DRAFT_PROTOCOL | Deploy 推送提交 SHA tag 并固定到实际 RepoDigest；cloud-v1 阻止跨回旧正文协议的自动恢复 |

@@ -53,7 +53,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | --- | --- |
 | `id` | 主键 |
 | `user_id` | 外键到 `users`，级联删除 |
-| `identity_token` | 设备身份 cookie 的值 |
+| `identity_token` | 服务端验证或签发的设备 UUID |
 | `is_logged_out`、`logout_at` | 退出、被强制退出、被封禁时置位 |
 | `login_at`、`last_seen_at` | `last_seen_at` 在每个非 SSR 预取的已认证请求上更新 |
 | `expires_at` | 每次更新 `last_seen_at` 时重设为当前时间加 `app.auth.session.maxAgeDays` |
@@ -91,10 +91,14 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 | --- | --- | --- |
 | 登录令牌 | cookie `stupig_session`，httpOnly、secure、SameSite=Lax | 服务端认证的唯一依据。应用填写 `sub`（UID）和 `jti`，签发时由库写入 `iat` 和 `exp`；校验要求四项齐全 |
 | 展示用户信息 | cookie `login`，脚本可读，JSON | 前端判断是否登录、渲染顶栏、决定入口显隐。服务端不信任它 |
-| 设备身份 | cookie `stupig_identity`，脚本可读、secure，30 天 | 验证码限流的设备维度，登录时关联到会话行 |
+| 设备身份 | cookie `stupig_identity`，HttpOnly、Secure、SameSite=Lax、Path=/，30 天 | 验证码限流的设备维度，登录时关联到会话行 |
 | 会话与令牌代次 | 上面两张表 | 封禁、退出、过期的事实记录 |
 
-令牌 cookie 只由服务端写入和清除。展示用户信息 cookie 在登录时由浏览器写入，令牌换发时由服务端同步刷新，其余时候由 `useAccountIdentity` 按最新资料更新。设备身份 cookie 由 [identity 中间件](../../../server/middleware/identity.ts)在每个请求上读取，没有就新发；首次签发与后续复用见[中间件测试](../../../server/middleware/identity.test.ts)。
+令牌 cookie 只由服务端写入和清除。展示用户信息 cookie 在登录时由浏览器写入，令牌换发时由服务端同步刷新，其余时候由 `useAccountIdentity` 按最新资料更新。
+
+[identity 中间件](../../../server/middleware/identity.ts)在页面和 API 请求上签发 `v1.<UUID>.<Unix 秒>.<HMAC-SHA256 的 base64url>`。[验签](../../../server/lib/device-identity.ts)校验用途、签名及绝对有效期。密钥轮换保留原签发时间。缺失、过期、篡改或格式错误时重新生成随机 UUID。没有共同凭据的并发首次访问各自签发，后续沿用浏览器最后保存的值。清除 cookie 后仍可重新申请，所以档案新增另有限流。设备身份不参与账号授权。[中间件测试](../../../server/middleware/identity.test.ts) · [轮换配置](../../1_workflows/0_setup/AGENT-DESIGN.md)
+
+迁移期仅当 JWT、数据库令牌、账号及会话均有效且设备值一致时保留旧 UUID。其余旧 UUID 换新，另发一个绑定新 UUID 的签名 cookie `stupig_identity_otp`，最多保留 24 小时。它只把换发时已存在的旧日志并入短信查询，沿用各行的冷却截止时间和 UTC 当日条件。新预约、频道、登录及访客登记均用新 UUID。2026-12-16 00:00 UTC 停止签发和读取短信过渡值，可删除对应字段和 SQL 分支。2027-01-14 00:00 UTC 停止旧会话匹配，可删除 [会话核对](../../../server/services/legacy-device.service.ts)及其调用。回退时保留签名解析和 UUID 提取，旧代码直接把长 cookie 写入 36 字符列会失败。
 
 前端只有 `useAuth()` 这一处身份来源，业务模块与它组合使用。
 

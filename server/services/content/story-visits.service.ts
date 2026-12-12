@@ -2,6 +2,7 @@ import type { AuthUser } from '@server/types/auth'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { createHash } from 'node:crypto'
 import { db } from '@server/lib/db'
+import { device_uuid } from '@server/lib/device-identity'
 import { has_permission } from '@shared/permissions'
 import { admit_visit } from './anonymous-visits'
 
@@ -15,7 +16,6 @@ interface StoryVisitorRow extends RowDataPacket {
   last_viewed_at: Date
 }
 
-const device_uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const write_grant = { field: 'content_access', level: 'full' } as const
 
 const eligible_visitor_sql = `(visit.user_id IS NULL OR (

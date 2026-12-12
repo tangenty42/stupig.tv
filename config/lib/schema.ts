@@ -270,6 +270,10 @@ export const deployment_config_schema = z.object({
     contentPreload: content_preload_config_schema,
     backgroundRunner: background_runner_config_schema,
     auth: z.object({ jwt: z.object({ secret: z.string().min(32) }) }),
+    identity: z.object({
+      secret: z.string().trim().min(32),
+      previousSecret: z.union([z.literal(''), z.string().trim().min(32)]),
+    }),
     otp: z.object({ debug: boolean_value }),
     captcha: z.object({ debug: boolean_value }),
   }),

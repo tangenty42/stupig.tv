@@ -48,6 +48,7 @@ const bundle_env = {
   MQTT_WEB_URL: 'ws://localhost:8083/mqtt',
   NUXT_OTP_DEBUG: 'false',
   JWT_SECRET: 'p'.repeat(40),
+  IDENTITY_SECRET: 'i'.repeat(40),
   ALIYUN_DYPNS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'placeholder',
   TURNSTILE_SITE_KEY: 'test-site',

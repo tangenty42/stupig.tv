@@ -54,6 +54,7 @@ export const auth_router = router({
     .input(api_schema.auth.otp_cooldown)
     .query(({ ctx, input }) => get_otp_cooldown({
       identity_token: get_identity_token(ctx),
+      legacy_otp_identity: ctx.event.context.legacy_otp_identity,
       phone: input?.phone,
     })),
 })

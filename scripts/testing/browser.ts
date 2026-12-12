@@ -97,6 +97,7 @@ export default async function setup(playwright: FullConfig) {
     ALIYUN_OSS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_OSS_ACCESS_KEY_SECRET: 'e2e-local-only',
     ALIYUN_DYPNS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'e2e-local-only',
     TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'e2e-local-only', JWT_SECRET: randomUUID().repeat(2),
+    IDENTITY_SECRET: randomUUID().repeat(2), IDENTITY_PREVIOUS_SECRET: '',
   }
   Object.assign(process.env, environment)
   // Compiler mode is independent of business deployment configuration. Even
@@ -113,6 +114,8 @@ export default async function setup(playwright: FullConfig) {
   config.mqtt.password = randomUUID().repeat(2)
   config.mqtt.web.wsUrl = `ws://${config.mqtt.host}:${local.MQTT_WS_PORT}/mqtt`
   config.app.auth.jwt.secret = environment.JWT_SECRET
+  config.app.identity.secret = environment.IDENTITY_SECRET
+  config.app.identity.previousSecret = ''
   config.app.otp.debug = config.app.captcha.debug = true
   config.aliyun.oss = { region: 'oss-cn-shenzhen', endpoint: 'https://oss.invalid', bucket: 'e2e', publicBaseUrl: 'https://delivery.invalid',
     accessKeyId: 'e2e-local-only', accessKeySecret: 'e2e-local-only', timeoutMs: 1000, copyPartSizeMb: 8, uploadRoleArn: null }

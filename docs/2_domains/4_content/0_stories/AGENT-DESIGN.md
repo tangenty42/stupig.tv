@@ -126,7 +126,7 @@ cover: att://cover.jpg
 
 详情页挂载且标签页可见时发出一次到访请求。之后用 `useSyncedData()` 在可见标签页轮询独立的只读接口，间隔由 `app.content.story.visitorPollIntervalSeconds` 配置，当前为 10 秒。预取、正文读取和统计轮询都不更新到访时间。 [轮询配置](../../../../config/app-settings.yaml)
 
-登录按账号去重，未登录按设备身份 cookie 的摘要去重。同一浏览器以未登录及登录身份分别到访时各计一次，cookie 过期或清理后也可能重新计入。授予写权限后，已有账号记录从总数和最近读者排序中一起排除。 [访客服务](../../../../server/services/content/story-visits.service.ts) · [设备身份](../../../../server/middleware/identity.ts)
+登录按账号去重，未登录按设备 UUID 的摘要去重，签名和签发时间不入摘要。同一浏览器以未登录及登录身份分别到访时各计一次，cookie 过期、清理或无会话证明的旧 UUID 换新后也可能重新计入。授予写权限后，已有账号记录从总数和最近读者排序中一起排除。 [访客服务](../../../../server/services/content/story-visits.service.ts) · [设备身份](../../../../server/middleware/identity.ts)
 
 `content_story_visits` 的主键是 `(story_id, visitor_key)`。`visitor_key` 是区分账号和设备的 32 字节摘要，匿名记录的 `user_id` 为空。重复到访只更新 UTC 的 `last_viewed_at`。档案或账号删除后级联清理对应记录。 [建表迁移](../../../../migrations/20261211102900_create_content_story_visits.sql)
 

@@ -19,6 +19,7 @@ async function verify() {
     ALIYUN_OSS_ACCESS_KEY_ID: 'qa-local-only', ALIYUN_OSS_ACCESS_KEY_SECRET: 'qa-local-only',
     ALIYUN_DYPNS_ACCESS_KEY_ID: 'qa-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'qa-local-only', TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'qa-local-only',
     JWT_SECRET: randomBytes(32).toString('hex'), NUXT_OTP_DEBUG: 'true', NUXT_CAPTCHA_DEBUG: 'true',
+    IDENTITY_SECRET: randomBytes(32).toString('hex'), IDENTITY_PREVIOUS_SECRET: '',
   })
   const base = load_database_config()
   assert(['127.0.0.1', 'localhost'].includes(base.host))
@@ -47,6 +48,8 @@ async function verify() {
     const runtime = runtime_config()
     runtime.db = config
     runtime.app.auth.jwt.secret = randomBytes(32).toString('hex')
+    runtime.app.identity.secret = randomBytes(32).toString('hex')
+    runtime.app.identity.previousSecret = ''
     runtime.integrations.mqtt.topicPrefix = `stupig/sync/qa-${randomBytes(8).toString('hex')}`
     const { db } = await import('@server/lib/db')
     pool = db

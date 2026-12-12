@@ -44,5 +44,6 @@ export interface AuthSendOtpInput {
 
 export interface AuthOtpCooldownInput {
   identity_token: string
+  legacy_otp_identity?: { uuid: string, issued: number }
   phone?: string
 }

@@ -79,5 +79,6 @@ describe('production SSR configuration', () => {
     expect(config.runtimeConfig?.public?.turnstile).toEqual({ siteKey: '' })
     expect(config.runtimeConfig?.public).not.toHaveProperty('max_content_encrypt_size_mb')
     expect(config.runtimeConfig?.public).not.toHaveProperty('JWT_SECRET')
+    expect(config.runtimeConfig?.public).not.toHaveProperty('IDENTITY_SECRET')
   })
 })
