@@ -18,6 +18,7 @@ In Chinese unfortunately :) But anyway, LLMs are always willing to help you.
 - [Swordoc 文档说明](docs/README.md)
 - [总体架构](docs/0_overall/1_architecture/DESIGN.md)
 - [开发、测试、部署与维护](docs/1_workflows/DESIGN.md)
+- [脚本目录与命令](docs/1_workflows/AGENT-DESIGN.md)
 - [文档编写与迁移进度](docs/AGENT.md)
 
 <!-- THIS IS A GOOD SECTION BEGIN -->

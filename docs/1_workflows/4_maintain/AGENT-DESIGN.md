@@ -6,7 +6,7 @@
 - 被权威文档引用：[SID#1.4.DESIGN](DESIGN.md)（OSS 权限配置、备份恢复与故障排查）；本文仍为非权威文档
 - 核对记录：本次源码基线、历史验收边界和旧资料去向见 [SID#1.4.AGENT](AGENT.md)
 
-日常命令入口与停写要求见 `SID#1.4.DESIGN`；本文补充专项操作。涉及生产写入、维护发布或代码回退时，按 `SID#1.3.DESIGN` 的流程执行。
+日常命令入口与停写要求见 `SID#1.4.DESIGN`。素材同步和开发档案清空的当前用法见[脚本索引](../AGENT-DESIGN.md#素材同步与开发档案清空)。本文补充专项操作。涉及生产写入、维护发布或代码回退时，按 `SID#1.3.DESIGN` 的流程执行。
 
 ## 运维工具的交付范围
 
@@ -137,6 +137,37 @@ docker compose --env-file .env.prod run --rm --no-deps \
 
 盘点工具只发 OSS GET 和数据库 SELECT，不删除对象、终止分片或提交清理任务。清单中的 `executable: false` 表示观察结果，候选年龄或分类不能直接作为删除依据。实现见[盘点入口](../../../scripts/storage/inventory.ts)和[扫描执行器](../../../scripts/storage/inventory-run.ts)。
 
+## 同步 OSS 静态素材
+
+在源码检出目录运行，沿用对应环境的 `.env.dev` 或 `.env.prod` 和应用 OSS 凭据。先核对对应环境策略已授权 `assets/*`。[更新静态素材的 OSS 权限](../0_setup/AGENT-DESIGN.md#更新静态素材的-oss-权限)
+
+| 环境 | 预览 | 执行同步 |
+| --- | --- | --- |
+| 开发 `stupig-static-dev.oss.tangenty.cn/assets/` | `pnpm storage:sync-assets:dev --dry-run` | `pnpm storage:sync-assets:dev` |
+| 生产 `stupig-static.oss.tangenty.cn/assets/` | `pnpm storage:sync-assets:prod --dry-run` | `pnpm storage:sync-assets:prod` |
+
+新增、改名或移除静态素材时，直接改 `public/assets/`。同步命令遍历该目录，沿用相对路径生成 `assets/` 对象键。预览列出待上传和待移除的对象键。执行需要启用桶版本控制，先校验上传结果，再给多余对象加删除标记，原版本的保留期沿用桶规则。同步期间避免其他进程同时写入同一前缀。[同步脚本](../../../scripts/storage/sync-assets.ts)
+
+普通发布和维护发布都在切换应用前运行 `pnpm storage:sync-assets:prod --keep-extra`，从本次发布提交上传素材，并保留旧版可能仍需读取的对象。要预览本次发布的上传范围，同加 `--dry-run --keep-extra`。旧版退出回退范围后，可按表中的预览和执行命令清理多余对象。`pnpm dev` 后台只读预览开发桶差异。 [普通发布](../../../.github/workflows/deploy.yml) · [维护发布](../../../.github/workflows/maintenance-deploy.yml)
+
+空清单会跳过 OSS 请求。非空清单的 `--dry-run` 只验证列举，以及已有对象的元数据读取权限。首次上传可先拿项目实际要发布的素材跑 `pnpm storage:sync-assets:dev --keep-extra`，再通过开发 ESA 分发地址读取，核对上传与回源。若同一终端此前做过专项盘点，运行同步前先解除盘点用户凭据的临时覆盖。
+
+命令同步 OSS 源站。ESA 上已缓存的旧图片如需立即更新，在 ESA 刷新预览列出的对应 URL。 [ESA 站点配置](../0_setup/AGENT-DESIGN.md#3-在-esa-准备分发和授权)
+
+### 静态资源盘点的清单来源
+
+日常审计使用当前应用镜像内的清单核对 `assets/` 对象是否存在、大小和 ACL 是否正确，并报告宽限期后的额外对象。开发服务和从源码启动的独立 worker 从当前检出目录生成清单。连接生产桶的独立 worker 须使用当前已发布的提交。[清单生成](../../../server/lib/oss-asset-manifest.ts) · [构建接线](../../../nuxt.config.ts)
+
+专项盘点按静态命名空间归类 `assets/`。全桶列举经过旧 `imgs/` 时跳过其对象、版本和分片，旧审计发现会关闭。旧前缀由维护者手工清理。对于曾包含旧前缀的专项盘点，使用新的输出目录重新开始。
+
+只查生产桶的素材版本、删除标记和未完成上传时，在注入生产盘点用户凭据的终端运行：
+
+```sh
+pnpm storage:inventory:prod --prefix assets/ --metadata-only --output .data/oss-inventory-prod-assets
+```
+
+需要进一步统计上传分片时再加 `--parts`，并使用新的输出目录。 [专项盘点凭据](#准备权限)
+
 ## 后台任务与日常存储审计
 
 先用 DESIGN 中的 `background:status:<env>` 查询持久状态，再结合目标应用／worker 日志。CLI 的 `process: null` 正常；它拿不到另一个进程的内存统计，应用状态也不是集群总览。加 `--storage-findings` 返回当前目标前 100 个未关闭异常。
@@ -153,7 +184,8 @@ docker compose --env-file .env.prod run --rm --no-deps \
 | `public_object` | 核对对象 ACL 并恢复 private，随后复查真实读取权限 |
 | `invalid_reference` | 查明 key／命名空间及引用来源，不猜测改写 |
 | `orphan_candidate` | 核对任务、尝试、迁移 pin 和其他归属，候选不等于获准删除 |
-| `unregistered_static`、`unmanaged_object` | 确认所属业务；合法静态图标补 `app.storageAudit.staticKeys`，其他命名空间交原业务处理 |
+| `unregistered_static` | 对照当前发布提交的 `public/assets/`。确认对象是否仍供旧版回退使用，或需要补入目录并重新发布 |
+| `unmanaged_object` | 确认所属业务，按该命名空间的操作流程处理 |
 | `retired_object_present` | 查迟到写入及退役回执，保留精确对象身份 |
 
 修复后由完整扫描和异常复查更新状态，不手改游标或完成标志。403、超时等不按对象缺失处理。默认关闭的 `orphanCleanup` 仅对符合规则的 Content 不可变对象工作，启用前保留一至两周观察期，核对至少两个连续完整周期及对象身份；通过既有退役通道软删除并完成 ESA 刷新，不永久清除历史版本。详细保护与清理机制见 [SID#2.5.AGENT-DESIGN 的存储审计](../../2_domains/5_operations/AGENT-DESIGN.md#存储审计)。
@@ -164,22 +196,22 @@ docker compose --env-file .env.prod run --rm --no-deps \
 
 `db:dump:dev`／`db:dump:prod` 的后缀表示来源数据库，输出都用于开发样本。工具替换手机号、用户密码列和 IPv4。所有样本账号使用同一个开发密码，包括原本未设置密码的账号。正文、对象信息与历史恢复材料仍可能敏感，须受控保存。导出参数及容器选择见 DESIGN，实现见[样本导出](../../../scripts/db/export-sample.ts)。
 
-`content:reset:dev` 默认只盘点。核对数据库和开发桶，停止应用及其他写入者，保存需要的开发数据后再加 `--apply`。工具限定 development、本机数据库和独立开发桶。
+用 `pnpm content:reset:dev --dry-run` 只读盘点。核对数据库和开发桶，停止应用及其他写入者，保存需要的开发数据后，运行 `pnpm content:reset:dev` 执行清空。工具限定 development、本机数据库和独立开发桶。 [命令行约定](../../0_overall/AGENT-DESIGN.md#命令行约定)
 
 默认只根据数据库记录推导对象。重建数据库后记录已经丢失，要加 `--all-content-objects`，额外扫描 `content/` 和 `content-upload/` 下的当前对象与未完成上传：
 
 ```powershell
+pnpm content:reset:dev --dry-run --all-content-objects
 pnpm content:reset:dev --all-content-objects
-pnpm content:reset:dev --apply --all-content-objects
 ```
 
-`--apply` 会清掉开发库的档案、草稿、任务等 `content_` 表数据，并推进标题命名空间的版本。工具先把记录写入 `.nuxt/content-reset/`，提交数据库事务后才清理对象。看到 `database-cleared` 后若对象清理中断或失败，用输出中的记录续跑：
+执行时会清掉开发库的档案、草稿、任务等 `content_` 表数据，并推进标题命名空间的版本。工具先把记录写入 `.nuxt/content-reset/`，提交数据库事务后才清理对象。看到 `database-cleared` 后若对象清理中断或失败，用输出中的记录续跑：
 
 ```powershell
 pnpm content:reset:dev '--manifest=.nuxt/content-reset/替换为记录文件名.json'
 ```
 
-阿里云对象走软删除，历史版本按桶策略保留。清理完成后，重复同范围的只读盘点，确认 `tracked_objects` 为 `0`。[开发重置](../../../scripts/content/reset-dev.ts)
+阿里云对象走软删除，历史版本按桶策略保留。清理完成后，加 `--dry-run` 重复同范围的只读盘点，确认 `tracked_objects` 为 `0`。[开发重置](../../../scripts/content/reset-dev.ts)
 
 ## 备份与恢复
 

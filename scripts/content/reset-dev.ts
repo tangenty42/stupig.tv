@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 import { load_config, runtime_config } from '@config/loader'
 import { create_aliyun_oss } from '@server/lib/aliyun-oss'
 import { abort_multipart_upload, delete_object, list_multipart_uploads, list_objects } from '@server/lib/storage'
@@ -78,7 +79,7 @@ export function reset_image_attempt_objects(row: { id: string, job_id: string, d
   return reset_attachment_objects({ ... row, original_key: image_original_key(row.job_id, row.id) })
 }
 
-/** Explicit apply; write a resumable manifest before deleting development rows. */
+/** Write a resumable manifest before deleting development rows. */
 export async function reset_development_content(apply: boolean, all_content_objects = false) {
   const config = runtime_config()
   const production = load_config({ ... process.env, NODE_ENV: 'production', NUXT_OTP_DEBUG: 'false', NUXT_CAPTCHA_DEBUG: 'false' })
@@ -239,10 +240,25 @@ async function cleanup_manifest(path: string) {
     process.exitCode = 1
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const manifest = process.argv.find(value => value.startsWith('--manifest='))?.slice('--manifest='.length)
-  if (manifest)
-    await cleanup_manifest(resolve(manifest))
-  else
-    await reset_development_content(process.argv.includes('--apply'), process.argv.includes('--all-content-objects'))
+export async function reset_development_content_main(args = process.argv.slice(2)) {
+  const { values } = parseArgs({ args, options: {
+    'dry-run': { type: 'boolean' },
+    'all-content-objects': { type: 'boolean' },
+    'manifest': { type: 'string' },
+    'help': { type: 'boolean' },
+  } })
+  if (values.help) {
+    console.log('pnpm content:reset:dev [--dry-run] [--all-content-objects]\nDefault: clear the development Content database and clean up its objects. --dry-run: inventory only.\npnpm content:reset:dev --manifest=<file> resumes object cleanup.')
+    return
+  }
+  if (values.manifest !== undefined) {
+    assert.ok(values.manifest.trim(), '--manifest requires a nonempty path')
+    assert.ok(! values['dry-run'] && ! values['all-content-objects'], '--manifest is only for resuming object cleanup')
+    await cleanup_manifest(resolve(values.manifest))
+    return
+  }
+  await reset_development_content(! values['dry-run'], values['all-content-objects'])
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  await reset_development_content_main()

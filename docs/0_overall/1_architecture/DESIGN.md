@@ -168,6 +168,8 @@ flowchart TB
 | `migrations/` | 数据结构构建、迁移 |
 | `scripts/` 与 `.github/workflows/` | 开发、构建、发布、维护自动化 |
 | `tests/` 及 `*.test.*` 测试文件 | 锚定源码行为、逻辑 |
+| `public/imgs/` | 站内静态素材 |
+| `public/assets/` | 经 OSS 分发的静态素材 |
 
 ### 前端
 

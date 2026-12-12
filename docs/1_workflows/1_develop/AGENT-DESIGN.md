@@ -82,6 +82,8 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml ps
 
 `pnpm dev` 另起子进程只读检查开发 ESA 的活动版本、路由及非机密变量，不阻塞 Nuxt。优先比较源码摘要；旧版本缺少摘要时尝试在线源码，或对应同一目标和活动版本的本机发布记录；证据不足会提示无法核对。权限或网络异常先用 `pnpm esa:deploy:dev --check` 排查，需要更新时才执行 `pnpm esa:deploy:dev`。只读检查无法比较加密密钥，仍以真实附件读取验收为准。
 
+同一子进程以 `--dry-run` 预览 `public/assets/` 与开发 OSS 的差异。需要上传时手动执行 `pnpm storage:sync-assets:dev`。[同步 OSS 静态素材](../4_maintain/AGENT-DESIGN.md#同步-oss-静态素材)
+
 实现入口：[隧道启动器](../../../scripts/dev/frp.ts)、[通道配置](../../../scripts/dev/auth-config.ts)、[ESA 提示](../../../scripts/dev/esa-notice.ts)。
 
 ## 配置实际从哪里来

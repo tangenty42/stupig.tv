@@ -29,7 +29,7 @@ function fixture(enabled = true) {
   const enqueue = vi.fn(async () => {})
   const options = storage_audit_config_schema.parse({ enabled: true, sweepIntervalSeconds: 30, cycleIntervalSeconds: 86400,
     retrySeconds: 300, leaseSeconds: 300, batchSize: 25, batchBudgetMs: 15000, orphanGraceSeconds: 604800,
-    staticKeys: [], orphanCleanup: { enabled } })
+    orphanCleanup: { enabled } })
   const service = create_orphan_cleanup(pool, storage, { bucket: 'test', endpoint: 'https://oss.example.test' }, options, enqueue)
   return { service, connection, storage, enqueue, state, execute, options, candidate }
 }

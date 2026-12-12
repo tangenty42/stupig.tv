@@ -9,8 +9,9 @@
 | 场景 | 怎么做 | 说明 |
 | --- | --- | --- |
 | 首次配置或换机 | `pnpm dev:cert --install` | 本机生成并信任开发 CA 及 `localhost` 证书 |
-| 启动 | `pnpm dev` | 数据库没有表时会自动执行当前基线及其后的迁移；基线已包含的历史迁移不会重复执行；已有表的库不会自动迁移（只提示或报错），手动执行方式见下；会检查开发 ESA 函数的活动版本、路由和非机密配置等是否正确，若不正确需手动发布，见下 |
+| 启动 | `pnpm dev` | 数据库没有表时会自动执行当前基线及其后的迁移；基线已包含的历史迁移不会重复执行；已有表的库不会自动迁移（只提示或报错），手动执行方式见下；会检查开发 ESA 函数的活动版本、路由和非机密配置等是否正确，若不正确需手动发布，见下；也会在后台只读预览开发 OSS 素材差异，需要同步时见下 |
 | 发布开发 ESA 函数 | 先跑 `pnpm esa:deploy:dev --check` 检查，需要更新时再跑 `pnpm esa:deploy:dev` | 等开发授权回调就绪后执行 |
+| 同步开发 OSS 素材 | `pnpm storage:sync-assets:dev --dry-run` 预览，`pnpm storage:sync-assets:dev` 执行 | 将 `public/assets/` 同步到开发桶的 `assets/`，并软删除该前缀下多余的对象 |
 | 停止 | `Ctrl` + `C` | 只停 Nuxt、代理和 frpc；Docker 依赖继续运行 |
 | 停掉 Docker 依赖 | `pnpm dev:stop` | 只停 Docker 依赖，数据卷保留 |
 | 只调 Nuxt | `pnpm dev:app` | 不启动 Docker 与隧道 |
@@ -20,6 +21,7 @@
 
 | 场景 | 怎么做 | 注意 |
 | --- | --- | --- |
+| 改了 ESA 函数 / OSS 素材 | 见上文『日常』场景 ||
 | 改公开业务参数 | 改 `config/app-settings.yaml`，`pnpm settings:generate` | 不要手改生成文件（`*.generated.ts`） |
 | 改部署配置 | 改 `config/shared.yaml` / `dev.yaml` / `prod.yaml`；本机临时覆盖用 `config/local.yaml` | 禁止密钥写进 YAML |
 | 改环境变量 | 直接改 `.env.dev`（或 `.env.prod`） | 见下文 |

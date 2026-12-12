@@ -1,3 +1,4 @@
+import type { OssAsset } from '@server/lib/oss-asset-manifest'
 import type { SQLInputValue } from 'node:sqlite'
 import type { AuditPool } from './repository'
 import { DatabaseSync } from 'node:sqlite'
@@ -10,7 +11,7 @@ vi.mock('@config/loader', () => ({ runtime_config: () => ({ aliyun: { oss: desti
 vi.mock('@server/lib/db', () => ({ db: { getConnection } }))
 const { create_storage_auditor, get_storage_audit_findings } = await import('./service')
 const options = { enabled: true, sweepIntervalSeconds: 30, cycleIntervalSeconds: 86400, retrySeconds: 300,
-  leaseSeconds: 300, batchSize: 100, batchBudgetMs: 15000, orphanGraceSeconds: 86400, staticKeys: [] as string[] }
+  leaseSeconds: 300, batchSize: 100, batchBudgetMs: 15000, orphanGraceSeconds: 86400 }
 
 it('counts and pages open findings in the configured bucket, filtered by any selected kind', async () => {
   using db = new DatabaseSync(':memory:')
@@ -47,7 +48,7 @@ it('counts and pages open findings in the configured bucket, filtered by any sel
 })
 
 /** In-memory infrastructure boundary; the real repository and scanner run together. */
-function fixture(override = {}) {
+function fixture(override = {}, assets: readonly OssAsset[] = []) {
   const state = {
     target: { destination_id: '', cycle_id: '', phase: 'completed', row_cursor: 0, role_cursor: 0, object_cursor: null as string | null,
       cycle_started_at: new Date(), references_checked: 0, objects_checked: 0, last_error_code: null as string | null },
@@ -141,18 +142,18 @@ function fixture(override = {}) {
     }),
     find_object: vi.fn(async (key: string) => state.cloud.find(x => x.key === key) ?? null),
   }
-  const auditor = create_storage_auditor(pool, storage, destination, { ... options, ... override })
+  const auditor = create_storage_auditor(pool, storage, destination, { ... options, ... override }, assets)
   const add = (key: string, size = 3, modified_at = new Date('2020-01-01')) => state.cloud.push({ key, size, modified_at })
   const open = () => state.findings.filter(x => ! x.resolved).map(x => [x.key, x.kind])
   return { state, pool, storage, auditor, add, open }
 }
 
 describe('bucket reconciliation', () => {
-  it('checks every attachment role, avatars and configured static assets, without downloading bodies', async () => {
-    const f = fixture({ staticKeys: ['imgs/logo.svg'] })
+  it('checks every attachment role, avatars and static assets from the release manifest, without downloading bodies', async () => {
+    const f = fixture({}, [{ key: 'assets/logo.svg', size: 3 }])
     f.state.files.push({ id: 1, object_key: 'content/att/a', original_key: 'content/att/original', display_key: 'content/att/webp', fallback_key: 'content/att/jpeg', file_size: 3 })
     f.state.users.push({ id: 1, avatar_file: '1.png' })
-    for (const key of ['content/att/a', 'content/att/original', 'content/att/webp', 'content/att/jpeg', 'avatar/1.png', 'imgs/logo.svg']) f.add(key)
+    for (const key of ['content/att/a', 'content/att/original', 'content/att/webp', 'content/att/jpeg', 'avatar/1.png', 'assets/logo.svg']) f.add(key)
     await f.auditor.sweep()
     expect(f.state.target.phase).toBe('completed')
     expect(f.state.target.references_checked).toBe(6)
@@ -172,13 +173,17 @@ describe('bucket reconciliation', () => {
   })
 
   it('reports missing, wrong-size and public objects while retaining error distinctions', async () => {
-    const f = fixture()
+    const f = fixture({}, [{ key: 'assets/wrong.svg', size: 50 }, { key: 'assets/missing.svg', size: 10 }])
     f.state.files.push({ id: 1, object_key: 'content/att/wrong', original_key: 'content/att/missing', file_size: 99 })
     f.add('content/att/wrong')
+    f.add('assets/wrong.svg')
     f.storage.get_object_access.mockResolvedValue('public-read' as 'private')
     await f.auditor.sweep()
-    expect(f.open()).toEqual(expect.arrayContaining([['content/att/wrong', 'size_mismatch'], ['content/att/wrong', 'public_object'], ['content/att/missing', 'missing_object']]))
-    const denied = fixture({ staticKeys: ['imgs/logo.svg'] })
+    expect(f.open()).toEqual(expect.arrayContaining([
+      ['content/att/wrong', 'size_mismatch'], ['content/att/wrong', 'public_object'], ['content/att/missing', 'missing_object'],
+      ['assets/wrong.svg', 'size_mismatch'], ['assets/wrong.svg', 'public_object'], ['assets/missing.svg', 'missing_object'],
+    ]))
+    const denied = fixture({}, [{ key: 'assets/logo.svg', size: 3 }])
     denied.storage.head_object.mockRejectedValue(Object.assign(new Error('signed credentials must not leak'), { status: 403 }))
     await expect(denied.auditor.sweep()).rejects.toThrow('storage_audit_failed')
     expect(denied.open()).toEqual([])
@@ -188,14 +193,26 @@ describe('bucket reconciliation', () => {
 
   it('protects tracked work, applies the grace period and distinguishes unknown static prefixes', async () => {
     const f = fixture()
-    for (const key of ['content/att/live-task', 'content/att/young', 'content/att/orphan', 'avatar/unused.png', 'imgs/extra.svg', 'other/file', 'content/att/retired', 'folder/']) f.add(key, key === 'folder/' ? 0 : 3)
+    for (const key of ['content/att/live-task', 'content/att/young', 'content/att/orphan', 'avatar/unused.png', 'assets/extra.svg', 'other/file', 'content/att/retired', 'folder/']) f.add(key, key === 'folder/' ? 0 : 3)
     f.state.cloud.find(x => x.key.endsWith('/young'))!.modified_at = new Date()
     f.state.tracked.add('content/att/live-task')
     f.state.retired.add('content/att/retired')
     f.state.tracked.add('content/att/retired')
     await f.auditor.sweep()
-    expect(f.open()).toEqual(expect.arrayContaining([['content/att/orphan', 'orphan_candidate'], ['avatar/unused.png', 'orphan_candidate'], ['imgs/extra.svg', 'unregistered_static'], ['other/file', 'unmanaged_object'], ['content/att/retired', 'retired_object_present']]))
+    expect(f.open()).toEqual(expect.arrayContaining([['content/att/orphan', 'orphan_candidate'], ['avatar/unused.png', 'orphan_candidate'], ['assets/extra.svg', 'unregistered_static'], ['other/file', 'unmanaged_object'], ['content/att/retired', 'retired_object_present']]))
     expect(f.open()).toHaveLength(5)
+  })
+
+  it('skips old imgs objects and closes their findings without reading them', async () => {
+    const f = fixture()
+    f.add('imgs/old.svg')
+    f.state.findings.push({ id: 1, key: 'imgs/old.svg', kind: 'unregistered_static', cycle: 'prior', resolved: false })
+    await f.auditor.sweep()
+    expect(f.open()).toEqual([])
+    expect(f.state.findings[0]!.resolved).toBe(true)
+    expect(f.state.target.objects_checked).toBe(0)
+    expect(f.storage.find_object).not.toHaveBeenCalled()
+    expect(f.storage.head_object).not.toHaveBeenCalled()
   })
 
   it('checkpoints a partial page, resumes after restart and does not overlap another owner', async () => {
@@ -217,7 +234,7 @@ describe('bucket reconciliation', () => {
   })
 
   it('fences late HEAD results after a lease expires and keeps the cursor unchanged', async () => {
-    const f = fixture({ staticKeys: ['imgs/logo.svg'] })
+    const f = fixture({}, [{ key: 'assets/logo.svg', size: 3 }])
     f.state.target.phase = 'static'
     f.storage.head_object.mockImplementation(async () => {
       f.state.expired = true

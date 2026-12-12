@@ -22,6 +22,7 @@
 - 人类先前要求归档旧资料，随后明确将总体架构与领域业务细节分开，并继续将运行与维护设施合并为一个板块。
 - 人类要求将总体 DESIGN 草案中的领域实现与工程流程细节下放，随后将授权回调的环境差异独立成图，采用简洁的 flowchart 表达。
 - [SID#1.DESIGN](1_workflows/DESIGN.md)：工作流程总览及五个阶段的 DESIGN 均已标为 DONE，各阶段的 AGENT-DESIGN 保存操作，AGENT 保存记录及旧章节去向。
+- [SID#1.AGENT-DESIGN](1_workflows/AGENT-DESIGN.md)：脚本目录、常用维护命令和各阶段操作入口。
 - `SID#README` 定义带 `SID#` 前缀的标识和固定文档头；正文按主题组织。本文件继续记录精确到秒、带时区的核对基线。
 
 ## 目前实现

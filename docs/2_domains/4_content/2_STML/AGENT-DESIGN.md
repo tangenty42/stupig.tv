@@ -40,7 +40,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 `<file-card>` 用附件路径显示文件或文件夹卡片，可带图注。为兼容已有 STML，空内容的 `<link-card src="att://…">` 也可显示附件卡片，有内容时渲染为链接条。`<story-card>` 显示档案摘要，可带图注。`<image-card>` 在图片下显示作者写的图注。[正文投影](../../../../server/shared/content-html-view.ts) · [卡片渲染](../../../../app/components/MyContent/Html/Preview.vue)
 
-`<iframe-card>` 与档案引用卡共用 `CardFrame` 的品牌标条。调用方传入名称、配色和图标插槽，`CardFrame` 负责排版。嵌入地址规则同时登记品牌名称、图标和配色。B 站使用旧版白色字标，两种主题下标条均为 `#fb7299`，名称用白色。视频卡的标条仅展示品牌信息，交互由播放器控件和图注链接各自处理。[地址与品牌规则](../../../../packages/stml/src/urls.ts) · [品牌标条](../../../../app/components/MyContent/Html/CardBrand.vue)
+`<iframe-card>` 与档案引用卡共用 `CardFrame` 的品牌标条。调用方传入名称、配色和图标插槽，`CardFrame` 负责排版。嵌入地址规则同时登记品牌名称、图标和配色。B 站旧版字标由 Nuxt Icon 内联，填充色跟随标条的 CSS `color`。两种主题下标条均为 `#fb7299`，名称和字标均为白色。视频卡的标条仅展示品牌信息，交互由播放器控件和图注链接各自处理。[地址与品牌规则](../../../../packages/stml/src/urls.ts) · [品牌标条](../../../../app/components/MyContent/Html/CardBrand.vue)
 
 普通链接条在作者写的内容右侧显示跳转箭头。目标为 `content://档案标题` 的 `<link-card>` 也使用普通链接条，空内容时显示解析后的档案地址。空的外部链接用目标地址作标签。链接条嵌套时，每层的箭头打开该层的目标。
 

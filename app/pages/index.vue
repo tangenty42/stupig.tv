@@ -15,7 +15,8 @@
           </div>
         </div>
       </div>
-      <div class="band mt-20 lg:mt-12" :style="{ '--band-mask-url': `url('${static_url('/imgs/good!.svg')}')` }">
+      <div class="band mt-20 text-blue-400 lg:mt-12 dark:text-gray-500">
+        <MyIcon name="stupig:good" mode="css" class="band-texture" />
         <div class="home-source h-full w-full flex flex-col pt-8 pb-24 text-xl text-slate-600/80 dark:text-slate-400/80">
           <div class="self-center text-[80%] text-slate-600/60 dark:text-slate-400/50 flex items-center gap-2">
             <MySpacedText text="我们来自" />
@@ -37,7 +38,7 @@
       </div>
     </div>
     <div class="card-x-super-pro-max flex flex-col items-center gap-4">
-      <img class="max-w-lg dark:invert" :src="static_url('/imgs/whats_up.svg')" alt="Stupig Chant">
+      <MyIcon name="stupig:whats-up" mode="svg" class="h-auto w-full max-w-lg text-black dark:text-white" role="img" aria-label="Stupig Chant" :aria-hidden="false" />
       <NuxtLink class="link" to="/contact">
         联系我们这帮『全能型人才』📞
       </NuxtLink>
@@ -49,8 +50,6 @@
 </template>
 
 <script setup lang="ts">
-const static_url = useStaticUrl()
-
 const archive_emoji = useState('home_archive_emoji', () => random_emoji())
 const emoji_normal_rate = 1 / 100
 const emoji_hover_rate = 1 / 500
@@ -111,12 +110,11 @@ onUnmounted(() => clearTimeout(emoji_timer))
   .band {
     position: relative;
   }
-  .band::before {
-    @apply content-[''] absolute inset-y-0 -left-[100vw] w-[200vw] -z-[233]
-      bg-gradient-to-t from-blue-400/10 dark:from-gray-500/5 to-transparent to-80%;
-    mask: var(--band-mask-url);
-    mask-repeat: repeat-x;
-    mask-position: center;
+  .band-texture {
+    @apply pointer-events-none absolute inset-y-0 -left-[100vw] h-auto w-[200vw] -z-[233] bg-transparent
+      bg-gradient-to-t from-current to-transparent to-80% opacity-10 dark:opacity-5;
+    /* Nuxt Icon provides the bundled SVG as --svg. Repeat it across the band. */
+    mask: var(--svg, linear-gradient(transparent, transparent)) center repeat-x;
   }
 
   @media (max-width: 47.999rem), (max-width: 63.999rem) and (max-height: 31rem) {

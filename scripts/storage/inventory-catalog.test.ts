@@ -23,7 +23,7 @@ it('retains registered uploads by exact key and upload ID, including terminal at
 it('retains static namespaces without database work and caches a reference across versions', async () => {
   const execute = vi.fn().mockResolvedValue([[{ expected_size: 123 }]])
   const catalog = create_inventory_catalog({ execute } as unknown as Pick<Pool, 'execute'>, { bucket: 'bucket', endpoint: 'https://oss.test' })
-  expect(await catalog('imgs/private.svg')).toBe('static_namespace')
+  expect(await catalog('assets/private.svg')).toBe('static_namespace')
   expect(execute).not.toHaveBeenCalled()
   expect(await catalog('content/att/file')).toBe('reference')
   expect(await catalog('content/att/file')).toBe('reference')

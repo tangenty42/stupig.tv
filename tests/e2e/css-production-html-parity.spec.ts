@@ -549,7 +549,7 @@ test('HTML iframe cards keep the same 16:9 frame with a centered unavailable pla
     await expect(brand.locator('.card-brand-out')).toHaveCount(0)
     await expect(brand).toHaveCSS('background-color', 'rgb(251, 114, 153)')
     await expect(brand).toHaveCSS('color', 'rgb(255, 255, 255)')
-    await expect.poll(() => brand.locator('img').evaluate(logo => (logo as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => brand.locator('svg.card-brand-logo path').first().evaluate(logo => (logo as SVGGraphicsElement).getBBox().width)).toBeGreaterThan(0)
     await expect(frame).toHaveAttribute('aria-busy', 'true')
     await expect(frame.locator('.image-loading-mask')).toBeVisible()
     loading_geometry = await measure_player()

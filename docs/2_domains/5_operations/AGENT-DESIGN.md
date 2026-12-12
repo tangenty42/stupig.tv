@@ -73,7 +73,7 @@
 | `public_object` | 对象 ACL 是公开读或公开读写 |
 | `invalid_reference` | 引用的键不在允许的前缀下，或含非法字符、`.`/`..` 段、超过 1024 字节 |
 | `orphan_candidate` | 对象没有任何引用，且超过宽限期 |
-| `unregistered_static` | `imgs/` 下不在 `staticKeys` 清单里的对象 |
+| `unregistered_static` | `assets/` 下超出宽限期、且不在当前应用素材清单里的对象 |
 | `unmanaged_object` | 不在任何受管前缀下的对象 |
 | `retired_object_present` | 已登记退役但仍在存储里的对象 |
 
@@ -218,7 +218,6 @@ tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制�
 | `app.contentSync` | 周期 1 s、每轮 50 条、租约 30 s、确认超时 10 s、退避 5 s 起至 300 s | outbox 投递 |
 | `app.storageAudit` | 周期 30 s、一轮间隔 86400 s、出错重试 300 s、租约 300 s、每批 25 项 15 s、孤儿宽限 604800 s | 存储审计 |
 | `app.storageAudit.orphanCleanup` | 关闭；最少 2 次、最短 604800 s | 孤儿清理 |
-| `app.storageAudit.staticKeys` | 11 个 `imgs/` 下的文件 | 登记过的静态资源 |
 | `integrations.mqtt` | QoS 1、`stupig/sync`、`stupig/draft-sync`、断线队列 100 条 | 通知 |
 
 各扫描自己的周期和批量见所属业务目录。上述数值以 [shared.yaml](../../../config/shared.yaml) 为准。

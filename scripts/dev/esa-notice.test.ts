@@ -10,7 +10,9 @@ it('starts the read-only notice in a child that can be stopped independently', (
   spawn.mockReturnValueOnce(child)
   const env = { NODE_ENV: 'development', DEV_TEST: 'selected-env' }
   const stop = start_dev_esa_notice(env)
-  expect(spawn).toHaveBeenCalledWith(process.execPath, expect.arrayContaining(['--import', 'tsx']), expect.objectContaining({ env, windowsHide: true }))
+  expect(spawn).toHaveBeenCalledWith(process.execPath, expect.arrayContaining(['--import', 'tsx']), expect.objectContaining({
+    env: expect.objectContaining({ ... env, TSX_TSCONFIG_PATH: expect.stringMatching(/scripts[/\\]tsconfig\.json$/) }), windowsHide: true,
+  }))
   stop()
   expect(child.kill).toHaveBeenCalledOnce()
 })

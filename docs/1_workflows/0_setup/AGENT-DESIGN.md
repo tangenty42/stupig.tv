@@ -21,7 +21,7 @@
 
 ## 2. 在 OSS 建桶
 
-1. 在 OSS 控制台分别建一个开发桶和生产桶，访问权限选「私有」，开启「阻止公共访问」和「版本控制」。现有两桶都在深圳，开发是 `stupig-static-dev`，生产是 `stupig-static`。每个桶内的 `content/att/` 放档案附件，`imgs/` 和 `avatar/` 放站点图片和头像。对象 ACL 保持私有，公开图片经 ESA 访问。
+1. 在 OSS 控制台分别建一个开发桶和生产桶，访问权限选「私有」，开启「阻止公共访问」和「版本控制」。现有两桶都在深圳，开发是 `stupig-static-dev`，生产是 `stupig-static`。桶内 `content/att/` 放档案附件，`assets/` 放需要通过 OSS 发布的静态素材，`avatar/` 放头像。对象 ACL 保持私有，公开素材经 ESA 读取。应用内联 SVG 放在仓库的 `public/imgs/`。
 2. 配置附件直传的 CORS 规则。在 OSS 控制台选中目标桶，进入『数据安全 → 跨域设置』。新桶点『创建规则』。已有开发桶编辑原规则，把来源 `http://localhost:3042` 替换为 `https://localhost:3042`。来源填上传页面的协议、主机和端口；自定义了 `APP_PORT` 时填实际端口。[阿里云 OSS 跨域设置](https://help.aliyun.com/zh/oss/user-guide/configure-cross-origin-resource-sharing/)
 
    | 控制台字段 | 开发桶 `stupig-static-dev` | 生产桶 `stupig-static` |
@@ -68,6 +68,26 @@
 3. 核对权限范围。OSS 对象读写限于本环境的业务前缀，列举对象和未完成上传的元数据则覆盖本桶；策略拒绝非 HTTPS 请求，并对 `content/att/*` 拒绝公共 ACL 和永久删除历史版本。ESA 缓存用户只能刷新、预热及查询配额，不能改 DNS、规则或函数；发布用户能上传代码、设置变量和发布，不能新建函数或修改路由；短信用户只负责验证码发送和核验。具体动作以各 JSON 为准。
 4. 两套 ESA 缓存凭据都能操作整个共用站点的缓存，两套发布凭据都能操作账号内相应的函数发布接口。独立用户用于区分使用方和轮换密钥；发布时由工具核对实际站点、域名和函数。
 5. **盘点策略。** 专项盘点需要查询历史版本、生命周期及额外的分片元数据时，单独建 `stupig-oss-inventory-{dev,prod}` 用户并绑定 [开发盘点策略](../../../config/ram/stupig-oss-inventory-dev-readonly.json) 或 [生产盘点策略](../../../config/ram/stupig-oss-inventory-prod-readonly.json)，不绑到应用用户上。接手时如果发现应用用户挂了盘点策略，解绑后确认业务不受影响。旧 ACR 的备用 RAM 策略和用户见 [历史盘点](../../../config/ram/CLOUD-AUDIT-2026-11-09.md)。现行镜像交付凭据见第 8 节。
+
+### 更新静态素材的 OSS 权限
+
+沿用两个 OSS 应用用户和现有 AccessKey。用 RAM 管理员登录控制台，在「权限管理 → 权限策略」选中同名自定义策略，在「策略内容」用 JSON 编辑器提交新版并确认它是默认版本。已有用户的策略绑定会继续生效。 [修改自定义策略](https://www.alibabacloud.com/help/en/ram/modify-the-document-and-description-of-a-custom-policy) · [核对默认版本](https://www.alibabacloud.com/help/en/ram/manage-custom-policy-versions)
+
+| 环境 | OSS 应用用户 | 策略文件 | 新前缀 |
+| --- | --- | --- | --- |
+| 开发 | `stupig-oss-dev` | [stupig-oss-app-dev-access.json](../../../config/ram/stupig-oss-app-dev-access.json) | `stupig-static-dev/assets/*` |
+| 生产 | `stupig-oss-prod` | [stupig-oss-app-prod-access.json](../../../config/ram/stupig-oss-app-prod-access.json) | `stupig-static/assets/*` |
+
+现行 JSON 将 `StaticAssets` 内的 `imgs/*` 换成 `assets/*`。仍运行旧审计的环境如果需要先上传新素材，在现有策略的 `StaticAssets.Resource` 临时同时保留两个前缀。等应用上线跳过旧 `imgs/` 的版本，再应用上表完整 JSON。若切换版本的 `public/assets/` 为空，同步会跳过，可在应用切换后直接应用最终 JSON。
+
+| 用途 | 现有授权 |
+| --- | --- |
+| 同步预览 | 桶级 `oss:ListObjects`，以及 `assets/*` 的 `oss:GetObject`，用于列举和读取当前对象的元数据 |
+| 上传素材 | 桶级 `oss:GetBucketVersioning`，以及 `assets/*` 的 `oss:PutObject` 和 `oss:PutObjectAcl`，用于校验可恢复性和写入私有对象 |
+| 清理多余对象 | `assets/*` 的 `oss:PutObjectAcl` 和 `oss:DeleteObject`，在已启用版本控制的桶里为当前对象加删除标记 |
+| 运行时审计 | 桶级 `oss:ListObjects`，以及 `assets/*` 的 `oss:GetObject` 和 `oss:GetObjectAcl` |
+
+首次同步非空 `public/assets/` 前，确认运行该命令的身份已取得新前缀授权。专项盘点仍使用第 5 步的独立只读身份。通过 ESA 读取由现有私有回源角色负责。 [OSS API 权限表](https://www.alibabacloud.com/help/en/oss/user-guide/authorization-syntax-and-elements) · [素材同步与盘点命令](../4_maintain/AGENT-DESIGN.md#同步-oss-静态素材)
 
 ## 5. 开通短信和图形验证
 

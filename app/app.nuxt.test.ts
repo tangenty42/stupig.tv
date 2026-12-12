@@ -87,7 +87,7 @@ it('hides the logo link at full collapse and restores it at the top', async () =
     NuxtPage: true, MyAccountAuthDialog: true, Toast: true, ConfirmPopup: true, MyIcon: true,
   } } })
   wrappers.push(wrapper)
-  const logo = wrapper.findAll('a').find(link => link.find('img[alt="Stupig Logo"]').exists())!
+  const logo = wrapper.get('a[aria-label="Stupig Logo"]')
   for (const scroll_y of [0, 40, 80, 0]) {
     vi.stubGlobal('scrollY', scroll_y)
     window.dispatchEvent(new Event('scroll'))

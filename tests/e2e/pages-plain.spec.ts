@@ -18,14 +18,21 @@ test('the home page hydrates cleanly, follows the theme, and connects the archiv
     expect(mismatches).toEqual([])
   })
 
-  await test.step('the chant image is inverted only in dark mode', async () => {
+  await test.step('the inline chant and tiled watermark follow the theme', async () => {
     const chant = page.getByRole('img', { name: 'Stupig Chant', exact: true })
+    const texture = page.locator('.band-texture')
+    await expect.poll(() => chant.locator('path').first().evaluate(element => (element as SVGGraphicsElement).getBBox().width)).toBeGreaterThan(0)
+    await expect(texture).toHaveCSS('mask-image', /^url\(["']?data:image\/svg\+xml/)
+    await expect(texture).toHaveCSS('mask-repeat', /^(?:repeat-x|repeat no-repeat)$/)
+    await expect(texture).toHaveCSS('background-image', /^linear-gradient/)
     const is_dark = () => page.evaluate(() => document.documentElement.classList.contains('dark'))
     const started_dark = await is_dark()
-    await expect(chant).toHaveCSS('filter', started_dark ? 'invert(1)' : 'none')
+    await expect(chant).toHaveCSS('color', started_dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)')
+    await expect(texture).toHaveCSS('opacity', started_dark ? '0.05' : '0.1')
     await page.getByRole('button', { name: '切换浅色 / 深色模式', exact: true }).click()
     await expect.poll(is_dark).toBe(! started_dark)
-    await expect(chant).toHaveCSS('filter', started_dark ? 'none' : 'invert(1)')
+    await expect(chant).toHaveCSS('color', started_dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)')
+    await expect(texture).toHaveCSS('opacity', started_dark ? '0.1' : '0.05')
   })
 
   await test.step('the archive entry leads to the archive list', async () => {

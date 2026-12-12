@@ -17,7 +17,7 @@ export const archiveIframeProviders = [
     id: 'bilibili',
     srcPrefix: 'https://player.bilibili.com/player.html',
     title: '哔哩哔哩',
-    icon: '/imgs/bilibili-wordmark.svg',
+    icon: 'stupig:wordmarks-bilibili',
     color: { light: '#fb7299', dark: '#fb7299', ink: '#fff' },
   },
 ] as const
