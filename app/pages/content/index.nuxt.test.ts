@@ -48,8 +48,8 @@ it('renders the pinned pill before ordinary labels and shows the public count on
   expect(badges.map(badge => badge.text())).toEqual(['置顶', 'food'])
   expect(badges[0]?.get('[data-icon]').attributes('data-icon')).toBe('lucide:pin')
   expect(card.get('.story-card-title').text()).toBe('A')
-  expect(card.get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访问次数17')
-  expect(page.get('.story-card[href="/content/2"]').get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访问次数0')
+  expect(card.get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访客数17')
+  expect(page.get('.story-card[href="/content/2"]').get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('访客数0')
 })
 
 it('sorts by rating by default, pins stories in both sorts and shows the union of the selected labels', async () => {

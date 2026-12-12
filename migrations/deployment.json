@@ -1,7 +1,6 @@
 {
   "version": 1,
   "automatic_sql": {
-    "20261211102900_create_content_story_visits.sql": "eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29",
-    "20261211133000_count_signed_in_story_visits.sql": "d860ffe33c277ec6c54bf8e099bee0b22dc4045d64978a470e337ee38e258cbd"
+    "20261211102900_create_content_story_visits.sql": "eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29"
   }
 }

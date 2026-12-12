@@ -5,24 +5,28 @@ import { db } from '@server/lib/db'
 import { has_permission } from '@shared/permissions'
 
 interface StoryVisitorRow extends RowDataPacket {
-  total: string
-  user_id: number
-  username: string
+  total: number
+  user_id: number | null
+  username: string | null
   avatar_file: string | null
   avatar_version: string | null
-  is_verified: number
+  is_verified: number | null
   last_viewed_at: Date
 }
 
+const device_uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const write_grant = { field: 'content_access', level: 'full' } as const
-const eligible_visitor_sql = `u.is_admin = 0
-  AND NOT COALESCE(JSON_TYPE(u.permissions) = 'ARRAY' AND JSON_CONTAINS(u.permissions, ?), 0)`
+
+const eligible_visitor_sql = `(visit.user_id IS NULL OR (
+  u.is_admin = 0
+  AND NOT COALESCE(JSON_TYPE(u.permissions) = 'ARRAY' AND JSON_CONTAINS(u.permissions, ?), 0)
+))`
 
 export async function list_story_visit_totals() {
-  const [rows] = await db.execute<(RowDataPacket & { story_id: number, total: string })[]>(`
-    SELECT visit.story_id, SUM(visit.visit_count) AS total
+  const [rows] = await db.execute<(RowDataPacket & { story_id: number, total: number })[]>(`
+    SELECT visit.story_id, COUNT(*) AS total
     FROM content_story_visits visit
-    JOIN users u ON u.id = visit.user_id
+    LEFT JOIN users u ON u.id = visit.user_id
     WHERE ${eligible_visitor_sql}
     GROUP BY visit.story_id
   `, [JSON.stringify(write_grant)])
@@ -32,20 +36,20 @@ export async function list_story_visit_totals() {
 export async function get_story_visitors(story_id: number, excluded_user_id: number | null) {
   // Apply current grants to existing visits as well as checking the actor at admission.
   // The JSON array check mirrors normalize_permission_grants for legacy values.
-  // The presentation exclusion only affects the selected row. SUM includes all eligible accounts.
+  // The presentation exclusion only affects the selected row. COUNT still sees all eligible visits.
   const [rows] = await db.execute<StoryVisitorRow[]>(`
-    SELECT SUM(visit.visit_count) OVER () AS total, visit.user_id, u.username, u.avatar_file, u.avatar_version, u.is_verified, visit.last_viewed_at
+    SELECT COUNT(*) OVER () AS total, visit.user_id, u.username, u.avatar_file, u.avatar_version, u.is_verified, visit.last_viewed_at
     FROM content_story_visits visit
-    JOIN users u ON u.id = visit.user_id
+    LEFT JOIN users u ON u.id = visit.user_id
     WHERE visit.story_id = ?
       AND ${eligible_visitor_sql}
-    ORDER BY (visit.user_id <=> ?), visit.last_viewed_at DESC, visit.user_id DESC
+    ORDER BY (visit.user_id IS NULL OR visit.user_id <=> ?), visit.last_viewed_at DESC, visit.user_id DESC
     LIMIT 1
   `, [story_id, JSON.stringify(write_grant), excluded_user_id])
   const latest = rows[0]
   return {
     total: Number(latest?.total ?? 0),
-    latest_user: latest && latest.user_id !== excluded_user_id
+    latest_user: latest?.user_id != null && latest.user_id !== excluded_user_id && latest.username != null
       ? {
           id: latest.user_id,
           username: latest.username,
@@ -58,17 +62,21 @@ export async function get_story_visitors(story_id: number, excluded_user_id: num
   }
 }
 
-export async function record_story_visit(story_id: number, viewer: AuthUser | null) {
-  if (viewer && ! has_permission(viewer, write_grant.field, write_grant.level)) {
-    // Keep the existing account key during rollout so older instances still use the same row.
-    const visitor_key = createHash('sha256').update('stupig:story-visit:v1:').update(`account:${viewer.id}`).digest()
-    await db.execute(`
-      INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
-      SELECT id, ?, ?, UTC_TIMESTAMP(6) FROM content_stories WHERE id = ?
-      ON DUPLICATE KEY UPDATE
-        visit_count = visit_count + 1,
-        last_viewed_at = GREATEST(last_viewed_at, UTC_TIMESTAMP(6))
-    `, [visitor_key, viewer.id, story_id])
+export async function record_story_visit(story_id: number, viewer: AuthUser | null, identity_token: string | undefined) {
+  if (! has_permission(viewer, write_grant.field, write_grant.level)) {
+    const identity = viewer
+      ? `account:${viewer.id}`
+      : identity_token && device_uuid.test(identity_token) ? `device:${identity_token.toLowerCase()}` : null
+    if (identity) {
+      // The device cookie is a random UUID. A purpose-specific hash keeps the
+      // authentication/OTP identifier out of the visit table and its backups.
+      const visitor_key = createHash('sha256').update('stupig:story-visit:v1:').update(identity).digest()
+      await db.execute(`
+        INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
+        SELECT id, ?, ?, UTC_TIMESTAMP(6) FROM content_stories WHERE id = ?
+        ON DUPLICATE KEY UPDATE last_viewed_at = GREATEST(last_viewed_at, UTC_TIMESTAMP(6))
+      `, [visitor_key, viewer?.id ?? null, story_id])
+    }
   }
   return get_story_visitors(story_id, viewer?.id ?? null)
 }

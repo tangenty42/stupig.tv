@@ -33,7 +33,6 @@ import { build_migration_scripts } from './build'
 const frozen_migrations: Record<string, string> = {
   ... baseline_sql_checksums,
   '20261211102900_create_content_story_visits.sql': 'eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29',
-  '20261211133000_count_signed_in_story_visits.sql': 'd860ffe33c277ec6c54bf8e099bee0b22dc4045d64978a470e337ee38e258cbd',
   [baseline_migration]: 'c21db973446a8d339a6c15620b34c88c6cdc0b6effc2b4751e9a13696dd73e40',
 }
 

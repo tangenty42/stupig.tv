@@ -20,7 +20,6 @@ const retire_redaction = '20261204152700_retire_legacy_redaction.ts'
 const retire_webp = '20261205054400_retire_webp_migration_details.ts'
 const drop_cover_label = '20261211055749_drop_cover_label.ts'
 const create_story_visits = '20261211102900_create_content_story_visits.sql'
-const count_story_visits = '20261211133000_count_signed_in_story_visits.sql'
 const webp_migration = '20261101133000_content_webp.ts'
 const story = '---\ntitle: Fixture\n---\n\n<p>公开正文</p>\n\n<good><p>机密正文</p></good>\n'
 const draft = `${story}\n<p>未发布段落</p>\n`
@@ -116,15 +115,15 @@ async function verify() {
     const empty = await create('empty')
     const preflight = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.deepEqual(preflight.pending.map(({ filename, action, execution }) => [filename, action, execution]),
-      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance'], [retire_webp, undefined, 'maintenance'], [drop_cover_label, undefined, 'maintenance'], [create_story_visits, undefined, 'automatic'], [count_story_visits, undefined, 'automatic']])
+      [[baseline_migration, 'initialize', 'maintenance'], [retire_redaction, undefined, 'maintenance'], [retire_webp, undefined, 'maintenance'], [drop_cover_label, undefined, 'maintenance'], [create_story_visits, undefined, 'automatic']])
     await assert.rejects(run_migrations(empty), { code: 'maintenance_required' })
     await run_migrations({ ... empty, maintenance: true })
     const initialized = (await run_migrations({ ... empty, preflight: true })).preflight!
     assert.equal(initialized.pending.length, 0)
-    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 6)
+    assert.equal(initialized.ledger.length, Object.keys(baseline_sql_checksums).length + 5)
     assert(initialized.ledger.every(row => row.finished))
     const initialized_schema = await schema(connection)
-    assert(initialized.ledger.some(row => row.filename === count_story_visits && row.finished))
+    assert(initialized.ledger.some(row => row.filename === create_story_visits && row.finished))
     const [[visits]] = await connection.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM content_story_visits')
     assert.equal(Number(visits?.total), 0)
     const [cover_columns] = await connection.query<RowDataPacket[]>('SHOW COLUMNS FROM content_stories WHERE Field = \'cover_label\'')
@@ -166,13 +165,7 @@ async function verify() {
     await run_migrations({ ... frozen, maintenance: true, through: drop_cover_label })
     await connection.execute('DELETE FROM migration_runs WHERE filename=?', [drop_cover_label])
     await run_migrations({ ... frozen, maintenance: true, through: drop_cover_label })
-    await run_migrations({ ... frozen, through: create_story_visits })
-    await connection.execute('INSERT INTO users (id, username, phone, password_hash) VALUES (?, ?, ?, ?)', [501, 'Visit fixture', '10000000501', ''])
-    await connection.query(`INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
-      VALUES (1, UNHEX(REPEAT('01', 32)), 501, UTC_TIMESTAMP(6)), (1, UNHEX(REPEAT('02', 32)), NULL, UTC_TIMESTAMP(6))`)
     await run_migrations(frozen)
-    const [migrated_visits] = await connection.query<RowDataPacket[]>('SELECT user_id, visit_count FROM content_story_visits ORDER BY user_id')
-    assert.deepEqual(migrated_visits.map(row => [row.user_id, Number(row.visit_count)]), [[null, 1], [501, 1]])
     assert.deepEqual(await schema(connection), initialized_schema)
     assert.deepEqual(await snapshot(connection), cleared_frozen_rows)
     assert.equal(cleared_frozen_rows.attachments[1]!.link_version_seed, 5)
@@ -188,7 +181,7 @@ async function verify() {
     const original_rows = await snapshot(connection, true)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.deepEqual(before.pending.map(({ filename, execution, action }) => [filename, execution, action]),
-      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined], [retire_webp, 'maintenance', undefined], [drop_cover_label, 'maintenance', undefined], [create_story_visits, 'automatic', undefined], [count_story_visits, 'automatic', undefined]])
+      [[baseline_migration, 'maintenance', 'record'], [retire_redaction, 'maintenance', undefined], [retire_webp, 'maintenance', undefined], [drop_cover_label, 'maintenance', undefined], [create_story_visits, 'automatic', undefined]])
     await assert.rejects(run_migrations(options), { code: 'maintenance_required' })
     assert.deepEqual((await run_migrations({ ... options, preflight: true })).preflight!.ledger, before.ledger)
 
@@ -222,7 +215,7 @@ async function verify() {
     await execute(process.execPath, [migrate], { env: bundle_env })
     const after = (await run_migrations({ ... options, preflight: true })).preflight!
     assert.equal(after.pending.length, 0)
-    assert.deepEqual(after.ledger.filter(row => ! [baseline_migration, retire_redaction, retire_webp, drop_cover_label, create_story_visits, count_story_visits].includes(row.filename)), before.ledger)
+    assert.deepEqual(after.ledger.filter(row => ! [baseline_migration, retire_redaction, retire_webp, drop_cover_label, create_story_visits].includes(row.filename)), before.ledger)
     assert.equal(after.ledger.find(row => row.filename === baseline_migration)?.attempts, 0)
     assert.deepEqual(await snapshot(connection), original_rows)
     assert.deepEqual(await schema(connection), initialized_schema)

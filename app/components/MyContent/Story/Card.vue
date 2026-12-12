@@ -13,7 +13,7 @@
         <div class="mt-0.5 flow-root w-full text-left">
           <span v-if="story.visit_total !== undefined" class="story-card-visit-count float-right ms-2 whitespace-nowrap tabular-nums">
             <MyIcon name="lucide:eye" size="1em" class="me-1" />
-            <span class="sr-only">访问次数</span>
+            <span class="sr-only">访客数</span>
             <span>{{ story.visit_total }}</span>
           </span>
           <span class="story-card-title">{{ story.title }}</span>

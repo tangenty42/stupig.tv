@@ -70,7 +70,7 @@ export const content_router = router({
     }),
   recordStoryVisit: public_procedure
     .input(api_schema.content.record_story_visit)
-    .mutation(async ({ ctx, input }) => record_story_visit(input.id, await optional_auth_user(ctx.event))),
+    .mutation(async ({ ctx, input }) => record_story_visit(input.id, await optional_auth_user(ctx.event), ctx.event.context.identity_token)),
   getStoryBody: public_procedure
     .input(api_schema.content.get_story_body)
     .query(async ({ ctx, input }) => get_story_body(input.id, await optional_auth_user(ctx.event), input.base_representation_version, getRequestURL(ctx.event).origin)),
