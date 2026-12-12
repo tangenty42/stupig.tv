@@ -1,6 +1,39 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { content_mutation, draft_timeout, html_document, login, ready, test } from '../support/e2e-browser'
+import { content_mutation, draft_timeout, html_document, login, ready, set_page_visibility, test } from '../support/e2e-browser'
+
+test('checks the built page on foreground polling, page return, and chunk errors', async ({ page }) => {
+  await page.clock.install()
+  let checks = 0
+  let offer = false
+  await page.route(url => url.pathname === '/api/hooks/app-version', (route) => {
+    checks ++
+    return offer ? route.fulfill({ json: { id: 'e2e-chunk-update' } }) : route.continue()
+  })
+  const wait_for_check = async () => {
+    const response = await page.waitForResponse(response => new URL(response.url()).pathname === '/api/hooks/app-version' && response.ok())
+    await response.finished()
+  }
+  await Promise.all([wait_for_check(), page.goto('/contact')])
+  await ready(page)
+  await Promise.all([wait_for_check(), page.clock.fastForward(60_000)])
+
+  await set_page_visibility(page, 'hidden')
+  const checks_before_hidden_poll = checks
+  await page.clock.fastForward(60_000)
+  expect(checks).toBe(checks_before_hidden_poll)
+  await Promise.all([wait_for_check(), set_page_visibility(page, 'visible')])
+  await Promise.all([
+    wait_for_check(),
+    page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))),
+  ])
+
+  offer = true
+  await page.evaluate(() => window.dispatchEvent(Object.assign(new Event('vite:preloadError', { cancelable: true }), {
+    payload: new Error('E2E chunk preload failure'),
+  })))
+  await expect(page.getByRole('dialog', { name: '有新版本' })).toBeVisible()
+})
 
 test('offers a browser update and reloads the same address only on confirmation', async ({ page }) => {
   let offer = false
@@ -75,12 +108,13 @@ test('offers the update in the editor toolbar and keeps unsaved text on a failed
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable({ timeout: draft_timeout })
 
-  const update = page.getByRole('button', { name: '更新版本', exact: true })
+  const toolbar = page.getByRole('group', { name: '草稿操作', exact: true })
+  const update = toolbar.getByRole('button', { name: '更新版本', exact: true })
+  await expect(toolbar.getByRole('button', { name: '舍弃草稿', exact: true })).toBeVisible()
   await expect(update).toBeHidden()
   await page.route(url => url.pathname === '/api/hooks/app-version', route => route.fulfill({ json: { id: 'e2e-editor-update' } }))
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
-  const toolbar = page.getByRole('button', { name: '舍弃草稿', exact: true }).locator('..')
-  await expect(toolbar.getByRole('button', { name: '更新版本', exact: true })).toBeVisible()
+  await expect(update).toBeVisible()
   await expect(page.getByRole('button', { name: '有新版本，查看更新提示' })).toHaveCount(0)
   await page.getByRole('button', { name: '全屏编辑' }).click()
   await expect(update).toBeVisible()
