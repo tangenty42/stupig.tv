@@ -132,7 +132,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 
 冷却查询 `get_otp_cooldown` 按设备身份（带手机号时加上手机号）取最晚的一条 `cooldown_until`，晚于当前时间就返回不可发送和这个时刻。发送时的冷却判断同样取 `MAX(cooldown_until)`。
 
-人机验证在 [verify_captcha](../../../server/lib/captcha.ts)。参数不全返回 400；上游请求出错、HTTP 状态不成功或返回体不可识别时返回 503；上游结果不是 `success` 时返回 403。任何一种都不放行。
+人机验证在 [verify_captcha](../../../server/lib/captcha.ts)。服务端通过 [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) 核销单次令牌。缺少令牌返回 400。请求超时、HTTP 失败或响应结构异常返回 503。验证失败、hostname 与配置的 site.url 主机名不符、action 与当前操作不符都返回 403。短信发送按用途区分 action。
 
 核验在 `check_otp_sms`，注册、验证码登录、凭验证码改密码、更换手机号都调用它。短信服务在失败响应和 SDK 异常中给出的错误码使用同一套公开提示。验证码不匹配和已过期各有对应提示，其余错误统一显示『验证码校验失败』。[短信适配器测试](../../../server/lib/sms.test.ts)
 
@@ -252,7 +252,7 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 
 顶栏用户浮层和登录记录共用 [`.card`](../../../app/assets/css/global.css) 外框。浮层用半透明底色和背景模糊，登录记录用无阴影的卡片，筛选引起的高度变化由记录区统一过渡。
 
-[useCaptcha()](../../../app/composables/useCaptcha.ts) 封装阿里云验证码控件，同一时刻只允许一个验证在进行。
+[useCaptcha()](../../../app/composables/useCaptcha.ts) 按需加载 Cloudflare Turnstile，由 [验证弹窗](../../../app/components/MyAccount/TurnstileDialog.vue) 显式挂载。同一时刻只允许一次验证，取消、超时和验证结束都清理控件。每次发送短信和最终提交分别获取新令牌。
 
 ## 配置
 

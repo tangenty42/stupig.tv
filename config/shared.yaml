@@ -58,10 +58,10 @@ aliyun:
     signName: 恒创联众
     templateCode: '100001'
     schemeName: 蠢猪小组官网
-  captcha:
-    # appId 会下发到浏览器；appKey 仅服务端验签使用
-    appId: 804af2e773219386ce8ff865dac64fbe
-    appKey: ${ALIYUN_DYPNS_CAPTCHA_APP_KEY}
+
+turnstile:
+  siteKey: ${TURNSTILE_SITE_KEY:-}
+  secretKey: ${TURNSTILE_SECRET_KEY:-}
 
 app:
   storageAudit:

@@ -13,7 +13,8 @@ const config_env = {
   JWT_SECRET: 'y'.repeat(40),
   ALIYUN_DYPNS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'placeholder',
-  ALIYUN_DYPNS_CAPTCHA_APP_KEY: 'placeholder',
+  TURNSTILE_SITE_KEY: 'test-site',
+  TURNSTILE_SECRET_KEY: 'placeholder',
   ALIYUN_OSS_ACCESS_KEY_ID: 'aliyun-oss-id',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'aliyun-oss-secret',
   OSS_PUBLIC_ACCESS_KEY_ID: 'public-id',
@@ -36,7 +37,7 @@ const empty_public = {
   site: { url: '', indexable: false },
   oss: { buckets: { public: { publicBaseUrl: '' } } },
   mqtt: { web: { wsUrl: '' } },
-  aliyun: { captcha: { appId: '' } },
+  turnstile: { siteKey: '' },
   app: { captcha: { debug: false } },
 }
 
@@ -44,7 +45,7 @@ const frozen_public = Object.freeze({
   site: Object.freeze({ ... empty_public.site }),
   oss: Object.freeze({ buckets: Object.freeze({ public: Object.freeze({ ... empty_public.oss.buckets.public }) }) }),
   mqtt: Object.freeze({ web: Object.freeze({ ... empty_public.mqtt.web }) }),
-  aliyun: Object.freeze({ captcha: Object.freeze({ ... empty_public.aliyun.captcha }) }),
+  turnstile: Object.freeze({ ... empty_public.turnstile }),
   app: Object.freeze({ captcha: Object.freeze({ ... empty_public.app.captcha }) }),
 })
 const request_configs = new WeakMap<object, { public: Record<string, unknown> }>()
@@ -99,7 +100,7 @@ describe('public 配置的运行期注入守卫', () => {
       site: { url: 'https://www.stupig.tv', indexable: true },
       oss: { buckets: { public: { publicBaseUrl: 'https://stupig-static.oss.tangenty.cn' } } },
       mqtt: { web: { wsUrl: injected_url } },
-      aliyun: { captcha: { appId: '804af2e773219386ce8ff865dac64fbe' } },
+      turnstile: { siteKey: 'test-site' },
       app: { captcha: { debug: false } },
     })
     expect(frozen_public.site.url).toBe('')

@@ -1,6 +1,7 @@
 import type { DeviceContext } from '@server/services/session.service'
 import type { AuthLoginWithPasswordInput, AuthLoginWithPhoneInput, AuthOtpCooldownInput, AuthRegisterInput, AuthSendOtpInput, AuthUser } from '@server/types/auth'
 import type { AuthResult } from '@shared/types/auth'
+import type { CaptchaInput } from '@shared/types/captcha'
 import type { H3Event } from 'h3'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
@@ -55,20 +56,13 @@ interface OtpSendCountRow extends RowDataPacket {
   cooling_down: number | null
 }
 
-interface CaptchaInput {
-  lot_number?: string
-  captcha_output?: string
-  pass_token?: string
-  gen_time?: string
-}
-
 interface SendOtpRequest extends CaptchaInput {
   phone?: string
   purpose: AuthSendOtpInput['purpose']
 }
 
 export async function register_user(event: H3Event, payload: AuthRegisterInput & CaptchaInput, device: DeviceContext, identity_token: string) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'register')
   await check_otp_sms({ phone: payload.phone, code: payload.otp })
 
   const [existing] = await db.execute<UserIdRow[]>(
@@ -91,7 +85,7 @@ export async function register_user(event: H3Event, payload: AuthRegisterInput &
 }
 
 export async function login_with_password(event: H3Event, payload: AuthLoginWithPasswordInput & CaptchaInput, device: DeviceContext, identity_token: string) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'login_password')
 
   const identifier = payload.username_or_phone
   // A legacy username can compare equal to a phone under the database collation.
@@ -121,7 +115,7 @@ export async function login_with_password(event: H3Event, payload: AuthLoginWith
 }
 
 export async function login_with_phone(event: H3Event, payload: AuthLoginWithPhoneInput & CaptchaInput, device: DeviceContext, identity_token: string) {
-  await verify_captcha(payload)
+  await verify_captcha(payload, 'login_phone')
   await check_otp_sms({ phone: payload.phone, code: payload.otp })
 
   const [rows] = await db.execute<UserLoginRow[]>(
@@ -302,7 +296,7 @@ export async function logout_user(event: H3Event, auth_user: AuthUser) {
 }
 
 export async function send_otp_for_request(event: H3Event, input: SendOtpRequest, identity_token: string) {
-  await verify_captcha(input)
+  await verify_captcha(input, `sms_${input.purpose}`)
 
   const needs_auth = input.purpose === 'change_password' || input.purpose === 'verify_old_phone'
   const phone = needs_auth

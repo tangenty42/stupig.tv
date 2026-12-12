@@ -76,7 +76,7 @@ describe('production SSR configuration', () => {
     expect(config.runtimeConfig?.public?.mqtt).toEqual({ web: { wsUrl: '', draftWsUrl: '' } })
     expect(config.runtimeConfig?.public?.site).toEqual({ url: '', indexable: false })
     expect(config.runtimeConfig?.public?.oss).toEqual({ buckets: { public: { publicBaseUrl: '' } } })
-    expect(config.runtimeConfig?.public?.aliyun).toEqual({ captcha: { appId: '' } })
+    expect(config.runtimeConfig?.public?.turnstile).toEqual({ siteKey: '' })
     expect(config.runtimeConfig?.public).not.toHaveProperty('max_content_encrypt_size_mb')
     expect(config.runtimeConfig?.public).not.toHaveProperty('JWT_SECRET')
   })

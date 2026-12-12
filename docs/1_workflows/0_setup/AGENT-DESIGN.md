@@ -92,8 +92,8 @@
 ## 5. 开通短信和图形验证
 
 1. 在「号码认证服务」控制台开通短信认证，确认签名、模板均审核通过，并准备发送和核验使用的同一方案。模板须支持验证码 `code` 和有效分钟数 `min`。把签名、模板号、方案名分别填入 `aliyun.sms.signName`、`templateCode`、`schemeName`。
-2. 在同一产品里配置图形验证应用，核对要用真实验证的页面域名已获允许。公开的 appId 填入 `aliyun.captcha.appId`，服务端 appKey 填入对应 env 的 `ALIYUN_DYPNS_CAPTCHA_APP_KEY`。
-3. 开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，测试账号用调试流程或密码登录。生产两个开关都填 `false`，上线后用自己的受控号码验证发送和核验，再验证图形挑战。
+2. 在 [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) 创建全球 Managed 小组件，生产仅允许 `www.stupig.tv`。将公开站点键和私钥分别填入 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`。浏览器须可从 `https://challenges.cloudflare.com` 加载脚本和 iframe，服务端须可访问该域名的 Siteverify。无需迁移 DNS 或开通 ESA。
+3. 开发保持 `NUXT_OTP_DEBUG=true`、`NUXT_CAPTCHA_DEBUG=true`，测试账号用调试流程或密码登录。生产两个开关都填 `false`，上线后用自己的受控号码验证发送和核验，再验证人机挑战。开发调试开启时两项 Turnstile 配置可留空。联调时使用单独允许本地站点的开发小组件，关闭 `NUXT_CAPTCHA_DEBUG`，保留短信调试。生产禁用官方测试密钥。
 
 重建开发库后，按日常开发需要另行注册账号并设置权限。`pnpm dev` 初始化数据库结构，E2E 启动器在自己的隔离测试库创建夹具账号。
 
@@ -159,7 +159,7 @@
 | aliyun.esaPurge | ALIYUN_ESA_ACCESS_KEY_ID/SECRET、ALIYUN_ESA_SITE_ID | 维护凭据成对，启用时须提供 SiteId |
 | esaFunction | ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID/SECRET、ALIYUN_ESA_SITE_ID | 仅发布工具，不进入应用运行配置 |
 | aliyun.dypns | ALIYUN_DYPNS_ACCESS_KEY_ID/SECRET | PNVS 短信身份 |
-| aliyun.captcha.appKey | ALIYUN_DYPNS_CAPTCHA_APP_KEY | 图形验证产品密钥，非 RAM key |
+| turnstile.siteKey / secretKey | TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY | 仅 siteKey 公开。secretKey 仅供服务端调用 Siteverify |
 | app.auth.jwt.secret | JWT_SECRET | 至少 32 字符，轮换影响既有令牌 |
 | app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发默认 true；生产必须 false，loader 会拒绝生产 debug |
 | Compose | EXTERNAL_DOCKER_NETWORK | 外部网络须存在 |
@@ -178,7 +178,7 @@
 - aliyun.esa.baseUrl：仅 HTTPS origin，无路径/query/用户信息，与 Content 交付域名一致。
 - esaFunction.name / callbackUrl：两个不同函数、不同环境回调。开发隧道也共用此回调；只有发布命令才同步到云端。
 - aliyun.oss.uploadRoleArn：保留字段，dev/prod 均为 null；当前上传不调用 STS，不需要配置上传角色策略。
-- aliyun.dypns / sms / captcha：endpoint/region、签名/模板/方案、appId；迁账号时整体核对。
+- aliyun.dypns / sms：endpoint/region、签名/模板/方案；迁账号时整体核对。
 - aliyun.esaPurge：region 与 endpoint 成对，使用目标 ESA 接入地域。
 
 ### FRP 服务端配置

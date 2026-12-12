@@ -158,28 +158,28 @@ export function useAccountSecurity(profile: Readonly<Ref<Profile>>) {
 
   function change_password(values: PasswordChange) {
     return perform(password_pending, async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('change_password')
       await profile_api.change_password({ ... values, ... captcha })
     }, '密码已修改！')
   }
 
   function change_password_by_otp(values: PasswordOtpChange) {
     return perform(password_otp_pending, async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('change_password_otp')
       await profile_api.change_password_by_otp({ ... values, ... captcha })
     }, '密码已修改！')
   }
 
   function change_phone(values: PhoneChange) {
     return perform(phone_change_pending, async () => {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha('change_phone')
       await profile_api.change_phone({ ... values, ... captcha })
     }, '手机号已更换！')
   }
 
   async function send_otp(purpose: 'change_password' | 'verify_old_phone' | 'change_phone', phone?: string) {
     try {
-      const captcha = await verify_captcha()
+      const captcha = await verify_captcha(`sms_${purpose}`)
       await auth.send_otp({ ... (phone ? { phone } : {}), purpose, ... captcha })
       ok('验证码已发送！')
       return true

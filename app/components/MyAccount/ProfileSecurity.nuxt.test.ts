@@ -21,7 +21,7 @@ vi.mock('~/composables/useApi', () => ({
     auth: { send_otp: mocks.send_otp, get_otp_cooldown: mocks.get_otp_cooldown },
   }),
 }))
-mockNuxtImport('useCaptcha', () => () => ({ verify: async () => ({ captcha_verify_param: 'verified' }) }))
+mockNuxtImport('useCaptcha', () => () => ({ verify: async () => ({ turnstile_token: 'verified' }) }))
 mockNuxtImport('useMyToast', () => () => ({ ok: vi.fn(), error: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useDataSync', () => () => ({
   subscribe: (resource: string, listener: () => unknown) => {
@@ -114,7 +114,7 @@ it.each([false, true])('validates against the live current phone and preserves i
     expect(mocks.change_phone).not.toHaveBeenCalled()
   }
   else {
-    expect(mocks.change_phone).toHaveBeenCalledExactlyOnceWith({ new_phone: '13800000000', old_otp: '123456', new_otp: '654321', captcha_verify_param: 'verified' })
+    expect(mocks.change_phone).toHaveBeenCalledExactlyOnceWith({ new_phone: '13800000000', old_otp: '123456', new_otp: '654321', turnstile_token: 'verified' })
     expect(mocks.change_phone_for).not.toHaveBeenCalled()
   }
 })

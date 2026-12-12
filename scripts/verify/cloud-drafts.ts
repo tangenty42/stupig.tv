@@ -17,7 +17,7 @@ async function verify() {
   // credentials merely to construct the API service dependency graph.
   Object.assign(process.env, {
     ALIYUN_OSS_ACCESS_KEY_ID: 'qa-local-only', ALIYUN_OSS_ACCESS_KEY_SECRET: 'qa-local-only',
-    ALIYUN_DYPNS_ACCESS_KEY_ID: 'qa-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'qa-local-only', ALIYUN_DYPNS_CAPTCHA_APP_KEY: 'qa-local-only',
+    ALIYUN_DYPNS_ACCESS_KEY_ID: 'qa-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'qa-local-only', TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'qa-local-only',
     JWT_SECRET: randomBytes(32).toString('hex'), NUXT_OTP_DEBUG: 'true', NUXT_CAPTCHA_DEBUG: 'true',
   })
   const base = load_database_config()

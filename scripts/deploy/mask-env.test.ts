@@ -11,7 +11,7 @@ describe('production log masks', () => {
       'JWT_SECRET="abc%def"',
       'MYSQL_PASSWORD="line1\nline2"',
       'REDIS_PASSWORD=old-password',
-      'ALIYUN_DYPNS_CAPTCHA_APP_KEY=secret-key',
+      'TURNSTILE_SECRET_KEY=secret-key',
       'ALIYUN_OSS_ACCESS_KEY_ID=secret-id',
       'ALIYUN_OSS_ACCESS_KEY_SECRET=secret-key',
       'APP_PORT=3042',
@@ -42,7 +42,7 @@ describe('production log masks', () => {
   it('covers every credential declared by the current production templates', () => {
     const keys = [
       'JWT_SECRET', 'MYSQL_PASSWORD', 'MQTT_PASSWORD',
-      'ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET', 'ALIYUN_DYPNS_CAPTCHA_APP_KEY',
+      'ALIYUN_DYPNS_ACCESS_KEY_ID', 'ALIYUN_DYPNS_ACCESS_KEY_SECRET', 'TURNSTILE_SECRET_KEY',
       'ALIYUN_OSS_ACCESS_KEY_ID', 'ALIYUN_OSS_ACCESS_KEY_SECRET', 'ALIYUN_ESA_AUTH_KEY',
       'ALIYUN_ESA_ACCESS_KEY_ID', 'ALIYUN_ESA_ACCESS_KEY_SECRET', 'ALIYUN_ESA_PUBLISH_ACCESS_KEY_ID', 'ALIYUN_ESA_PUBLISH_ACCESS_KEY_SECRET',
     ]

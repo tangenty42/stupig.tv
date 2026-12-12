@@ -10,10 +10,7 @@ const markdown_input = z.string()
   .refine(value => link_file_name_byte_length(value) <= settings.app.content.story.markdownMaxBytes, '内容太长了')
 
 const captcha_input = z.object({
-  lot_number: z.string().optional(),
-  captcha_output: z.string().optional(),
-  pass_token: z.string().optional(),
-  gen_time: z.string().optional(),
+  turnstile_token: z.string().max(2048).optional(),
 })
 
 const operate_for_input = z.object({

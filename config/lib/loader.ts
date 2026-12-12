@@ -126,6 +126,16 @@ export function load_aliyun_oss_config(env = environment()) {
   return parse_config(aliyun_oss_config_schema.nullable(), interpolate_config(oss, env, 'aliyun.oss'), 'aliyun.oss')
 }
 
+// Dev reset compares bucket names without loading production authentication secrets.
+export function load_storage_config(env: NodeJS.ProcessEnv) {
+  const merged = read_yaml_config(node_env_of(env))
+  const oss = is_config_object(merged) ? merged.oss : undefined
+  return {
+    aliyun: { oss: load_aliyun_oss_config(env) },
+    oss: parse_config(deployment_config_schema.shape.oss, interpolate_config(oss, env, 'oss'), 'oss'),
+  }
+}
+
 export function load_migration_source_config(bucket: 'public' | 'private', env = environment()) {
   const merged = read_yaml_config(node_env_of(env))
   const oss = is_config_object(merged) && is_config_object(merged.oss) ? merged.oss : undefined
@@ -186,6 +196,16 @@ export function load_config(env = environment()) {
     if (node_env !== 'development' && value.app[kind].debug) {
       throw new Error(`Invalid configuration: app.${kind}.debug: debug mode is only allowed in development`)
     }
+  }
+
+  if (! value.app.captcha.debug) {
+    const { siteKey, secretKey } = value.turnstile
+    for (const [name, key] of Object.entries({ TURNSTILE_SITE_KEY: siteKey, TURNSTILE_SECRET_KEY: secretKey })) {
+      if (! key || key === '<required>' || (node_env === 'production' && /^[123]x0+[A-Z]{2}$/.test(key)))
+        throw new Error(`Invalid configuration: ${name} must be configured for Turnstile`)
+    }
+    if (siteKey === secretKey)
+      throw new Error('Invalid configuration: Turnstile public and private keys must differ')
   }
 
   return merge_config_layers(settings, value)

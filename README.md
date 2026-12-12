@@ -37,7 +37,7 @@ I may not try that hard working on such "Swordoc mechanism" ever again. It reall
 
 The project's original source code and accompanying software documentation are licensed under the [MIT License](LICENSE).
 
-Artwork, logos, images, and screenshots are governed by any license expressly provided for them. Their respective rights holders reserve all rights where no license is stated. The third-party SDKs in [`public/sdks/`](public/sdks/) are subject to their vendors' terms.
+Artwork, logos, images, and screenshots are governed by any license expressly provided for them. Their respective rights holders reserve all rights where no license is stated. Third-party SDKs are subject to their vendors' terms.
 
 <!-- THIS IS A GOOD SECTION BEGIN -->
 # This is why you should always update your VSCode without reading the changelog

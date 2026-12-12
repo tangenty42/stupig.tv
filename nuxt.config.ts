@@ -433,7 +433,6 @@ export default defineNuxtConfig({
         { key: 'app-loading-mask-style', textContent: app_loading_mask_css },
       ],
       script: [
-        { src: '/sdks/ct4.js' },
         { key: 'app-loading-mask-script', tagPosition: 'bodyOpen', textContent: app_loading_mask_script },
       ],
     },
