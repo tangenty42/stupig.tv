@@ -1,8 +1,9 @@
 import type { AuthUser } from '@server/types/auth'
-import type { RowDataPacket } from 'mysql2/promise'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { createHash } from 'node:crypto'
 import { db } from '@server/lib/db'
 import { has_permission } from '@shared/permissions'
+import { admit_visit } from './anonymous-visits'
 
 interface StoryVisitorRow extends RowDataPacket {
   total: number
@@ -62,7 +63,32 @@ export async function get_story_visitors(story_id: number, excluded_user_id: num
   }
 }
 
-export async function record_story_visit(story_id: number, viewer: AuthUser | null, identity_token: string | undefined) {
+async function record_anonymous(story_id: number, visitor_key: Buffer, source: string | null) {
+  const [existing] = await db.execute<ResultSetHeader>(`
+    UPDATE content_story_visits SET last_viewed_at = GREATEST(last_viewed_at, UTC_TIMESTAMP(6))
+    WHERE story_id = ? AND visitor_key = ?
+  `, [story_id, visitor_key])
+  if (existing.affectedRows || ! source)
+    return
+
+  await admit_visit(source, story_id, visitor_key.toString('hex'), async () => {
+    try {
+      const [result] = await db.execute<ResultSetHeader>(`
+        INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
+        SELECT id, ?, NULL, UTC_TIMESTAMP(6) FROM content_stories WHERE id = ?
+      `, [visitor_key, story_id])
+      return result.affectedRows === 1
+    }
+    catch (error) {
+      // Another network may have inserted this device since the UPDATE.
+      if (error instanceof Error && 'code' in error && error.code === 'ER_DUP_ENTRY')
+        return false
+      throw error
+    }
+  })
+}
+
+export async function record_story_visit(story_id: number, viewer: AuthUser | null, identity_token: string | undefined, source: string | null) {
   if (! has_permission(viewer, write_grant.field, write_grant.level)) {
     const identity = viewer
       ? `account:${viewer.id}`
@@ -71,11 +97,16 @@ export async function record_story_visit(story_id: number, viewer: AuthUser | nu
       // The device cookie is a random UUID. A purpose-specific hash keeps the
       // authentication/OTP identifier out of the visit table and its backups.
       const visitor_key = createHash('sha256').update('stupig:story-visit:v1:').update(identity).digest()
-      await db.execute(`
-        INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
-        SELECT id, ?, ?, UTC_TIMESTAMP(6) FROM content_stories WHERE id = ?
-        ON DUPLICATE KEY UPDATE last_viewed_at = GREATEST(last_viewed_at, UTC_TIMESTAMP(6))
-      `, [visitor_key, viewer?.id ?? null, story_id])
+      if (! viewer) {
+        await record_anonymous(story_id, visitor_key, source)
+      }
+      else {
+        await db.execute(`
+          INSERT INTO content_story_visits (story_id, visitor_key, user_id, last_viewed_at)
+          SELECT id, ?, ?, UTC_TIMESTAMP(6) FROM content_stories WHERE id = ?
+          ON DUPLICATE KEY UPDATE last_viewed_at = GREATEST(last_viewed_at, UTC_TIMESTAMP(6))
+      `, [visitor_key, viewer.id, story_id])
+      }
     }
   }
   return get_story_visitors(story_id, viewer?.id ?? null)

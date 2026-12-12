@@ -82,21 +82,31 @@ it('reuses per-device and per-account visitor keys and skips privileged readers'
   const device = 'aabbccdd-0000-4000-8000-000000000001'
   const other = 'aabbccdd-0000-4000-8000-000000000002'
   const reader = { id: 7 } as AuthUser
-  mocks.execute.mockResolvedValue([[]])
-  await record_story_visit(1, null, device)
-  await record_story_visit(1, null, device.toUpperCase())
-  await record_story_visit(1, null, other)
-  await record_story_visit(1, reader, device)
-  await record_story_visit(1, reader, other)
-  await record_story_visit(1, null, 'invalid')
-  await record_story_visit(1, { ... reader, is_admin: true }, device)
-  await record_story_visit(1, { ... reader, permissions: [{ field: 'content_access', level: 'full' }] }, device)
+  const seen = new Set<string>()
+  mocks.execute.mockImplementation(async (sql: string, args: unknown[]) => {
+    if (sql.includes('UPDATE content_story_visits'))
+      return [{ affectedRows: Number(seen.has(String(args[1]))) }]
+    if (sql.includes('INSERT INTO content_story_visits')) {
+      seen.add(String(args[0]))
+      return [{ affectedRows: 1 }]
+    }
+    return [[]]
+  })
+  await record_story_visit(1, null, device, 'source')
+  await record_story_visit(1, null, device.toUpperCase(), 'source')
+  await record_story_visit(1, null, other, 'source')
+  await record_story_visit(1, reader, device, null)
+  await record_story_visit(1, reader, other, null)
+  await record_story_visit(1, null, 'invalid', 'source')
+  await record_story_visit(1, { ... reader, is_admin: true }, device, null)
+  await record_story_visit(1, { ... reader, permissions: [{ field: 'content_access', level: 'full' }] }, device, null)
 
   const writes = mocks.execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO content_story_visits'))
-  expect(writes.map(([, args]) => args[1])).toEqual([null, null, null, 7, 7])
+  expect(writes.map(([, args]) => args[1])).toEqual([1, 1, 7, 7])
+  const updates = mocks.execute.mock.calls.filter(([sql]) => sql.includes('UPDATE content_story_visits'))
+  expect(updates[0]![1][1]).toEqual(updates[1]![1][1])
   const keys = writes.map(([, args]) => args[0].toString('hex'))
-  expect(keys[0]).toBe(keys[1])
-  expect(keys[3]).toBe(keys[4])
+  expect(keys[2]).toBe(keys[3])
   expect(new Set(keys).size).toBe(3)
 })
 
