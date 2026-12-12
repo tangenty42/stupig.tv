@@ -1,4 +1,5 @@
 import type { ContentWorkspaceCommandResult } from '@shared/types/content'
+import { visit_source } from '@server/lib/visit-source'
 import {
   get_story_body,
   list_story_cards,
@@ -70,7 +71,10 @@ export const content_router = router({
     }),
   recordStoryVisit: public_procedure
     .input(api_schema.content.record_story_visit)
-    .mutation(async ({ ctx, input }) => record_story_visit(input.id, await optional_auth_user(ctx.event), ctx.event.context.identity_token)),
+    .mutation(async ({ ctx, input }) => {
+      const viewer = await optional_auth_user(ctx.event)
+      return record_story_visit(input.id, viewer, ctx.event.context.identity_token, viewer ? null : visit_source(ctx.event.node.req))
+    }),
   getStoryBody: public_procedure
     .input(api_schema.content.get_story_body)
     .query(async ({ ctx, input }) => get_story_body(input.id, await optional_auth_user(ctx.event), input.base_representation_version, getRequestURL(ctx.event).origin)),

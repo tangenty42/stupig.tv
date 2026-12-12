@@ -111,6 +111,8 @@
 1. 在 Linux 主机装 Docker 和 Compose，准备部署用户、SSH 登录和可写的绝对部署目录。先建好或选定供应用连接 MySQL 的外部 Docker 网络，名字填 `EXTERNAL_DOCKER_NETWORK`。EMQX 由项目的生产 Compose 一起启动。
 2. 建 MySQL 8.4 专用业务库和账号。字符集与排序规则用 `utf8mb4`／`utf8mb4_unicode_ci`，账号要能增删改查并执行项目迁移所需的 DDL。应用连接使用 UTC。把容器网络内实际可达的地址和凭据填到 `.env.prod` 的 `MYSQL_*`，填好服务端 MQTT 账号和密码。
 3. 配主站 HTTPS 反代。宿主机上的反代转到 `127.0.0.1:APP_PORT`（默认 3042），反代也在容器里时用同网络的应用地址。保留 Cookie、请求体、方法和转发头，对 API 和授权回调关闭缓存。ESA 直接访问主站的 HTTPS 授权接口。
+
+   匿名档案访客限流按宿主机 OpenResty → 回环发布端口 → Linux 应用容器部署。上线前核对主站 API 的 `X-Forwarded-For` 由下方示例追加直连地址，且没有信任任意来源的 real_ip 配置。已按示例配置时无需改动。若透传原头，改成下方的 `proxy_set_header` 后运行 `nginx -t`，通过再由运维重载。用 `docker exec stupig-tv cat /proc/net/route` 核对默认路由（网关为小端十六进制），从容器连接信息确认反代对端与此网关一致。只有这个对端可提供最右一段地址。反代走容器直连或路由不同会按对端共享额度，切换前须另行核实并指定可信对端。以后主站接 ESA 时先限制源站入口，仅让可信边缘还原地址，再由反代写入末段。开发直连忽略转发头。登录 IP 沿用原有读取逻辑。
 4. 配 MQTT 的两个 WSS 入口。将浏览器的 `/mqtt` 转给 `MQTT_WS_PORT`，将 `/mqtt-drafts` 转给 `MQTT_DRAFT_WS_PORT`，两个上游请求路径都用 `/mqtt`。保留 WebSocket Upgrade，完整公网地址填到 `MQTT_WEB_URL`、`MQTT_DRAFT_WEB_URL`。
 
 应用容器中的回环地址指向应用自身。宿主机或 host 网络反代使用宿主机回环端口，bridge 反代接入应用外部网络后可用 `stupig-tv:<APP_PORT>`。保留其他项目的网络与服务。禁用旧 `cleanup --delete` cron，后台任务随应用运行时停用旧任务执行器。

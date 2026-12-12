@@ -75,6 +75,14 @@ export const settings: Settings = {
         coverMaxBytes: 255,
         markdownMaxBytes: 1048576,
         visitorPollIntervalSeconds: 10,
+        anonymousVisits: {
+          shortWindowSeconds: 600,
+          longWindowSeconds: 86400,
+          shortStoryLimit: 10,
+          shortSiteLimit: 30,
+          longStoryLimit: 50,
+          maxEntries: 50000,
+        },
       },
       link: {
         fileNameMaxBytes: 255,

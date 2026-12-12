@@ -40,6 +40,14 @@ export const settings_schema = z.strictObject({
         coverMaxBytes: positive_integer.max(255),
         markdownMaxBytes: positive_integer.max(16777215),
         visitorPollIntervalSeconds: positive_integer,
+        anonymousVisits: z.strictObject({
+          shortWindowSeconds: positive_integer.max(2147483),
+          longWindowSeconds: positive_integer.max(2147483),
+          shortStoryLimit: positive_integer,
+          shortSiteLimit: positive_integer,
+          longStoryLimit: positive_integer,
+          maxEntries: positive_integer,
+        }).refine(value => value.longWindowSeconds >= value.shortWindowSeconds),
       }),
       link: z.strictObject({ fileNameMaxBytes: positive_integer.max(255) }),
       draft: z.strictObject({
