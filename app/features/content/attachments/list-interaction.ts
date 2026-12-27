@@ -28,9 +28,17 @@ export function attachment_action_item(item: AttachmentMenuItem, reasons: readon
   return { ... item, label, title: unique.join(' / ') || first, command: undefined }
 }
 
+/** The first selected folder supplies the surviving ID during a same-batch merge. */
+export function selected_attachment_rows(rows: WorkspaceListRow[], keys: ReadonlySet<string>) {
+  if (! keys.size)
+    return []
+  const by_key = new Map(rows.map(row => [row.key, row]))
+  return [... keys].map(key => by_key.get(key)).filter(row => row !== undefined)
+}
+
 /** Keep upload-only selection separate; folders cover their descendants. */
 export function normalize_attachment_selection(rows: WorkspaceListRow[], keys: ReadonlySet<string>) {
-  const selected = rows.filter(row => keys.has(row.key))
+  const selected = selected_attachment_rows(rows, keys)
   const group_type = selected.some(row => row.node) ? 'node' : selected.some(row => row.session) ? 'session' : 'preparation'
   const group = selected.filter(row => (row.node ? 'node' : row.session ? 'session' : 'preparation') === group_type)
   return new Set(group.filter(row => ! group.some(parent => parent !== row && parent.node?.kind === 'folder' && (parent.path === '' || row.path.startsWith(`${parent.path}/`)))).map(row => row.key))
@@ -49,11 +57,12 @@ export function select_attachment_row(rows: WorkspaceListRow[], selected: Readon
   }
   const kind = (item: WorkspaceListRow) => item.node ? 'node' : item.preparation || item.pending_folder ? 'preparation' : 'session'
   const group = rows.filter(item => kind(item) === kind(row))
-  const next = additive ? new Set(group.filter(item => selected.has(item.key)).map(item => item.key)) : new Set<string>()
+  const next = additive ? new Set(selected_attachment_rows(group, selected).map(item => item.key)) : new Set<string>()
   const from = group.findIndex(item => item.key === anchor)
   const to = group.findIndex(item => item.key === row.key)
   if (event.shiftKey && from >= 0 && to >= 0) {
-    for (const item of group.slice(Math.min(from, to), Math.max(from, to) + 1))
+    const range = group.slice(Math.min(from, to), Math.max(from, to) + 1)
+    for (const item of from > to ? range.reverse() : range)
       next.add(item.key)
   }
   else if (next.has(row.key)) {

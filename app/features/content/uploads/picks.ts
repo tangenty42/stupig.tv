@@ -3,6 +3,7 @@ export interface AttachmentUploadPick {
   file: File
   file_name: string
   selection_root?: string
+  targeted?: boolean
   /** A dropped file can carry a handle for zero-copy resume after refresh. */
   handle?: FileSystemFileHandle | null
 }

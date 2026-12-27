@@ -80,7 +80,7 @@ it('marks a pending upload next to its X.good file as a public 删减版, even i
 })
 
 it('projects conflict summaries onto the real list without inventing upload state or losing private metadata', () => {
-  const private_file = { file_name: 'docs/photo.png.good', mime_type: 'image/png', file_size: 32, version: 'v1', is_image: true, is_private: true, has_redacted: true, url: null }
+  const private_file = { file_name: 'docs/photo.png.good', mime_type: 'image/png', file_size: 32, is_image: true, is_private: true, has_redacted: true, url: null }
   const node = { id: 10, parent_id: 2, name: 'photo.png.good', path: private_file.file_name, kind: 'file' as const, version: 'v1', attachment: private_file }
   const [folder, secret, unknown, duplicate] = attachment_summary_rows(['docs', 'docs/photo.png', 'next.svg', 'next.svg'], [rows[0]!.node!, node])
   expect(folder!.data).toMatchObject({ kind: 'folder', name: 'docs' })
@@ -88,7 +88,6 @@ it('projects conflict summaries onto the real list without inventing upload stat
   expect(secret!.source.node).toBe(node)
   const public_node = { ... node, id: 11, path: 'docs/photo.png', attachment: { ... private_file, file_name: 'docs/photo.png', is_private: false, has_redacted: false } }
   expect(attachment_summary_rows(['docs/photo.png'], [public_node, node])[0]!.source.node).toBe(public_node)
-  expect(attachment_summary_rows(['docs/photo.png'], [public_node, node], true)[0]!.source.node).toBe(node)
   expect(unknown!.data).toMatchObject({ file_name: 'next.svg', mime_type: 'image/svg+xml' })
   expect(duplicate!.key).not.toBe(unknown!.key)
   for (const row of [folder!, secret!, unknown!]) {
@@ -156,9 +155,17 @@ it('shows deduplicated blocking reasons on disabled actions while preserving the
 it('preserves plain, control and shift selection without mixing upload-only rows', () => {
   expect([... select_attachment_row(rows, new Set(['b.txt']), null, rows[4]!, { ... plain, ctrlKey: true })]).toEqual(['upload'])
   expect([... select_attachment_row(rows, new Set(['c.txt']), 'docs/a.txt', rows[2]!, { ... plain, shiftKey: true })]).toEqual(['docs/a.txt', 'b.txt'])
-  expect([... select_attachment_row(rows, new Set(['c.txt']), 'docs/a.txt', rows[2]!, { ... plain, shiftKey: true, ctrlKey: true })]).toEqual(['docs/a.txt', 'b.txt', 'c.txt'])
+  expect([... select_attachment_row(rows, new Set(['c.txt']), 'docs/a.txt', rows[2]!, { ... plain, shiftKey: true, ctrlKey: true })]).toEqual(['c.txt', 'docs/a.txt', 'b.txt'])
   expect([... select_attachment_row(rows, new Set(['b.txt']), null, rows[2]!, { ... plain, ctrlKey: true })]).toEqual([])
 })
+it('preserves the first choice when adding earlier rows or extending a range backwards', () => {
+  const first = new Set(['c.txt'])
+  const reverse = ['c.txt', 'b.txt']
+  for (const key of ['ctrlKey', 'metaKey', 'shiftKey'])
+    expect([... select_attachment_row(rows, first, 'c.txt', rows[2]!, { ... plain, [key]: true })]).toEqual(reverse)
+  expect([... normalize_attachment_selection(rows, new Set([... reverse, 'gone']))]).toEqual(reverse)
+})
+
 it('keeps selection roots for marquee and lets explicit child selection replace its ancestor', () => {
   expect([... normalize_attachment_selection(rows, new Set(['folder', 'docs/a.txt', 'upload']))]).toEqual(['folder'])
   expect([... select_attachment_row(rows, new Set(['folder']), 'folder', rows[1]!, { ... plain, ctrlKey: true })]).toEqual(['docs/a.txt'])

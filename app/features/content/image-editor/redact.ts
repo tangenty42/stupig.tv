@@ -2,6 +2,7 @@
 // with, and the BMP encoder browsers' `canvas.toBlob` cannot provide (it only
 // speaks PNG, JPEG and WebP). Coordinates and widths are in image pixels, so
 // what the overlay shows and what gets exported are the same drawing.
+// The current editor exports PNG and keeps the transparent canvas background.
 
 export interface RedactionPoint {
   x: number
@@ -48,46 +49,4 @@ export function paint_redaction_stroke(ctx: CanvasRenderingContext2D, stroke: Re
   }
   ctx.stroke()
   ctx.restore()
-}
-
-/** 24-bit BMP, bottom-up rows padded to 4 bytes; alpha is composited onto white. */
-export function encode_bmp(image: ImageData) {
-  const { width, height, data } = image
-  const row_bytes = width * 3
-  const padding = (4 - (row_bytes % 4)) % 4
-  const pixel_bytes = (row_bytes + padding) * height
-  const bytes = new Uint8Array(54 + pixel_bytes)
-  const view = new DataView(bytes.buffer)
-
-  bytes[0] = 0x42
-  bytes[1] = 0x4D
-  view.setUint32(2, bytes.length, true)
-  view.setUint32(10, 54, true)
-  view.setUint32(14, 40, true)
-  view.setInt32(18, width, true)
-  view.setInt32(22, height, true)
-  view.setUint16(26, 1, true)
-  view.setUint16(28, 24, true)
-  view.setUint32(34, pixel_bytes, true)
-  // 2835 px/m is the convention the format calls 72 DPI.
-  view.setUint32(38, 2835, true)
-  view.setUint32(42, 2835, true)
-
-  let offset = 54
-  for (let y = height - 1; y >= 0; y --) {
-    let index = y * width * 4
-    for (let x = 0; x < width; x ++) {
-      const red = data[index]!
-      const green = data[index + 1]!
-      const blue = data[index + 2]!
-      const alpha = data[index + 3]!
-      const blend = (channel: number) => alpha === 255 ? channel : Math.round((channel * alpha + 255 * (255 - alpha)) / 255)
-      bytes[offset ++] = blend(blue)
-      bytes[offset ++] = blend(green)
-      bytes[offset ++] = blend(red)
-      index += 4
-    }
-    offset += padding
-  }
-  return bytes
 }

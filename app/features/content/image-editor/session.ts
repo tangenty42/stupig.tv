@@ -2,14 +2,11 @@ import type { ImageCrop, ImageEditAction, ImageEditHistory } from './image-edit'
 import { settings } from '@shared/settings'
 import { decode_editor_image } from './image-decode'
 import { append_image_edit, assert_editor_size, export_editor_blob, image_edit_has_paint, image_edit_size, normalize_editor_crop, render_image_edits } from './image-edit'
-import { encode_bmp } from './redact'
 
 interface ImageEditSessionOptions {
   image_canvas: Ref<HTMLCanvasElement | null>
   stroke_canvas: Ref<HTMLCanvasElement | null>
   source_url: () => string | null
-  file_name: () => string
-  output_mime: () => string
   busy: () => boolean
   refit: () => void
   reset_tools: () => void
@@ -24,9 +21,9 @@ interface ImageEditSessionOptions {
  */
 export function useImageEditSession(options: ImageEditSessionOptions) {
   const { image_canvas, stroke_canvas } = options
-  const limits = settings.app.content.imageEditor
+  const limits = settings.app.content.attachment.imageEditor
   // Encoded byte size does not bound the memory needed by a decoded bitmap.
-  const max_editable_dimension = settings.app.content.redact.maxDimension
+  const max_editable_dimension = settings.app.content.attachment.redact.maxDimension
   const activity = ref<'edit' | 'export' | null>(null)
   const working = computed(() => activity.value !== null)
   const exporting = computed(() => activity.value === 'export')
@@ -163,7 +160,6 @@ export function useImageEditSession(options: ImageEditSessionOptions) {
 
   /** Flattens the source and the strokes into the file the server will store. */
   async function export_file(crop?: ImageCrop) {
-    const mime_type = options.output_mime()
     const { width, height } = natural_size.value
     if (! source_bitmap.value || ! image_canvas.value || ! stroke_canvas.value || ! width || ! height)
       throw new Error('无法导出图片')
@@ -175,19 +171,11 @@ export function useImageEditSession(options: ImageEditSessionOptions) {
     const ctx = canvas.getContext('2d')
     if (! ctx)
       throw new Error('无法导出图片')
-    // JPEG and BMP have no alpha channel, and an unpainted JPEG composited by the
-    // encoder would go black, so those two flatten onto white first.
-    if (mime_type === 'image/jpeg' || mime_type === 'image/bmp') {
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, width, height)
-    }
-    ctx.drawImage(image_canvas.value, - rect.x, - rect.y)
-    ctx.drawImage(stroke_canvas.value, - rect.x, - rect.y)
     try {
-      const blob = mime_type === 'image/bmp'
-        ? new Blob([encode_bmp(ctx.getImageData(0, 0, rect.width, rect.height))], { type: mime_type })
-        : await export_editor_blob(canvas, mime_type)
-      return new File([blob], options.file_name(), { type: mime_type })
+      ctx.drawImage(image_canvas.value, - rect.x, - rect.y)
+      ctx.drawImage(stroke_canvas.value, - rect.x, - rect.y)
+      const blob = await export_editor_blob(canvas)
+      return new File([blob], 'edited.png', { type: blob.type })
     }
     finally {
       canvas.width = canvas.height = 0

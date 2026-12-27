@@ -19,55 +19,42 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function breathing_boundary(complete = false) {
+function lqip_boundary(complete = false) {
   vi.useFakeTimers()
   const boundary = image_boundary(complete, complete ? 120 : 0, true)
   const layer = new EventTarget()
   boundary.frame.querySelector.mockReturnValue(layer as unknown as HTMLElement)
-  const style = { animationName: 'image-placeholder-breathe', animationDuration: '2.2s', animationPlayState: 'running' }
-  vi.stubGlobal('getComputedStyle', vi.fn(() => style))
-  function finish(type = 'animationiteration', animationName = 'image-placeholder-breathe', pseudoElement = '::before') {
-    layer.dispatchEvent(Object.assign(new Event(type), { animationName, pseudoElement }))
-  }
   function load() {
     boundary.image.complete = true
     boundary.image.naturalWidth = 120
     boundary.image.dispatchEvent(new Event('load'))
   }
-  return { ... boundary, layer, style, finish, load }
+  return { ... boundary, load }
 }
 
-it('finishes the current LQIP breathing cycle before revealing, including a layer added after observation', () => {
-  const { root, frame, attributes, layer, load, finish } = breathing_boundary()
-  frame.querySelector.mockReturnValue(null)
+it.each([149, 150])('only shows the placeholder for requests taking at least 150ms (%i ms)', (elapsed) => {
+  const { root, frame, attributes, load } = lqip_boundary()
   const cleanup = observe_image_placeholders(root)
-  frame.querySelector.mockReturnValue(layer as unknown as HTMLElement)
+  vi.advanceTimersByTime(elapsed)
+  expect(frame.dataset.imageSlow).toBe(elapsed === 150 ? '' : undefined)
   load()
   load()
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  expect(attributes.get('aria-busy')).toBe('true')
-  expect(vi.getTimerCount()).toBe(1)
-  finish('animationiteration', 'another-animation')
-  finish('animationiteration', 'image-placeholder-breathe', '')
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  finish()
   expect(frame.dataset.imageLoaded).toBe('')
   expect(attributes.has('aria-busy')).toBe(false)
   expect(vi.getTimerCount()).toBe(0)
   cleanup()
 })
 
-it('cancels the pending reveal immediately on image failure', () => {
-  const { root, frame, image, load, finish } = breathing_boundary()
+it.each(['error', 'cleanup'])('cancels delayed loading feedback on %s', (event) => {
+  const { root, image, frame } = lqip_boundary()
   const cleanup = observe_image_placeholders(root)
-  load()
-  image.dispatchEvent(new Event('error'))
-  expect(frame.dataset.imageError).toBe('')
+  if (event === 'error')
+    image.dispatchEvent(new Event('error'))
+  else
+    cleanup()
   expect(vi.getTimerCount()).toBe(0)
-  finish()
-  vi.advanceTimersByTime(2400)
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  expect(frame.dataset.imageError).toBe('')
+  vi.advanceTimersByTime(150)
+  expect(frame.dataset.imageSlow).toBeUndefined()
   cleanup()
 })
 
@@ -90,31 +77,21 @@ it('uses milliseconds for the frame resize when production CSS expresses the dur
   cleanup()
 })
 
-it('reveals immediately if the active breathing animation is cancelled', () => {
-  const { root, frame, style, load, finish } = breathing_boundary()
+it('displays a cached image synchronously even if load fires again', () => {
+  const { root, frame, image, load } = lqip_boundary(true)
+  const decode = vi.fn()
+  Object.assign(image, { decode })
   const cleanup = observe_image_placeholders(root)
+  expect(frame.dataset.imageLoaded).toBe('')
   load()
-  style.animationName = 'none'
-  finish('animationcancel')
-  expect(frame.dataset.imageLoaded).toBe('')
+  expect(decode).not.toHaveBeenCalled()
+  expect(frame.dataset.imageSlow).toBeUndefined()
   expect(vi.getTimerCount()).toBe(0)
   cleanup()
 })
 
-it('waits for a cached image too, with a one-cycle fallback when iteration is not delivered', () => {
-  const { root, frame } = breathing_boundary(true)
-  const cleanup = observe_image_placeholders(root)
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  vi.advanceTimersByTime(2200)
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  vi.advanceTimersByTime(100)
-  expect(frame.dataset.imageLoaded).toBe('')
-  expect(vi.getTimerCount()).toBe(0)
-  cleanup()
-})
-
-it.each([false, true])('decodes a loaded LQIP image before revealing, with cached=%s', async (cached) => {
-  const { root, frame, image, attributes, load, finish } = breathing_boundary(cached)
+it('reveals a slow LQIP image as soon as decoding completes', async () => {
+  const { root, frame, image, attributes, load } = lqip_boundary()
   const decoded = Promise.withResolvers<void>()
   const decode = vi.fn(() => decoded.promise)
   Object.assign(image, { decode })
@@ -122,27 +99,20 @@ it.each([false, true])('decodes a loaded LQIP image before revealing, with cache
   load()
   load()
   expect(decode).toHaveBeenCalledOnce()
-  finish()
   vi.advanceTimersByTime(2400)
   expect(attributes.get('aria-busy')).toBe('true')
-  expect(frame.dataset.imageReady).toBeUndefined()
   expect(frame.dataset.imageLoaded).toBeUndefined()
 
   decoded.resolve()
   await decoded.promise
-  expect(frame.dataset.imageReady).toBe('')
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  expect(attributes.get('aria-busy')).toBe('true')
-
-  finish()
-  expect(frame.dataset.imageReady).toBeUndefined()
+  expect(frame.dataset.imageSlow).toBe('')
   expect(frame.dataset.imageLoaded).toBe('')
   expect(attributes.has('aria-busy')).toBe(false)
   cleanup()
 })
 
 it.each(['cleanup', 'failure', 'source'] as const)('discards a pending decode after %s', async (change) => {
-  const { root, frame, image, source_attributes, load, finish } = breathing_boundary()
+  const { root, frame, image, source_attributes, load } = lqip_boundary()
   const decoded = Promise.withResolvers<void>()
   Object.assign(image, { decode: () => decoded.promise })
   const cleanup = observe_image_placeholders(root)
@@ -159,15 +129,13 @@ it.each(['cleanup', 'failure', 'source'] as const)('discards a pending decode af
   }
   decoded.resolve()
   await decoded.promise
-  finish()
-  expect(frame.dataset.imageReady).toBeUndefined()
   expect(frame.dataset.imageLoaded).toBeUndefined()
   expect(frame.dataset.imageError).toBe(change === 'failure' ? '' : undefined)
   cleanup()
 })
 
 it('uses native image status if decoding rejects for a completed request', async () => {
-  const { root, frame, image, load, finish } = breathing_boundary()
+  const { root, frame, image, load } = lqip_boundary()
   const decoded = Promise.withResolvers<void>()
   Object.assign(image, { decode: () => decoded.promise })
   const cleanup = observe_image_placeholders(root)
@@ -175,16 +143,14 @@ it('uses native image status if decoding rejects for a completed request', async
   decoded.reject(new DOMException('Decode failed', 'EncodingError'))
   await decoded.promise.catch(() => {})
   expect(frame.dataset.imageError).toBeUndefined()
-  finish()
   expect(frame.dataset.imageLoaded).toBe('')
   cleanup()
 })
 
 it('preserves an already revealed image across DOM observation rebindings', () => {
-  const { root, frame, load, finish } = breathing_boundary()
+  const { root, frame, load } = lqip_boundary()
   let cleanup = observe_image_placeholders(root)
   load()
-  finish()
   cleanup()
   cleanup = observe_image_placeholders(root)
   expect(frame.dataset.imageLoaded).toBe('')
@@ -192,10 +158,9 @@ it('preserves an already revealed image across DOM observation rebindings', () =
   cleanup()
 })
 
-it.each(['element', 'source'] as const)('does not reuse the previous loaded frame marker after replacing the %s', (replacement) => {
-  const { root, frame, image, source_attributes, finish } = breathing_boundary(true)
+it.each(['element', 'source'] as const)('immediately displays a cached replacement %s', (replacement) => {
+  const { root, frame, image, source_attributes } = lqip_boundary(true)
   let cleanup = observe_image_placeholders(root)
-  finish()
   cleanup()
   let next_root = root
   if (replacement === 'element') {
@@ -207,44 +172,12 @@ it.each(['element', 'source'] as const)('does not reuse the previous loaded fram
     source_attributes.set('src', '/next')
     image.src = image.currentSrc = 'https://fixture.test/next'
   }
+  const decode = vi.fn()
+  Object.assign(next_root.querySelectorAll('.img-frame > img')[0]!, { decode })
   cleanup = observe_image_placeholders(next_root)
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  expect(vi.getTimerCount()).toBe(1)
-  finish()
   expect(frame.dataset.imageLoaded).toBe('')
-  cleanup()
-})
-
-it.each(['cleanup', 'source'] as const)('does not reveal a stale request after %s changes', (change) => {
-  const { root, frame, image, source_attributes, load, finish } = breathing_boundary()
-  const cleanup = observe_image_placeholders(root)
-  load()
-  if (change === 'cleanup') {
-    cleanup()
-  }
-  else {
-    source_attributes.set('src', '/next')
-    image.src = image.currentSrc = 'https://fixture.test/next'
-  }
-  finish()
-  vi.advanceTimersByTime(2400)
-  expect(frame.dataset.imageLoaded).toBeUndefined()
-  expect(vi.getTimerCount()).toBe(0)
-  cleanup()
-})
-
-it.each(['reduced', 'paused', 'zero-duration'] as const)('reveals immediately when breathing is %s', (state) => {
-  const { root, frame, style, load } = breathing_boundary()
-  if (state === 'reduced')
-    style.animationName = 'none'
-  else if (state === 'paused')
-    style.animationPlayState = 'paused'
-  else
-    style.animationDuration = '0ms'
-  const cleanup = observe_image_placeholders(root)
-  load()
-  expect(frame.dataset.imageLoaded).toBe('')
-  expect(vi.getTimerCount()).toBe(0)
+  expect(frame.dataset.imageSlow).toBeUndefined()
+  expect(decode).not.toHaveBeenCalled()
   cleanup()
 })
 

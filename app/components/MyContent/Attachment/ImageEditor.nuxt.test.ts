@@ -1,4 +1,4 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import type { Ref } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
@@ -16,11 +16,12 @@ interface SessionState {
   can_undo: Ref<boolean>
 }
 
-const mocks = vi.hoisted(() => ({ load: vi.fn(), confirm: vi.fn(), release: vi.fn(), exported: vi.fn(), undo: vi.fn(), session: null as SessionState | null }))
+const mocks = vi.hoisted(() => ({ load: vi.fn(), load_url: vi.fn(), confirm: vi.fn(), release: vi.fn(), exported: vi.fn(), undo: vi.fn(), session: null as SessionState | null }))
 vi.mock('~/features/content/image-editor/session', async () => {
   const { ref } = await import('vue')
   return {
     useImageEditSession: (options: {
+      source_url: () => string
       on_ready: (size: { width: number, height: number }) => void
       on_save: (file: File) => void
     }) => {
@@ -30,7 +31,10 @@ vi.mock('~/features/content/image-editor/session', async () => {
         ... state,
         natural_size: ref({ width: 32, height: 24 }),
         can_redo: ref(false), generation: 1,
-        load_source: () => options.on_ready({ width: 32, height: 24 }),
+        load_source: () => {
+          mocks.load_url(options.source_url())
+          options.on_ready({ width: 32, height: 24 })
+        },
         release_source: mocks.release, commit_action: vi.fn(), undo: mocks.undo, redo: vi.fn(),
         submit: () => {
           mocks.exported()
@@ -57,7 +61,7 @@ afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 async function open(stub_dialog = true) {
   const wrapper = await mountSuspended(ImageEditor, {
     attachTo: document.body,
-    props: { visible: false, attachment: { id: 1, file_name: 'photo.png.good', url: '/read?version=v1' } as ContentStoryAttachment },
+    props: { visible: false, attachment: { id: 1, file_name: 'photo.png.good', url: '/read?version=v1' } as ContentAttachment },
     global: { stubs: {
       MyDialog: stub_dialog ? { props: ['visible'], template: '<div v-if="visible"><slot /><slot name="footer" /></div>' } : false,
       MyIcon: true,
@@ -311,4 +315,25 @@ it.each(['pointerup', 'pointercancel', 'lostpointercapture'] as const)('blocks s
   expect(mocks.confirm).toHaveBeenCalledOnce()
   handle.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true }))
   expect(mocks.undo).toHaveBeenCalledOnce()
+})
+
+it('reloads the unchanged authorized URL on every confirmed reset', async () => {
+  const base = '/api/links/attachments/1?version=v1'
+  const original_url = `${base}&role=original`
+  mocks.load.mockResolvedValueOnce({ display_url: `${base}&role=display`, original_url, original_reason: '' })
+  const wrapper = await open()
+  for (let i = 0; i < 2; i ++) {
+    await wrapper.get('button[aria-label="回退原图"]').trigger('click')
+    mocks.confirm.mock.lastCall![2]()
+    await flushPromises()
+  }
+  expect(mocks.load_url.mock.calls).toEqual([[`${base}&role=display`], [original_url], [original_url]])
+})
+
+it('disables reset when no original exists', async () => {
+  mocks.load.mockResolvedValueOnce({ display_url: '/view?role=display', original_url: null, original_reason: '原图存档不存在' })
+  const wrapper = await open()
+  const reset = wrapper.get('button[aria-label="回退原图"]')
+  expect(reset.attributes('disabled')).toBeDefined()
+  expect(reset.element.parentElement?.title).toBe('原图存档不存在')
 })

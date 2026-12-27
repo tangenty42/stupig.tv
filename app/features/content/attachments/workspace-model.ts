@@ -2,8 +2,8 @@ import type { WorkspaceCommand } from '@shared/content-workspace'
 import type { ContentWorkspaceNode } from '@shared/types/content'
 import type { ContentUploadReservation, ContentUploadSession } from '@shared/types/content-upload'
 import type { UploadPreparation } from '../uploads/admission'
-import { attachment_base_name, attachment_has_private_suffix, attachment_name_without_private_suffix, attachment_path_is_private, compare_attachment_items, processable_image_mime, redactable_attachment_mime } from '@shared/content-markdown'
 import { attachment_name_key } from '@shared/content-workspace'
+import { attachment_base_name, attachment_has_private_suffix, attachment_name_without_private_suffix, attachment_path_is_private, compare_attachment_items, processable_image_mime } from '@shared/content/attachment-path'
 
 export interface WorkspaceListRow {
   key: string
@@ -82,9 +82,19 @@ export function project_workspace_commands(nodes: ContentWorkspaceNode[], comman
     const ids = command.operation === 'rename' ? [command.target.id] : command.targets.map(target => target.id)
     // A folder landing on a same-named folder merges instead of moving; keep
     // the rows in place until the receipt replaces the whole tree.
-    const merge = projected.some(node => ids.includes(node.id) && node.kind === 'folder' && projected.some(other => other.kind === 'folder' && other.id !== node.id
-      && other.parent_id === (command.operation === 'move' ? command.parent_id : node.parent_id)
-      && attachment_name_key(other.name) === attachment_name_key(command.operation === 'rename' ? command.name : node.name)))
+    const folders = new Set<string>()
+    const merge = projected.some((node) => {
+      if (node.kind !== 'folder')
+        return false
+      const selected = ids.includes(node.id)
+      const parent = selected && command.operation === 'move' ? command.parent_id : node.parent_id
+      const name = selected && command.operation === 'rename' ? command.name : node.name
+      const key = `${parent}:${attachment_name_key(name)}`
+      if (folders.has(key))
+        return true
+      folders.add(key)
+      return false
+    })
     if (merge)
       continue
     const changes = projected.filter(node => ids.includes(node.id)).map((node) => {
@@ -120,7 +130,7 @@ export function project_workspace_rows(nodes: ContentWorkspaceNode[], sessions: 
   // Missing target directories are synthesized so pending rows nest at their
   // destination instead of surfacing at the root with their whole path.
   const synthesized = new Map<string, { row: WorkspaceListRow, id: number }>()
-  let next_synthetic_id = - 1
+  let next_synthetic_id = Math.min(0, ... nodes.filter(node => node.system_folder).map(node => node.id)) - 1
   const ensure_parent = (path: string): number => {
     const slash = path.lastIndexOf('/')
     if (slash <= 0)
@@ -140,7 +150,7 @@ export function project_workspace_rows(nodes: ContentWorkspaceNode[], sessions: 
     return id
   }
   for (const session of sessions) {
-    const replacing = session.purpose === 'replace' || session.purpose === 'redact' ? session.source_id : session.replacement_id
+    const replacing = session.purpose === 'replace' && session.source_id
     // Admission exclusively reserves the target name. Its published file can
     // arrive before the upload completion response, through the independent
     // attachment subscription. Present one upload task until completion; keep
@@ -160,7 +170,7 @@ export function project_workspace_rows(nodes: ContentWorkspaceNode[], sessions: 
   for (const preparation of preparations) {
     if (sessions.some(session => session.id === preparation.session_id))
       continue
-    const replacing = preparation.purpose === 'replace' || preparation.purpose === 'redact' ? preparation.source_id : preparation.replacement_id
+    const replacing = preparation.phase !== 'failed' && preparation.purpose === 'replace' && preparation.source_id
     const existing = replacing ? entries.find(row => row.node?.id === replacing) : undefined
     const task = {
       key: `preparing:${preparation.id}`,
@@ -178,7 +188,7 @@ export function project_workspace_rows(nodes: ContentWorkspaceNode[], sessions: 
   const is_folder = (row: WorkspaceListRow) => row.node?.kind === 'folder' || row.pending_folder === true
   const result: WorkspaceListRow[] = []
   const walk = (parent: number, depth: number) => {
-    for (const row of entries.filter(row => row.parent_id === parent).sort((a, b) => compare_attachment_items({ name: a.name, is_folder: is_folder(a) }, { name: b.name, is_folder: is_folder(b) }))) {
+    for (const row of entries.filter(row => row.parent_id === parent).sort((a, b) => a.node?.system_folder && b.node?.system_folder ? (a.node.frozen_at_version ?? Infinity) - (b.node.frozen_at_version ?? Infinity) : compare_attachment_items({ name: a.name, is_folder: is_folder(a) }, { name: b.name, is_folder: is_folder(b) }))) {
       result.push({ ... row, depth })
       if (row.node?.kind === 'folder' && expanded.has(row.node.id)) {
         walk(row.node.id, depth + 1)
@@ -193,30 +203,37 @@ export function project_workspace_rows(nodes: ContentWorkspaceNode[], sessions: 
   walk(root, 0)
   return result
 }
-export function workspace_capabilities(row: WorkspaceListRow, options: { readonly: boolean, can_private: boolean, pending: boolean, pending_reason?: string, reservations?: ContentUploadReservation[], nodes?: ContentWorkspaceNode[] }) {
+export function workspace_capabilities(row: WorkspaceListRow, options: { readonly: boolean, can_private: boolean, can_original?: boolean, pending: boolean, pending_reason?: string, reservations?: ContentUploadReservation[], nodes?: ContentWorkspaceNode[] }) {
   const node = row.node
   // A stored file's flag is authoritative: a 删减版 stays public inside a private folder.
   const denied = Boolean((node?.attachment ? node.attachment.is_private : attachment_path_is_private(row.path)) && ! options.can_private)
-  const normal_readable = Boolean(node?.attachment?.url && ! node.attachment.is_redacted_view && ! denied)
-  const normal_read_reasons = denied ? ['没有机密附件权限'] : ! normal_readable ? ['附件暂不可读取'] : []
+  const needs_original = node?.attachment?.original_only && options.can_original === false
+  const normal_readable = Boolean(! needs_original && node?.attachment?.url && ! denied)
+  const normal_read_reasons = needs_original ? ['没有原图的读取权限'] : denied ? ['没有机密附件权限'] : ! normal_readable ? ['附件暂不可读取'] : []
   const reservations = options.reservations ?? []
-  const protected_ids = new Set(reservations.flatMap(item => [item.source_id, item.replacement_id]))
+  const protected_ids = new Set(reservations.map(item => item.source_id))
   const name = attachment_name_key(row.path)
   const reserved = node?.kind === 'file' && (protected_ids.has(node.id) || reservations.some(item => attachment_name_key(item.path) === name))
   const contains_reservation = node?.kind === 'folder' && (reservations.some(item => item.parent_id === node.id || attachment_name_key(item.path).startsWith(`${name}/`)) || (options.nodes ?? []).some(source => protected_ids.has(source.id) && attachment_name_key(source.path).startsWith(`${name}/`)))
   const busy = Boolean(row.session) || options.pending || reserved
-  const edit = ! options.readonly && ! denied && ! busy && !! node
+  const frozen = node?.frozen_at_version != null || (node?.kind === 'folder'
+    && (options.nodes ?? []).some(child => child.frozen_at_version != null && attachment_name_key(child.path).startsWith(`${name}/`)))
+  const readonly = options.readonly || frozen
+  const edit = ! readonly && ! denied && ! busy && !! node && ! node.system_folder
   const edit_reasons = [
     ... (options.readonly ? ['只读模式'] : []),
     ... (options.pending ? [options.pending_reason ?? '正在提交操作'] : []),
     ... (denied ? ['没有机密附件权限'] : []),
     ... (row.session ? ['上传会话尚未结束'] : []),
     ... (reserved && ! row.session ? ['附件已被上传预约'] : []),
+    ... (frozen ? ['协议附件已冻结'] : []),
     ... (! node ? ['附件尚未发布'] : []),
   ]
   const file_reasons = [... edit_reasons, ... (node?.kind !== 'file' ? ['仅支持文件'] : [])]
   const original_only = node?.attachment?.is_image && ! processable_image_mime(node.attachment.mime_type)
   return {
+    readonly,
+    draggable: ! readonly && ! node?.system_folder && (edit || normal_readable || node?.kind === 'folder'),
     open: normal_readable,
     download: normal_readable,
     preview: Boolean(node?.attachment?.is_image && normal_readable),
@@ -225,7 +242,6 @@ export function workspace_capabilities(row: WorkspaceListRow, options: { readonl
     replace: edit && node?.kind === 'file',
     image_edit: edit && ! original_only && !! node?.attachment?.image,
     private: edit && ! contains_reservation && options.can_private,
-    redact: edit && ! original_only && !! node?.attachment?.is_private && !! redactable_attachment_mime(node.name),
     reason: options.pending ? options.pending_reason ?? '正在提交操作' : denied ? '没有机密附件权限' : row.session ? '上传会话尚未结束' : reserved ? '附件已被上传预约' : contains_reservation ? '目录内有上传预约' : '',
     reasons: {
       open: normal_read_reasons,
@@ -237,7 +253,6 @@ export function workspace_capabilities(row: WorkspaceListRow, options: { readonl
       replace: file_reasons,
       image_edit: [... file_reasons, ... (original_only ? ['此图片格式不支持编辑'] : ! node?.attachment?.image ? ['图片尚未处理就绪'] : [])],
       private: [... edit_reasons, ... (! options.can_private ? ['没有机密附件权限'] : []), ... (contains_reservation ? ['目录内有上传预约'] : [])],
-      redact: [... edit_reasons, ... (! node?.attachment?.is_private ? ['仅支持机密附件'] : []), ... (original_only ? ['此图片格式不支持编辑'] : ! node || ! redactable_attachment_mime(node.name) ? ['格式不支持'] : [])],
     },
   }
 }

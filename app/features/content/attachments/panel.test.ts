@@ -3,7 +3,7 @@ import type { ContentUploadReservation, ContentUploadSession } from '@shared/typ
 import type { UploadPreparation } from '../uploads/admission'
 import type { WorkspaceListRow } from './workspace-model'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { computed, effectScope, h, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, effectScope, h, nextTick, onScopeDispose, reactive, ref, watch } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { accept_attachment_snapshot } from './model'
 
@@ -29,6 +29,8 @@ const nodes: ContentWorkspaceNode[] = [
 const workspace: ContentAttachmentWorkspace = { nodes, root_id: 1, attachments: [], folders: ['docs'], namespace_revision: 1, viewer_key: '7:true' }
 const success: ContentWorkspaceCommandResult = { succeeded: ['qa.txt'], skipped: [], renamed: [], workspace }
 const interaction = { open_url: vi.fn(), save_url: vi.fn() }
+const read_version = 'a'.repeat(64)
+const read_url = (id: number) => `/api/links/attachments/${id}?version=${read_version}`
 
 async function expect_redacted_available_notice() {
   expect(mocks.info).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
@@ -60,7 +62,7 @@ afterEach(() => {
   scope.stop()
   vi.unstubAllGlobals()
 })
-const mount = () => scope.run(() => useAttachmentPanel({ scope: 25, markdown: () => '', interaction }))!
+const mount = () => scope.run(() => useAttachmentPanel({ scope: 25, kind: 'story', source: () => '', interaction }))!
 
 it('shows inherited privacy only once the server confirms removal of a declaration', async () => {
   const panel = await mount()
@@ -74,16 +76,63 @@ it('shows inherited privacy only once the server confirms removal of a declarati
   expect(mocks.info).toHaveBeenCalledTimes(1)
 })
 
+it('retains manual collapse on refresh but expands new generations and reopened panels', async () => {
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'legal', source: () => '', interaction }))!
+  const system = (id: number, version?: number): ContentWorkspaceNode => ({
+    id, parent_id: 0, path: version ? `v${version}` : 'current', name: version ? `v${version}` : 'current',
+    version: String(id), kind: 'folder', system_folder: version ? 'version' : 'current', frozen_at_version: version,
+  })
+  const update = async (revision: number, items: ContentWorkspaceNode[]) => {
+    panel.catalog.accept({ ... workspace, root_id: 0, namespace_revision: revision, nodes: items })
+    await nextTick()
+  }
+  const old = system(- 2, 1)
+  await update(2, [old, system(- 3)])
+  expect(panel.expanded.value.has(old.id)).toBe(true)
+  panel.toggle_folder(panel.rows.value[0]!)
+  await update(3, [old, system(- 3)])
+  expect(panel.expanded.value.has(old.id)).toBe(false)
+  await update(4, [old, system(- 20, 10), system(- 21)])
+  expect(panel.rows.value.map(row => row.name)).toEqual(['v1', 'v10', 'current'])
+  expect(panel.expanded.value.has(- 21)).toBe(true)
+  expect(panel.expanded.value.has(- 20)).toBe(true)
+  expect(panel.expanded.value.has(old.id)).toBe(false)
+  panel.expand_systems()
+  expect(panel.expanded.value.has(old.id)).toBe(true)
+  scope.stop()
+})
+
+it('tracks attachment IDs in the live legal draft without a separate reference source', () => {
+  const source = ref('---\ntitle: 协议\ndescription: 说明\n---\n\n<file-card src="att-id://17" />')
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'legal', source: () => source.value, interaction }))!
+  panel.catalog.accept({ ... workspace, attachments: [{ reference_id: '17', file_name: 'docs/qa.txt', mime_type: 'text/plain', is_image: false, file_size: 1, url: '/file' }] })
+  expect(panel.referenced_paths.value).toEqual(new Set(['docs', 'docs/qa.txt']))
+  source.value = ''
+  expect(panel.referenced_paths.value).toEqual(new Set())
+})
+
 it('recomputes direct and indirect references from local HTML, independently of the pending-delete check', () => {
-  const source = ref<{ markdown: string } | null>({ markdown: '---\ntitle: 档案\ncover: att://docs/cover.png\n---\n\n<file-card src="att://docs/qa.txt.good" />' })
-  const panel = scope.run(() => useAttachmentPanel({ scope: 25, markdown: () => '', reference_source: () => source.value, interaction }))!
-  const files = ['docs/cover.png', 'docs/qa.txt', 'docs/qa.txt.good'].map(file_name => ({ file_name, mime_type: 'text/plain', is_image: file_name.endsWith('.png'), file_size: 1, version: 'v1', url: '/file', has_redacted: file_name.endsWith('.good') }))
+  const source = ref<string | null>('---\ntitle: 档案\ncover: att://docs/cover.png\n---\n\n<file-card src="att://docs/qa.txt.good" />')
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'story', source: () => '', reference_source: () => source.value, interaction }))!
+  const files = ['docs/cover.png', 'docs/qa.txt', 'docs/qa.txt.good'].map(file_name => ({ file_name, mime_type: 'text/plain', is_image: file_name.endsWith('.png'), file_size: 1, url: '/file', has_redacted: file_name.endsWith('.good') }))
   panel.catalog.accept({ ... workspace, attachments: files })
   expect(panel.referenced_paths.value).toEqual(new Set(['docs', 'docs/cover.png', 'docs/qa.txt', 'docs/qa.txt.good']))
-  source.value = { markdown: '---\ntitle: 档案\ncover: att://docs/cover.png\n---' }
+  source.value = '---\ntitle: 档案\ncover: att://docs/cover.png\n---'
   expect(panel.referenced_paths.value).toEqual(new Set(['docs', 'docs/cover.png']))
+  source.value = ''
+  expect(panel.referenced_paths.value).toEqual(new Set())
   source.value = null
   expect(panel.referenced_paths.value).toBeNull()
+})
+
+it('uses only projected paths for a published story and distinguishes loading from an empty list', () => {
+  const paths = ref<string[] | null>(null)
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'story', readonly: true, projected_reference_paths: () => paths.value, interaction }))!
+  expect(panel.referenced_paths.value).toBeNull()
+  paths.value = []
+  expect(panel.referenced_paths.value).toEqual(new Set())
+  paths.value = ['docs/cover.png']
+  expect(panel.referenced_paths.value).toEqual(new Set(['docs/cover.png']))
 })
 
 it('keeps uncertain commands after closing their dialog and retries the same receipt', async () => {
@@ -253,12 +302,26 @@ it('moves a row to its expected parent before the receipt arrives', async () => 
   expect(panel.rows.value.find(row => row.node?.id === 3)).toMatchObject({ parent_id: 1, path: 'qa.txt', depth: 0 })
 })
 
+it('explains a protected original without calling a public file private', async () => {
+  vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
+  const panel = await mount()
+  const row: WorkspaceListRow = { key: 'node:3', parent_id: 1, depth: 0, name: 'photo.gif', path: 'photo.gif', node: {
+    id: 3, parent_id: 1, name: 'photo.gif', path: 'photo.gif', kind: 'file', version: 'v1', attachment: {
+      id: 3, file_name: 'photo.gif', mime_type: 'image/gif', file_size: 20, is_image: true,
+      is_private: false, url: null, original_only: true,
+    },
+  } }
+  panel.open(row)
+  expect(mocks.info).toHaveBeenCalledExactlyOnceWith('没有原图的读取权限')
+  expect(panel.preview_visible.value).toBe(false)
+})
+
 it('explains why a guest cannot open a private image and opens its separate public redaction row', async () => {
   const sign = vi.fn().mockResolvedValue({ url: '/signed-redacted-download' })
   vi.stubGlobal('useApi', () => ({ content: { execute_workspace_command: mocks.execute, sign_attachment_download: sign } }))
   vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
-  const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 20, version: 'v1',
-    url: null, is_image: true, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/read-redaction' }
+  const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 20,
+    url: null, is_image: true, is_private: true, has_redacted: true, redacted_url: '/read-redaction' }
   const panel = await mount()
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file' as const, version: 'v1', attachment } }
@@ -271,17 +334,18 @@ it('explains why a guest cannot open a private image and opens its separate publ
   await expect_redacted_available_notice()
   const redaction: WorkspaceListRow = { key: 'node:4', parent_id: 1, depth: 0, name: 'photo.png', path: 'photo.png', node: {
     id: 4, parent_id: 1, name: 'photo.png', path: 'photo.png', kind: 'file', version: 'v2', attachment: {
-      id: 4, file_name: 'photo.png', mime_type: 'image/webp', file_size: 15, version: 'v2',
-      url: '/read-redaction', is_image: true, is_private: false, is_redaction: true,
+      id: 4, file_name: 'photo.png', mime_type: 'image/webp', file_size: 15,
+      image: { revision: 2, width: 20, height: 10, lqip: null, has_original: true },
+      url: read_url(4), is_image: true, is_private: false, is_redaction: true,
     },
   } }
   panel.open(redaction)
-  expect(panel.preview_images.value).toEqual(['/read-redaction'])
+  expect(panel.preview_images.value).toEqual([read_url(4)])
   expect(panel.preview_visible.value).toBe(true)
   await panel.download(row)
   await panel.download(row, 'original')
   await panel.download(redaction)
-  expect(sign).toHaveBeenCalledExactlyOnceWith(25, redaction.path, 'display')
+  expect(sign).toHaveBeenCalledExactlyOnceWith({ story_id: 25, id: 4, file_name: redaction.path, version: read_version, role: 'display' })
   expect(interaction.save_url).toHaveBeenCalledWith('/signed-redacted-download')
   expect(mocks.toast).not.toHaveBeenCalled()
   expect(mocks.info).toHaveBeenCalledTimes(1)
@@ -295,16 +359,16 @@ it('opens browser media directly and downloads other files through signed URLs',
   const row = (name: string, mime_type: string): WorkspaceListRow => ({
     key: `node:${name}`, parent_id: 1, depth: 0, name, path: name,
     node: { id: 3, parent_id: 1, name, path: name, kind: 'file', version: 'v1', attachment: {
-      id: 3, file_name: name, mime_type, file_size: 20, version: 'v1', is_image: false, url: `/${name}`,
+      id: 3, file_name: name, mime_type, file_size: 20, is_image: false, url: read_url(3),
     } },
   })
 
   panel.open(row('audio.mp3', 'audio/mpeg'))
-  expect(interaction.open_url).toHaveBeenCalledExactlyOnceWith('/audio.mp3')
+  expect(interaction.open_url).toHaveBeenCalledExactlyOnceWith(read_url(3))
   expect(sign).not.toHaveBeenCalled()
 
   const private_audio = row('audio.mp3.good', 'audio/mpeg')
-  Object.assign(private_audio.node!.attachment!, { url: null, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/audio.mp3' })
+  Object.assign(private_audio.node!.attachment!, { url: null, is_private: true, has_redacted: true, redacted_url: '/audio.mp3' })
   panel.open(private_audio)
   expect(interaction.open_url).toHaveBeenCalledOnce()
   expect(sign).not.toHaveBeenCalled()
@@ -320,7 +384,7 @@ it('opens browser media directly and downloads other files through signed URLs',
 
   panel.open(row('notes.txt', 'text/plain'))
   await vi.waitFor(() => expect(interaction.save_url).toHaveBeenCalledExactlyOnceWith('/signed-download'))
-  expect(sign).toHaveBeenCalledExactlyOnceWith(25, 'notes.txt', 'display')
+  expect(sign).toHaveBeenCalledExactlyOnceWith({ story_id: 25, id: 3, file_name: 'notes.txt', version: read_version, role: 'display' })
   expect(interaction.open_url).toHaveBeenCalledOnce()
   expect(mocks.toast).not.toHaveBeenCalled()
 })
@@ -333,14 +397,33 @@ it.each([true, false])('downloads the explicitly selected normal or archive imag
   const panel = await mount()
   const row: WorkspaceListRow = { key: 'node:3', parent_id: 1, depth: 0, name: 'photo.png', path: 'photo.png', node: {
     id: 3, parent_id: 1, name: 'photo.png', path: 'photo.png', kind: 'file', version: 'v1', attachment: {
-      id: 3, file_name: 'photo.png', mime_type: 'image/webp', file_size: 20, version: 'v1', is_image: true,
-      is_private, url: '/normal', has_redacted: true, redacted_url: '/redacted',
+      id: 3, file_name: 'photo.png', mime_type: 'image/webp', file_size: 20, is_image: true,
+      image: { revision: 1, width: 20, height: 10, lqip: null, has_original: true },
+      is_private, url: read_url(3), has_redacted: true, redacted_url: '/redacted',
     },
   } }
   await panel.download(row)
   await panel.download(row, 'original')
-  expect(sign.mock.calls).toEqual([[25, row.path, 'display'], [25, row.path, 'original']])
-  expect(interaction.save_url).toHaveBeenCalledTimes(2)
+  const target = { story_id: 25, id: 3, file_name: row.path, version: read_version }
+  expect(sign.mock.calls).toEqual((is_private ? ['display', 'original'] : ['display']).map(role => [{ ... target, role }]))
+  expect(interaction.save_url).toHaveBeenCalledTimes(is_private ? 2 : 1)
+})
+
+it('does not request an unversioned download or save a previous identity’s late result', async () => {
+  const sign = vi.fn().mockResolvedValue({ url: '/download' })
+  vi.stubGlobal('useApi', () => ({ content: { sign_attachment_download: sign } }))
+  const panel = await mount()
+  const row: WorkspaceListRow = { key: 'node:3', parent_id: 2, depth: 1, name: 'qa.txt', path: 'docs/qa.txt',
+    node: { ... nodes[1]!, attachment: { id: 3, file_name: 'docs/qa.txt', mime_type: 'text/plain', file_size: 20, is_image: false, url: '/without-version' } } }
+  await panel.download(row)
+  expect(sign).not.toHaveBeenCalled()
+  expect(mocks.toast).toHaveBeenCalledWith('附件不存在或已变化，请刷新后重试')
+  row.node!.attachment!.url = read_url(3)
+  const signing = panel.download(row)
+  mocks.uploads.identity_key = '8:25'
+  await signing
+  expect(sign).toHaveBeenCalledExactlyOnceWith({ story_id: 25, id: 3, file_name: row.path, version: read_version, role: 'display' })
+  expect(interaction.save_url).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -356,7 +439,8 @@ it.each([
   const panel = await mount()
   const row: WorkspaceListRow = { key: 'node:3', parent_id: 1, depth: 0, name: 'photo.png', path: 'photo.png', node: {
     id: 3, parent_id: 1, name: 'photo.png', path: 'photo.png', kind: 'file', version: 'v1', attachment: {
-      id: 3, file_name: 'photo.png', mime_type: 'image/webp', file_size: 20, version: 'v1', is_image: true,
+      id: 3, file_name: 'photo.png', mime_type: 'image/webp', file_size: 20, is_image: true,
+      image: { revision: 1, width: 20, height: 10, lqip: null, has_original: true },
       is_private: scenario.private, url: scenario.normal, has_redacted: !! scenario.redacted, redacted_url: scenario.redacted,
     },
   } }
@@ -365,7 +449,7 @@ it.each([
   expect(panel.preview_images.value).toEqual(scenario.expected ? [scenario.expected] : [])
   panel.preview_visible.value = false
   panel.preview_images.value = []
-  panel.preview(row, 'redacted_display')
+  panel.preview(row, 'redaction')
   expect(panel.preview_visible.value).toBe(!! scenario.redacted)
   expect(panel.preview_images.value).toEqual(scenario.redacted ? [scenario.redacted] : [])
   if (scenario.expected) {
@@ -384,7 +468,17 @@ it.each([
   expect(mocks.execute).not.toHaveBeenCalled()
 })
 
-it.each(['replace', 'redact'] as const)('treats %s as an upload for selection and drops selection at both handoff boundaries', async (purpose) => {
+it('presents command targets in selection order even when the catalog is sorted differently', async () => {
+  const panel = await mount()
+  panel.expanded.value.add(2)
+  const order = panel.rows.value.filter(row => row.node?.kind === 'file').map(row => row.key).reverse()
+  expect(order).toHaveLength(2)
+  panel.selected.value = new Set(order)
+  expect(panel.selected_rows.value.map(row => row.key)).toEqual(order)
+})
+
+it('treats replacement as an upload for selection and drops selection at both handoff boundaries', async () => {
+  const purpose = 'replace' as const
   const panel = await mount()
   panel.expanded.value.add(2)
   panel.selected.value = new Set(['node:3', 'node:4'])
@@ -432,7 +526,7 @@ it.each([
   const file = new File(['new bytes'], incoming)
   await panel.replace(row, file, true)
   expect(mocks.uploads.start).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-    file, file_name: expected, purpose: 'replace', source: { id: 3, version: 'v1' },
+    file, file_name: expected, destination_id: 2, purpose: 'replace', source: { id: 3, version: 'v1' },
   })])
   expect(file.name).toBe(incoming)
 })
@@ -444,7 +538,7 @@ it('uses the complete selected name when keep-name is off, within the original f
   const file = new File(['new bytes'], 'Selected.SVG')
   await panel.replace(row, file, false)
   expect(mocks.uploads.start).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-    file, file_name: 'docs/Selected.svg', purpose: 'replace', source: { id: 3, version: 'v1' },
+    file, file_name: 'docs/Selected.svg', destination_id: 2, purpose: 'replace', source: { id: 3, version: 'v1' },
   })])
 })
 
@@ -458,11 +552,12 @@ it.each([
 ] as const)('uses the target path for %s in %s mode', async (path, mode, expected, purpose, image_mode) => {
   const panel = await mount()
   const name = path.slice(path.lastIndexOf('/') + 1)
-  const node = { id: 3, parent_id: 2, name, path, kind: 'file' as const, version: 'v1' }
+  const parent_id = path.includes('/') ? 2 : 1
+  const node = { id: 3, parent_id, name, path, kind: 'file' as const, version: 'v1' }
   const file = new File(['pixels'], 'edited.png', { type: 'image/png' })
-  await panel.edit_image({ key: 'node:3', parent_id: 2, name, path, depth: 1, node }, file, mode, 'new.webp', 'display')
+  await panel.edit_image({ key: 'node:3', parent_id, name, path, depth: 1, node }, file, mode, 'new.webp', 'display')
   expect(mocks.uploads.start).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-    file, file_name: expected, purpose, source: { id: 3, version: 'v1' }, image_mode, image_input_basis: 'display',
+    file, file_name: expected, destination_id: parent_id, purpose, source: { id: 3, version: 'v1' }, image_mode, image_input_basis: 'display',
   })])
   expect(mocks.uploads.start.mock.calls[0]![0][0].save_as_redaction).toBe(mode === 'redacted' ? true : undefined)
 })
@@ -508,7 +603,7 @@ it('preserves each conflict independently and retries only the displayed command
   await panel.execute({ operation: 'rename', target: { id: 4, version: 'v1' }, name: 'next.txt' })
   const id = mocks.execute.mock.calls[0]![0].request_id
   expect(panel.resolution.value).toEqual(details('A'))
-  const policy = { name_conflict: 'suffix', reserved: 'fail', invalid_name: 'fail', source_busy: 'fail', other: 'fail', redacted: 'fail' } as const
+  const policy = { name_conflict: 'suffix', reserved: 'fail', invalid_name: 'fail', source_busy: 'fail', other: 'fail' } as const
   await panel.submit(policy)
   expect(mocks.execute.mock.calls[2]![0]).toMatchObject({ ... action, on_error: policy })
   expect(mocks.execute.mock.calls[2]![0].request_id).not.toBe(id)
@@ -539,7 +634,7 @@ it('retries a lost conflict resubmission with the same receipt instead of offeri
     .mockRejectedValueOnce(new Error('受理结果未知'))
   const panel = await mount()
   await panel.execute(action)
-  await panel.submit({ name_conflict: 'suffix', reserved: 'fail', source_busy: 'fail', invalid_name: 'fail', other: 'fail', redacted: 'fail' })
+  await panel.submit({ name_conflict: 'suffix', reserved: 'fail', source_busy: 'fail', invalid_name: 'fail', other: 'fail' })
   expect(panel.resolution.value).toBeNull()
   expect(panel.request_error.value).toBe('附件操作结果待确认')
   const retried = mocks.execute.mock.calls[1]![0]
@@ -554,7 +649,7 @@ it('finishes a resolved command with renamed items and applies its workspace', a
   const panel = await mount()
   await panel.execute(action)
   expect(panel.resolution.value).not.toBeNull()
-  await panel.submit({ name_conflict: 'suffix', reserved: 'fail', source_busy: 'fail', invalid_name: 'fail', other: 'fail', redacted: 'fail' })
+  await panel.submit({ name_conflict: 'suffix', reserved: 'fail', source_busy: 'fail', invalid_name: 'fail', other: 'fail' })
   expect(mocks.execute.mock.calls[1]![0].on_error).toMatchObject({ name_conflict: 'fail', by_item: { 3: { name_conflict: 'suffix' } } })
   expect(panel.resolution.value).toBeNull()
   expect(panel.catalog.data.value?.namespace_revision).toBe(2)
@@ -602,6 +697,51 @@ it('keeps each failed request and its retry identity without disabling unrelated
   expect(panel.request_error.value).toBe('')
 })
 
+it('retries only the failed command chosen from a row, even alongside an upload and a failed deletion', async () => {
+  mocks.execute.mockRejectedValueOnce(new Error('A lost')).mockRejectedValueOnce(new Error('B lost'))
+  const panel = await mount()
+  panel.expanded.value.add(2)
+  await panel.execute(action)
+  await panel.execute({ operation: 'rename', target: { id: 4, version: 'v1' }, name: 'next.txt' })
+  const [deletion, rename] = mocks.execute.mock.calls.map(([command]) => command)
+  const upload: UploadPreparation = { id: 'upload', path: 'c.txt', phase: 'admitting', size: 5, loaded: 0 }
+  mocks.uploads.preparations = [upload]
+  mocks.uploads.admission_error = '上传受理结果待确认'
+  const row = (key: string) => panel.rows.value.find(item => item.key === key)!
+  expect(panel.failure_label.value).toContain('删除')
+  panel.failure_visible.value = false
+  panel.view_failure(row('preparing:upload'))
+  expect(panel.failure_visible.value).toBe(true)
+  expect(panel.upload_error.value).toBe('上传受理结果待确认')
+  expect(panel.request_error.value).toBe('')
+  await panel.submit()
+  expect(mocks.execute).toHaveBeenCalledTimes(2)
+
+  panel.failure_visible.value = false
+  const other = row('node:4')
+  panel.view_failure(other)
+  expect(panel.failure_visible.value).toBe(true)
+  expect(panel.failure_label.value).toContain('重命名')
+  expect(panel.failure_label.value).toContain('docs/other.txt')
+  expect(panel.upload_error.value).toBe('')
+  const retry = panel.submit()
+  expect(panel.failure_pending.value).toBe(true)
+  expect(panel.failure_label.value).toContain('重命名')
+  await retry
+  expect(mocks.execute.mock.calls[2]![0]).toEqual(rename)
+  expect(panel.command_failed(row('node:3'))).toBe(true)
+  expect(panel.command_failed(row('node:4'))).toBe(false)
+
+  panel.failure_visible.value = false
+  panel.view_failure(other)
+  expect(panel.failure_visible.value).toBe(false)
+  panel.view_failure(row('node:3'))
+  expect(panel.failure_label.value).toContain('删除')
+  await panel.submit()
+  expect(mocks.execute.mock.calls[3]![0]).toEqual(deletion)
+  expect(panel.upload_error.value).toBe('上传受理结果待确认')
+})
+
 it('finishes a successful deletion without an error even with a legacy pending-cleanup count', async () => {
   mocks.execute.mockResolvedValue({ ... success, cleanup_pending: 2 })
   const panel = await mount()
@@ -637,4 +777,36 @@ it('keeps batch rejection available for conflict resolution', async () => {
   expect(panel.resolution.value).toEqual(details)
   expect(panel.request_error.value).toBe('')
   expect(mocks.toast).not.toHaveBeenCalled()
+})
+
+it('waits for an actual current folder before accepting untargeted legal uploads', async () => {
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'legal', source: () => '', interaction }))!
+  const entry = { file: new File(['data'], 'note.txt'), file_name: 'current/note.txt', selection_root: 'current' }
+  await panel.start([entry])
+  expect(mocks.uploads.start).not.toHaveBeenCalled()
+  panel.catalog.accept({ ... workspace, namespace_revision: 2, root_id: 0, nodes: [
+    { id: - 3, parent_id: 0, path: 'current', name: 'current', kind: 'folder', version: '-3', system_folder: 'current' },
+  ] })
+  await panel.start([entry])
+  expect(mocks.uploads.start).toHaveBeenCalledWith([expect.objectContaining({ file_name: 'current/current/note.txt', selection_root: 'current/current' })], - 3)
+  await panel.start([{ file: entry.file, file_name: 'current/note.txt' }], - 3)
+  expect(mocks.uploads.start).toHaveBeenLastCalledWith([expect.objectContaining({ file_name: 'current/note.txt', destination_id: undefined })], - 3)
+  await panel.start([{ file: entry.file, file_name: 'current/current/note.txt' }], 17)
+  expect(mocks.uploads.start).toHaveBeenLastCalledWith([expect.objectContaining({ file_name: 'current/current/note.txt', destination_id: 17 })], - 3)
+  await panel.start([{ file: entry.file, file_name: 'current/note.txt' }], - 1)
+  expect(mocks.uploads.start).toHaveBeenCalledTimes(3)
+  expect(mocks.toast).toHaveBeenCalledWith('附件目录已变化，请重新选择文件')
+})
+
+it('keeps original read separate from policy privacy and stops private uploads before admission', async () => {
+  const dirty = ref(false)
+  const panel = scope.run(() => useAttachmentPanel({ scope: 25, kind: 'legal', source: () => '', unsaved: () => dirty.value, interaction }))!
+  expect(panel.can_original.value).toBe(true)
+  expect(panel.can_private.value).toBe(false)
+  expect(panel.unsaved.value).toBe(false)
+  dirty.value = true
+  expect(panel.unsaved.value).toBe(true)
+  await panel.start([{ file: new File(['data'], 'readme.txt'), file_name: 'docs.good/readme.txt' }])
+  expect(mocks.uploads.start).not.toHaveBeenCalled()
+  expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('.good'))
 })

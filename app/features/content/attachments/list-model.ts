@@ -1,7 +1,7 @@
-import type { ContentStoryAttachment, ContentWorkspaceNode } from '@shared/types/content'
+import type { ContentAttachment, ContentWorkspaceNode } from '@shared/types/content'
 import type { WorkspaceListRow } from './workspace-model'
-import { attachment_ancestor_folders, attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_mime_type, attachment_name_without_private_suffix, attachment_path_is_private, attachment_redaction_path, compare_attachment_items } from '@shared/content-markdown'
 import { attachment_name_key } from '@shared/content-workspace'
+import { attachment_ancestor_folders, attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_mime_type, attachment_name_without_private_suffix, attachment_path_is_private, attachment_redaction_path, compare_attachment_items } from '@shared/content/attachment-path'
 
 /** Path-based state for rows not yet stored: a file next to `X.good` is its public 删减版. */
 export function attachment_upload_privacy(file_paths: readonly string[]) {
@@ -54,7 +54,7 @@ export interface MyContentAttachmentRow {
   key: string
   depth: number
   source: WorkspaceListRow
-  data: (ContentStoryAttachment & { kind: 'stored' })
+  data: (ContentAttachment & { kind: 'stored' })
     | { kind: 'upload', file_name: string, mime_type: string | null, file_size: number, is_private?: boolean, is_redaction?: boolean }
     | { kind: 'folder', path: string, name: string, collapsed: boolean, count: number, drop_target: boolean, drop_disabled: boolean }
   upload: AttachmentListUpload | null
@@ -71,13 +71,13 @@ export interface MyContentAttachmentRow {
 }
 
 /** Read-only summaries use the exact list row, without transfer or task state. */
-export function attachment_summary_rows(paths: string[], nodes: readonly ContentWorkspaceNode[], prefer_private = false, target_kinds?: ReadonlyMap<string, boolean>): MyContentAttachmentRow[] {
+export function attachment_summary_rows(paths: string[], nodes: readonly ContentWorkspaceNode[], target_kinds?: ReadonlyMap<string, boolean>): MyContentAttachmentRow[] {
   const upload_privacy = attachment_upload_privacy([... nodes.filter(node => node.kind !== 'folder').map(node => node.path), ... paths])
   return paths.map((path, index) => {
     const key = attachment_name_key(path)
     const private_source = nodes.find(node => node.attachment?.is_private && attachment_name_key(attachment_name_without_private_suffix(node.path)) === key)
     const is_folder = target_kinds?.get(key)
-    const match = (prefer_private ? private_source : undefined) ?? nodes.find(node => attachment_name_key(node.path) === key) ?? private_source
+    const match = nodes.find(node => attachment_name_key(node.path) === key) ?? private_source
     const node = ! match || is_folder === undefined || (match.kind === 'folder') === is_folder ? match : undefined
     const file = node?.attachment
     const source: WorkspaceListRow = { key: `summary:${index}:${path}`, path, name: path, parent_id: node?.parent_id ?? 0, depth: 0, node }
@@ -95,7 +95,6 @@ export function attachment_summary_rows(paths: string[], nodes: readonly Content
 
 /** Only the supplied targets and their ancestors belong in a resolve tree. */
 export function attachment_summary_tree(paths: string[], nodes: readonly ContentWorkspaceNode[], options: {
-  prefer_private?: boolean
   conflicts?: ReadonlySet<string>
   collapsed?: ReadonlySet<string>
   target_kinds?: ReadonlyMap<string, boolean>
@@ -104,7 +103,7 @@ export function attachment_summary_tree(paths: string[], nodes: readonly Content
   // visible at the root instead of inventing blank or relative folder nodes.
   const nestable = (path: string) => path.split('/').every(part => part !== '' && part !== '.' && part !== '..')
   const entries = new Map<string, MyContentAttachmentRow>()
-  for (const row of attachment_summary_rows(paths, nodes, options.prefer_private, options.target_kinds)) {
+  for (const row of attachment_summary_rows(paths, nodes, options.target_kinds)) {
     const key = attachment_name_key(row.source.path)
     entries.set(key, { ... row, state: { ... row.state, error: options.conflicts?.has(key) ?? false } })
   }

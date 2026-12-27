@@ -1,9 +1,9 @@
 import type { OssAsset } from '@server/lib/oss-asset-manifest'
 import type { SQLInputValue } from 'node:sqlite'
-import type { AuditPool } from './repository'
+import type { AuditPool, AuditState } from './repository'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { audit_destination } from './repository'
+import { audit_destination, create_audit_catalog } from './repository'
 
 const destination = { bucket: 'test-dev', endpoint: 'https://oss.example.test' }
 const { getConnection } = vi.hoisted(() => ({ getConnection: vi.fn() }))
@@ -12,6 +12,21 @@ vi.mock('@server/lib/db', () => ({ db: { getConnection } }))
 const { create_storage_auditor, get_storage_audit_findings } = await import('./service')
 const options = { enabled: true, sweepIntervalSeconds: 30, cycleIntervalSeconds: 86400, retrySeconds: 300,
   leaseSeconds: 300, batchSize: 100, batchBudgetMs: 15000, orphanGraceSeconds: 86400 }
+
+it('scans entry-owned files and recognizes derived image keys without the former story column', async () => {
+  using db = new DatabaseSync(':memory:')
+  db.exec(`CREATE TABLE content_attachments (id INTEGER PRIMARY KEY, entry_id INTEGER, storage_provider TEXT, is_folder INTEGER,
+    object_key TEXT, original_key TEXT, display_key TEXT, fallback_key TEXT, file_size INTEGER);
+    INSERT INTO content_attachments VALUES (1,NULL,'aliyun',0,'unbound',NULL,NULL,NULL,1),
+      (2,7,'aliyun',1,NULL,NULL,NULL,NULL,0), (3,7,'aliyun',0,'display','original','display','fallback',42)`)
+  const execute = vi.fn(async (sql: string, args: SQLInputValue[]) => [db.prepare(sql.replace('IF(', 'IIF(')).all(... args)])
+  const catalog = create_audit_catalog({ execute } as unknown as AuditPool, destination)
+  const first = await catalog.next_reference({ phase: 'attachments', row_cursor: 0, role_cursor: 0 } as AuditState)
+  expect(first?.key).toBe('display')
+  expect(await catalog.reference('display')).toEqual({ size: 42 })
+  expect(await catalog.reference('fallback')).toEqual({ size: null })
+  expect(await catalog.reference('unbound')).toBeNull()
+})
 
 it('counts and pages open findings in the configured bucket, filtered by any selected kind', async () => {
   using db = new DatabaseSync(':memory:')

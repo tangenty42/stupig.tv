@@ -1,13 +1,13 @@
 import { z } from 'zod'
-import { attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_name_illegal_chars, attachment_name_without_private_suffix, attachment_path_is_private, attachment_path_violation, attachment_redaction_path, link_file_name_byte_length, sanitize_attachment_path, split_attachment_editable_name } from './content-markdown'
+import { attachment_base_name, attachment_folder_of, attachment_has_private_suffix, attachment_inherits_private, attachment_name_illegal_chars, attachment_name_without_private_suffix, attachment_path_is_private, attachment_path_violation, attachment_redaction_path, link_file_name_byte_length, sanitize_attachment_path, split_attachment_editable_name } from './content/attachment-path'
 import { settings } from './settings'
 
-export const error_categories = ['name_conflict', 'reserved', 'source_busy', 'invalid_name', 'other', 'redacted'] as const
+export const error_categories = ['name_conflict', 'reserved', 'source_busy', 'invalid_name', 'other'] as const
 export type ErrorCategory = typeof error_categories[number]
-export type ErrorAction = 'fail' | 'skip' | 'suffix' | 'sanitize' | 'keep' | 'discard'
+export type ErrorAction = 'fail' | 'skip' | 'suffix' | 'sanitize'
 export const error_actions: Record<ErrorCategory, ErrorAction[]> = {
   name_conflict: ['fail', 'skip', 'suffix'], reserved: ['fail', 'skip', 'suffix'],
-  source_busy: ['fail', 'skip'], invalid_name: ['fail', 'skip', 'sanitize'], other: ['fail', 'skip'], redacted: ['fail', 'skip', 'keep', 'discard'],
+  source_busy: ['fail', 'skip'], invalid_name: ['fail', 'skip', 'sanitize'], other: ['fail', 'skip'],
 }
 const error_choices_schema = z.strictObject({
   name_conflict: z.enum(['fail', 'skip', 'suffix']).default('fail'),
@@ -15,7 +15,6 @@ const error_choices_schema = z.strictObject({
   source_busy: z.enum(['fail', 'skip']).default('fail'),
   invalid_name: z.enum(['fail', 'skip', 'sanitize']).default('fail'),
   other: z.enum(['fail', 'skip']).default('fail'),
-  redacted: z.enum(['fail', 'skip', 'keep', 'discard']).default('fail'),
 })
 export const error_policy_schema = error_choices_schema.extend({
   by_item: z.record(z.string().regex(/^-?\d+$/), error_choices_schema).optional(),
@@ -33,7 +32,7 @@ export interface WorkspaceReport {
 }
 export const workspace_issue_schema = z.strictObject({
   target: z.string(), category: z.enum(error_categories), code: z.string(), reason: z.string(),
-  allowed: z.array(z.enum(['fail', 'skip', 'suffix', 'sanitize', 'keep', 'discard'])),
+  allowed: z.array(z.enum(['fail', 'skip', 'suffix', 'sanitize'])),
   group: z.string().optional(), item: z.number().int().optional(), is_folder: z.boolean().optional(),
 })
 
@@ -55,14 +54,13 @@ export function apply_resolution_choices(previous: ErrorPolicy, issues: Workspac
 export const workspace_target_schema = z.strictObject({ id: z.number().int().positive(), version: z.string().min(1) })
 /** Digest of the approved attachment state changes. See SID#2.4.4.LAW. */
 export const privacy_digest_schema = z.string().regex(/^[\da-f]{64}$/)
-const base = { request_id: z.uuid(), scope_id: z.number().int().positive(), on_error: error_policy_schema.default(() => error_policy_schema.parse({})), privacy_digest: privacy_digest_schema.optional() }
+const base = { current_id: z.number().int().negative().optional(), request_id: z.uuid(), scope_id: z.number().int().positive(), on_error: error_policy_schema.default(() => error_policy_schema.parse({})), privacy_digest: privacy_digest_schema.optional() }
 export const workspace_command_schema = z.discriminatedUnion('operation', [
-  z.strictObject({ ... base, operation: z.literal('create_folder'), parent_id: z.number().int().positive(), name: z.string() }),
+  z.strictObject({ ... base, operation: z.literal('create_folder'), parent_id: z.number().int(), name: z.string() }),
   z.strictObject({ ... base, operation: z.literal('rename'), target: workspace_target_schema, name: z.string() }),
-  z.strictObject({ ... base, operation: z.literal('move'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.workspace.batchLimit), parent_id: z.number().int().positive() }),
-  z.strictObject({ ... base, operation: z.literal('delete'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.workspace.batchLimit) }),
-  z.strictObject({ ... base, operation: z.literal('delete_redacted'), target: workspace_target_schema }),
-  z.strictObject({ ... base, operation: z.literal('set_private'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.workspace.batchLimit), private: z.boolean() }),
+  z.strictObject({ ... base, operation: z.literal('move'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.attachment.workspace.batchLimit), parent_id: z.number().int().refine(id => id !== 0) }),
+  z.strictObject({ ... base, operation: z.literal('delete'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.attachment.workspace.batchLimit) }),
+  z.strictObject({ ... base, operation: z.literal('set_private'), targets: z.array(workspace_target_schema).min(1).max(settings.app.content.attachment.workspace.batchLimit), private: z.boolean() }),
 ])
 export type WorkspaceCommand = z.infer<typeof workspace_command_schema>
 
@@ -112,17 +110,23 @@ export function workspace_issue(target: string, category: ErrorCategory, code: s
 }
 
 /** Plans a name without mutations. Occupancy includes earlier entries in this batch. */
-export function resolve_workspace_name(raw: string, folder: boolean, policy: ErrorPolicy, occupied: (path: string) => 'name_conflict' | 'reserved' | null) {
-  let path = raw.normalize('NFC')
+export function resolve_workspace_name(raw: string, folder: boolean, policy: ErrorPolicy, occupied: (path: string) => 'name_conflict' | 'reserved' | null, existing_folder = '') {
+  // Keep the selected folder's exact spelling (including .GOOD) while still
+  // counting the entire path against the byte limit when adding a suffix.
+  const fixed = existing_folder ? `${existing_folder}/` : ''
+  let path = raw
   const renamed: WorkspaceReport['renamed'] = []
   const fail = (category: ErrorCategory, code: string, reason: string) => ({ path, renamed, issue: workspace_issue(raw, category, code, reason) })
+  if (! raw.startsWith(fixed))
+    return fail('other', 'DESTINATION_CHANGED', '附件目录已变化，请重新选择文件')
+  path = fixed + raw.slice(fixed.length).normalize('NFC')
   const invalid = attachment_path_violation(path)
   if (invalid) {
     if (policy.invalid_name !== 'sanitize')
       return fail('invalid_name', 'INVALID_NAME', invalid)
     if (path.replaceAll('\\', '/').split('/').some(segment => ! segment.replace(attachment_name_illegal_chars, '_').replace(/^[ .]+|[ .]+$/gu, '')))
       return fail('invalid_name', 'INVALID_NAME', '清洗后名称为空，请重新命名')
-    path = sanitize_attachment_path(path, settings.app.content.link.fileNameMaxBytes).normalize('NFC')
+    path = fixed + sanitize_attachment_path(path.slice(fixed.length), settings.app.content.attachment.pathMaxBytes).normalize('NFC')
     if (! path || attachment_path_violation(path))
       return fail('invalid_name', 'INVALID_NAME', '清洗后名称仍不可用')
     renamed.push({ target: raw, from: raw, to: path, via: 'sanitize' })
@@ -134,7 +138,7 @@ export function resolve_workspace_name(raw: string, folder: boolean, policy: Err
     const parent = attachment_folder_of(path)
     const name = attachment_base_name(path)
     const parts = folder ? { editable: attachment_name_without_private_suffix(name), locked: attachment_has_private_suffix(name) ? '.good' : '' } : split_attachment_editable_name(name)
-    const separator = settings.app.content.name.suffixSeparator
+    const separator = settings.app.content.attachment.suffixSeparator
     // Escape the configured separator before embedding it: `.` or `+` would
     // otherwise change the regex meaning and misread existing numbers.
     const match = new RegExp(`${separator.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([1-9]\\d*)$`).exec(parts.editable)
@@ -142,10 +146,10 @@ export function resolve_workspace_name(raw: string, folder: boolean, policy: Err
     let index = match ? Number(match[1]) + 1 : 1
     const from = path
     let attempts = 0
-    while (Number.isSafeInteger(index) && attempts ++ < settings.app.content.workspace.suffixAttempts) {
+    while (Number.isSafeInteger(index) && attempts ++ < settings.app.content.attachment.workspace.suffixAttempts) {
       const ending = `${separator}${index}${parts.locked}`
       const prefix = parent ? `${parent}/` : ''
-      while (stem && link_file_name_byte_length(`${prefix}${stem}${ending}`) > settings.app.content.link.fileNameMaxBytes)
+      while (stem && link_file_name_byte_length(`${prefix}${stem}${ending}`) > settings.app.content.attachment.pathMaxBytes)
         stem = Array.from(stem).slice(0, - 1).join('')
       if (! stem)
         return fail('other', 'INVALID_NAME', '名称长度不足以添加后缀')

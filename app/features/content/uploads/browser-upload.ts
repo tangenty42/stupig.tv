@@ -67,17 +67,20 @@ export function create_browser_upload(api: UploadSessionApi, progress?: (value: 
     const controller = new AbortController()
     active = controller
     const signal = controller.signal
+    let signed_part_mismatch = false
     try {
       let state = await api.resume()
       signal.throwIfAborted()
-      if (state.status === 'queued' || state.status === 'running')
+      if (state.status === 'queued' || (state.status === 'running' && ! state.seal_pending))
         state = await api.initialize()
       signal.throwIfAborted()
       if (state.status === 'ready' || state.status === 'completed')
         return state
-      await verify_upload_file(file, state, signal, progress)
+      // Another client may have merged the parts since the last session list.
+      if (! state.seal_pending)
+        await verify_upload_file(file, state, signal, progress)
       if (state.status === 'running' || state.status === 'verifying') {
-        progress?.({ phase: 'verifying', loaded: file.size, total: file.size })
+        progress?.({ phase: 'verifying', loaded: state.size, total: state.size })
         state = await api.seal()
       }
       signal.throwIfAborted()
@@ -113,7 +116,13 @@ export function create_browser_upload(api: UploadSessionApi, progress?: (value: 
         }
         const body = new Uint8Array(options.content)
         const checksum = btoa(String.fromCharCode(... md5(body)))
-        const grant = await api.sign(number, checksum)
+        // A signed part whose PUT was interrupted is absent from ListParts.
+        // Keep the signer's decision across ali-oss's requestError wrapping.
+        const grant = await api.sign(number, checksum).catch((error: unknown) => {
+          if (error instanceof Error && 'code' in error && error.code === 'UPLOAD_FILE_MISMATCH')
+            signed_part_mismatch = true
+          throw error
+        })
         const signed = new URL(grant.url)
         const endpoint = new URL(current.target.endpoint)
         if (signed.protocol !== 'https:' || signed.host !== `${current.target.bucket}.${endpoint.host}`
@@ -128,7 +137,7 @@ export function create_browser_upload(api: UploadSessionApi, progress?: (value: 
           const xhr = new XMLHttpRequest()
           const abort = () => xhr.abort()
           xhr.open('PUT', grant.url)
-          xhr.timeout = settings.app.content.upload.requestTimeoutSeconds * 1000
+          xhr.timeout = settings.app.content.attachment.upload.requestTimeoutSeconds * 1000
           xhr.responseType = 'arraybuffer'
           // Content-Length is forbidden to browser JS. Blob supplies its actual
           // length automatically, which must still match the server signature.
@@ -159,7 +168,7 @@ export function create_browser_upload(api: UploadSessionApi, progress?: (value: 
       const { default: OSS } = await import('ali-oss')
       const sdk_options = { ... current.target, secure: true, authorizationV4: true,
         accessKeyId: 'server-signed-request', accessKeySecret: 'server-signed-request', stsToken: 'server-signed-request',
-        refreshSTSTokenInterval: settings.app.content.upload.urlTtlSeconds * 1000,
+        refreshSTSTokenInterval: settings.app.content.attachment.upload.urlTtlSeconds * 1000,
         urllib: { request: transport } }
       const sdk = new OSS(sdk_options)
       sdk_cancel = () => sdk.cancel()
@@ -185,6 +194,8 @@ export function create_browser_upload(api: UploadSessionApi, progress?: (value: 
     catch (error) {
       if (signal.aborted)
         throw new DOMException('上传已暂停，可重新选择原文件继续', 'AbortError')
+      if (signed_part_mismatch)
+        throw file_mismatch()
       // SDK errors can contain request URLs/checkpoints. Keep them out of UI logs.
       if (error instanceof Error) {
         if ('code' in error && (error.code === 'UPLOAD_FILE_MISMATCH' || error.code === 'UPLOAD_FILE_UNREADABLE'))

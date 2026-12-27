@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import sharp from 'sharp'
 import { create_story, html_document, login, ready, test } from '../support/e2e-browser'
 
-test('finishes the LQIP breath before crossfading to the ready image', async ({ page }) => {
+test('crossfades to the ready image even with a paused LQIP breath', async ({ page }) => {
   await login(page)
   const { id, title } = await create_story(page)
   const pixels = { create: { width: 160, height: 120, channels: 3 as const, background: '#c34444' } }
@@ -21,12 +21,12 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
     await route.fulfill({ status: 404 })
   })
 
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, '<image-card src="https://image.test/slow.png">slow</image-card>\n\n<image-card src="https://image.test/missing.png">missing</image-card>'))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
-  await page.goto(`/content/${id}`, { waitUntil: 'domcontentloaded' })
+  await page.goto(`/story/${id}`, { waitUntil: 'domcontentloaded' })
   await ready(page)
   const frame = page.locator('.story-body .img-frame').first()
   await expect(frame.locator('img')).toHaveAttribute('src', 'https://image.test/slow.png')
@@ -36,6 +36,7 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
     frame.style.setProperty('--content-lqip', `url(data:image/jpeg;base64,${data})`)
     frame.querySelector('img')!.insertAdjacentHTML('afterend', '<span class="image-lqip" aria-hidden="true"></span>')
   }, lqip)
+  await expect(frame).toHaveAttribute('data-image-slow', '')
   const motion = await frame.evaluate((element) => {
     const icon = element.querySelector('.image-loading-mask .iconify')!
     const layer = element.querySelector('.image-lqip')!
@@ -62,14 +63,6 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
     await new Promise(requestAnimationFrame)
   })
   await frame.evaluate((element) => {
-    const layer = element.querySelector('.image-lqip')!
-    layer.addEventListener('animationiteration', () => element.setAttribute('data-test-breath-finished', ''), { once: true })
-    element.querySelector('img')!.addEventListener('load', () => {
-      element.setAttribute('data-test-ready-before-reveal', String(! element.hasAttribute('data-image-loaded')))
-      const breathing = element.getAnimations({ subtree: true }).find(animation => animation instanceof CSSAnimation && animation.animationName === 'image-placeholder-breathe')!
-      breathing.currentTime = 2180
-      breathing.play()
-    }, { once: true })
     const observer = new MutationObserver(() => {
       if (! element.hasAttribute('data-image-loaded'))
         return
@@ -79,15 +72,13 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
         if (animation instanceof CSSAnimation && animation.animationName === 'image-placeholder-breathe')
           continue
         animation.pause()
-        animation.currentTime = 700
+        animation.currentTime = 225
       }
       element.setAttribute('data-test-paused', '')
     })
     observer.observe(element, { attributes: true, attributeFilter: ['data-image-loaded'] })
   })
   release_image()
-  await expect(frame).toHaveAttribute('data-test-ready-before-reveal', 'true')
-  await expect(frame).toHaveAttribute('data-test-breath-finished', '')
   await expect(frame).toHaveAttribute('data-test-paused', '')
 
   const transition = await frame.evaluate((element) => {
@@ -96,9 +87,9 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
     const mask = element.querySelector('.image-loading-mask')!
     const rect = image.getBoundingClientRect()
     const fade = layer.getAnimations().find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity')!
-    fade.currentTime = 225
+    fade.currentTime = 70
     const early_reveal = 1 - Number(getComputedStyle(layer).opacity)
-    fade.currentTime = 700
+    fade.currentTime = 225
     const filter = getComputedStyle(layer, '::before').filter
     const result = {
       early_reveal,
@@ -117,7 +108,7 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
   expect(transition.early_reveal).toBeLessThan(0.1)
   expect(transition.image_opacity).toBe(1)
   expect(transition.layer_opacity).toBeCloseTo(0.5)
-  expect(transition.breath_opacity).toBeLessThan(0.4)
+  expect(transition.breath_opacity).toBe(1)
   expect(transition.mask_opacity).toBeCloseTo(0.5)
   expect(transition.image_receives_click).toBe(true)
   // At its peak, a same-colored placeholder and image should never expose a third color.
@@ -130,6 +121,7 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
     const frame = document.createElement('span')
     frame.className = 'img-frame content-cover'
     frame.dataset.lqip = ''
+    frame.dataset.imageSlow = ''
     frame.style.setProperty('--content-lqip', `url(data:image/jpeg;base64,${lqip})`)
     frame.innerHTML = `<img src="data:image/png;base64,${png}" alt="cover"><span class="image-lqip" aria-hidden="true"></span><span class="image-loading-mask"><span class="iconify"></span></span><span class="image-unavailable">unavailable</span>`
     document.body.append(frame)
@@ -149,7 +141,7 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
       if (animation === placeholder)
         continue
       animation.pause()
-      animation.currentTime = 700
+      animation.currentTime = 225
     }
     return {
       breathing,
@@ -187,17 +179,24 @@ test('finishes the LQIP breath before crossfading to the ready image', async ({ 
   })
   release_error()
   await expect(missing).toHaveAttribute('data-test-paused', '')
-  const failure = await missing.evaluate(element => ({
-    mask: Number(getComputedStyle(element.querySelector('.image-loading-mask')!).opacity),
-    notice: Number(getComputedStyle(element.querySelector('.image-unavailable')!).opacity),
-    width: element.getBoundingClientRect().width,
-  }))
+  const failure = await missing.evaluate((element) => {
+    const mask = Number(getComputedStyle(element.querySelector('.image-loading-mask')!).opacity)
+    const notice = Number(getComputedStyle(element.querySelector('.image-unavailable')!).opacity)
+    const width = element.getBoundingClientRect().width
+    // The media card's fallback width depends on the space available in the story.
+    for (const animation of element.getAnimations())
+      animation.currentTime = 450
+    const final = element.getBoundingClientRect()
+    return { mask, notice, width, final_width: final.width, final_height: final.height }
+  })
   expect(failure.mask).toBeGreaterThan(0)
   expect(failure.mask).toBeLessThan(1)
   expect(failure.notice).toBeGreaterThan(0)
   expect(failure.notice).toBeLessThan(1)
   expect(failure.width).toBeGreaterThan(initial_width)
-  expect(failure.width).toBeLessThan(256)
+  expect(failure.width).toBeLessThan(failure.final_width)
+  expect((failure.width - initial_width) / (failure.final_width - initial_width)).toBeCloseTo(failure.notice, 3)
+  expect(failure.final_width / failure.final_height).toBeCloseTo(16 / 9, 2)
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const layer = frame.locator('.image-lqip')

@@ -1,20 +1,21 @@
 <template>
   <div class="flex w-full flex-col">
     <MyContentAttachmentList
+      :key="`${model.uploads.identity_key}:${model.current_id}`"
       ref="list"
       class="flex-1"
       :rows="list_rows" :menu_items="row => menu_for(row.source)" :upload_busy="upload_busy"
       :loading="! model.catalog.data && model.catalog.loading" :error="catalog_error"
-      :create_folder_disabled="model.root_id <= 0"
-      :readonly="model.readonly" :layout="layout" :root_drag_over="drag_parent === model.root_id"
-      @files-picked="start_uploads($event)" @create-folder="new_folder(parent_id($event))"
+      :create_folder_disabled="! model.catalog.data"
+      :readonly="model.readonly || (model.kind === 'legal' && model.current_id === undefined)" :layout="layout" :root_drag_over="drag_parent === model.root_id"
+      @files-picked="start_uploads" @create-folder="new_folder(parent_id($event))"
       @row-click="row_click" @row-contextmenu="row_contextmenu" @toggle-selection="toggle_selection"
       @row-dragstart="(event, row) => drag(event, row.source)" @row-dragend="end_drag"
       @open="model.open($event.source)" @marquee-select="marquee_select"
       @root-dragenter="drag_over" @root-dragover="drag_over" @root-dragleave="drag_leave" @root-drop="root_drop"
       @retry="model.catalog.refresh()"
     />
-    <MyContentAttachmentMarkdownChoice :visible="markdown_pending" @choose="confirm_markdown" @cancel="cancel_markdown" />
+    <MyContentAttachmentStmlChoice :visible="stml_pending" @choose="confirm_stml" @cancel="cancel_stml" />
     <input ref="replacement" type="file" class="hidden" aria-label="选择替换文件" @change="replaced">
     <input ref="resume_picker" type="file" class="hidden" aria-label="重新选择原文件" @change="resumed">
     <MyDialog v-model:visible="name_visible" :header="name_target ? '重命名' : '新建文件夹'">
@@ -80,12 +81,12 @@
         </Button>
       </template>
     </MyDialog>
-    <MyContentAttachmentImageEditor v-model:visible="image_editor_visible" :attachment="image_editor_row?.node?.attachment ?? null" @save="save_image" />
+    <MyContentAttachmentImageEditor v-model:visible="image_editor_visible" :redaction-disabled="! config.privateContent" :attachment="image_editor_row?.node?.attachment ?? null" @save="save_image" />
     <MyContentAttachmentRequestFailure
-      v-if="dialogs" v-model:visible="model.failure_visible" :operation-error="model.request_error" :upload-error="model.uploads.admission_error"
-      :pending="model.pending || model.uploads.admitting" @retry="source => source === 'operation' ? model.submit() : model.uploads.submit()"
+      v-if="dialogs" v-model:visible="model.failure_visible" :operation-error="model.request_error" :operation-label="model.failure_label" :upload-error="model.upload_error"
+      :pending="model.failure_pending" @retry="source => source === 'operation' ? model.submit() : model.uploads.submit()"
     />
-    <MyContentAttachmentResolve v-if="dialogs" :resolution="model.resolution ?? model.uploads.resolution" :pending="model.resolution ? model.resolution_pending : !! model.uploads.resolution && model.uploads.admitting" :nodes="model.catalog.data?.nodes" @submit="resolve" @close="close_resolve" />
+    <MyContentAttachmentResolve v-if="dialogs" :resolution="model.resolution ?? model.uploads.resolution" :pending="model.resolution ? model.resolution_pending : !! model.uploads.resolution && model.uploads.admitting" :nodes="model.catalog.data?.nodes" :workspace-issues="!! model.resolution" @submit="resolve" @close="close_resolve" />
     <MyContentAttachmentPrivacyConfirm
       v-if="dialogs" :confirmation="model.privacy_confirmation ?? model.uploads.privacy_confirmation"
       :pending="model.privacy_confirmation ? model.privacy_pending : !! model.uploads.privacy_confirmation && model.uploads.admitting"
@@ -98,35 +99,41 @@
 </template>
 
 <script setup lang="ts">
-import type { ImageSaveMode } from '@shared/content-upload'
 import type { ErrorPolicy } from '@shared/content-workspace'
+import type { ImageSaveMode } from '@shared/content/attachments/upload'
 import type { ContentDeleteImpact } from '@shared/types/content-delete-impact'
 import type { AttachmentMenuItem } from '~/features/content/attachments/list-interaction'
 import type { MyContentAttachmentRow } from '~/features/content/attachments/list-model'
 import type { useAttachmentPanel } from '~/features/content/attachments/panel'
 import type { WorkspaceListRow } from '~/features/content/attachments/workspace-model'
-import { find_story_html_delete_references } from '@shared/content-delete-impact'
-import { attachment_mime_type, attachment_name_without_private_suffix, split_attachment_editable_name } from '@shared/content-markdown'
 import { attachment_name_key } from '@shared/content-workspace'
-import { resolve_markdown_selection } from '~/features/content/attachments/drag'
-import { set_content_attachment_drag_data, set_content_folder_drag_data } from '~/features/content/attachments/drag-transfer'
+import { attachment_mime_type, attachment_name_without_private_suffix, attachment_path_is_private, split_attachment_editable_name } from '@shared/content/attachment-path'
+import { find_draft_attachment_delete_references } from '@shared/content/references/delete-impact'
+import { resolve_stml_selection } from '~/features/content/attachments/drag'
+import { set_content_attachment_drag_data, set_content_folder_drag_data, start_workspace_drag, workspace_drop } from '~/features/content/attachments/drag-transfer'
 import { folder_picker_rows, move_destination_folders } from '~/features/content/attachments/folder-picker'
 import { attachment_action_item, attachment_add_menu_items, attachment_menu_context, attachment_selection_edges, guard_attachment_selection, normalize_attachment_selection, select_attachment_row } from '~/features/content/attachments/list-interaction'
 import { attachment_batch_action, attachment_privacy_actions, attachment_upload_privacy } from '~/features/content/attachments/list-model'
-import { useAttachmentMarkdown } from '~/features/content/attachments/markdown-action'
 import { draft_unused_attachment_label, published_unused_attachment_label } from '~/features/content/attachments/presentation'
+import { useAttachmentStml } from '~/features/content/attachments/stml-action'
+import { useEditorConfig } from '~/features/content/editor/editor-config'
 import { PRIVATE_ICON } from '~/features/content/privacy-marker'
 import { attachment_picks_from_data_transfer } from '~/features/content/uploads/browser-picks'
 
 const props = withDefaults(defineProps<{ controller: Awaited<ReturnType<typeof useAttachmentPanel>>, dialogs?: boolean, layout?: 'stack' | 'columns' }>(), { dialogs: true, layout: 'columns' })
 const model = reactive(props.controller)
+const config = useEditorConfig(model.kind).value
+const { error, ok } = useMyToast()
 const catalog_error = computed(() => {
   if (model.catalog.data || model.catalog.loading)
     return null
   return model.catalog.error ?? (model.catalog.active ? '附件加载失败' : null)
 })
-const markdown_attachments = () => model.catalog.data?.attachments ?? []
-const { markdown_pending, request_markdown, confirm_markdown, cancel_markdown } = useAttachmentMarkdown(markdown_attachments, { notify_empty_folders: false })
+const stml_attachments = () => model.catalog.data?.attachments ?? []
+const catalog_nodes = computed(() => new Map(model.catalog.data?.nodes?.map(node => [node.id, {
+  path: node.path, version: node.version, url: node.attachment?.url, frozen_at_version: node.frozen_at_version,
+}])))
+const { stml_pending, request_stml, confirm_stml, cancel_stml } = useAttachmentStml(stml_attachments, { carousel: config.carousel, notify_empty_folders: false, nodes: () => model.catalog.data?.nodes ?? [] })
 const drag_parent = ref<number | null>(null)
 let marquee_base: Set<string> | null = null
 let selection_anchor: string | null = null
@@ -154,9 +161,13 @@ const upload_privacy = computed(() => attachment_upload_privacy([
   ... model.rows.filter(row => ! row.node).map(row => row.path),
 ]))
 const upload_busy = computed(() => model.uploads.preparations.some(item => item.phase !== 'failed') || model.uploads.admitting)
+// Keep selection available for copying STML even when the batch is read-only.
+const selection_readonly = computed(() => model.selected_rows.some(row => model.capabilities(row).readonly))
+const selection_drag_blocked = computed(() => selection_readonly.value || model.selected_rows.some(row => row.node?.system_folder))
 const list_rows = computed<MyContentAttachmentRow[]>(() => model.rows.map((row, index) => {
   const cap = model.capabilities(row)
-  const unused_label = row.node && model.referenced_paths && ! model.referenced_paths.has(attachment_name_key(row.path))
+  const draggable = cap.draggable && ! (model.selected.has(row.key) && selection_drag_blocked.value)
+  const unused_label = row.node && ! row.node.system_folder && model.referenced_paths && ! model.referenced_paths.has(attachment_name_key(row.path))
     ? model.readonly ? published_unused_attachment_label : draft_unused_attachment_label
     : undefined
   const file = row.node?.attachment
@@ -179,15 +190,17 @@ const list_rows = computed<MyContentAttachmentRow[]>(() => model.rows.map((row, 
   return {
     key: row.key, depth: row.depth, source: row, upload,
     data: row.node?.kind === 'folder' || row.pending_folder
-      ? { kind: 'folder', path: row.path, name: row.name, collapsed: row.node ? ! model.expanded.has(row.node.id) : false, count: (model.catalog.data?.nodes ?? []).filter(node => node.path.startsWith(`${row.path}/`)).length, drop_target: drag_parent.value === row.node?.id, drop_disabled: false }
+      ? { kind: 'folder', path: row.path, name: row.name, collapsed: row.node ? ! model.expanded.has(row.node.id) : false, count: (model.catalog.data?.nodes ?? []).filter(node => node.path.startsWith(`${row.path}/`)).length, drop_target: drag_parent.value === row.node?.id, drop_disabled: row.node?.frozen_at_version != null && drag_parent.value === row.node.id }
       : file
         ? { ... file, kind: 'stored' }
         : { kind: 'upload', file_name: row.path, file_size: preparation?.size ?? session?.size ?? 0, mime_type: attachment_mime_type(row.path), ... upload_privacy.value(row.path) },
-    state: { selected: model.selected.has(row.key), selection_edges: attachment_selection_edges(model.rows, index, model.selected), pending: model.command_pending(row) || (row.node !== undefined && checking_delete_ids.value.has(row.node.id)), move_pending: model.command_moving(row), draggable: cap.move, result_pending: model.command_failed(row), unused_label },
+    state: { selected: model.selected.has(row.key), selection_edges: attachment_selection_edges(model.rows, index, model.selected), pending: model.command_pending(row) || (row.node !== undefined && checking_delete_ids.value.has(row.node.id)), move_pending: model.command_moving(row), draggable, result_pending: model.command_failed(row), unused_label },
   }
 }))
 function parent_id(path: string | null) {
-  return model.catalog.data?.nodes?.find(node => node.kind === 'folder' && node.path === path)?.id ?? model.root_id
+  if (! path)
+    return model.root_id
+  return model.catalog.data?.nodes?.find(node => node.kind === 'folder' && node.path === path)?.id ?? null
 }
 function row_click(event: MouseEvent, row: MyContentAttachmentRow, picking = false) {
   if ((row.source.node?.kind === 'folder' || row.source.pending_folder) && ! event.ctrlKey && ! event.metaKey && ! event.shiftKey) {
@@ -261,10 +274,10 @@ watch(() => model.rows.map(row => row.key), (keys) => {
   if (selection_anchor && ! keys.includes(selection_anchor))
     selection_anchor = null
 }, { flush: 'sync' })
-watch(() => model.uploads.identity_key, () => {
-  selection_anchor = null
-  cancel_markdown()
-}, { flush: 'sync' })
+onMounted(() => {
+  if (model.current_id != null)
+    model.expand_systems()
+})
 onMounted(() => document.addEventListener('pointerdown', clear_selection_outside))
 onBeforeUnmount(() => document.removeEventListener('pointerdown', clear_selection_outside))
 function drag_over(event: DragEvent) {
@@ -280,7 +293,7 @@ function drag_leave(event: DragEvent) {
 }
 function end_drag() {
   drag_parent.value = null
-  model.drag_ids = []
+  model.drag = null
 }
 function root_drop(event: DragEvent) {
   if (model.readonly)
@@ -289,9 +302,13 @@ function root_drop(event: DragEvent) {
   event.stopPropagation()
   const path = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-row-key]')?.dataset.folder
   drag_parent.value = null
-  void drop(event, parent_id(path ?? null))
+  const parent = parent_id(path ?? null)
+  if (parent === null) {
+    end_drag()
+    return error('附件目录已变化，请重新选择')
+  }
+  void drop(event, parent)
 }
-const { error, ok } = useMyToast()
 const list = ref<{ pick_files: (path?: string | null) => void, pick_folder: (path?: string | null) => void }>()
 const replacement = ref<HTMLInputElement>()
 const resume_picker = ref<HTMLInputElement>()
@@ -300,11 +317,22 @@ const name = ref('')
 const name_suffix = ref('')
 const name_target = ref<WorkspaceListRow | null>(null)
 type UploadPicks = Parameters<typeof model.start>[0]
-function start_uploads(picks: UploadPicks) {
-  void model.start(picks)
+let picker_target: { id: number, path: string } | null = null
+function start_uploads(picks: UploadPicks, destination_id?: number) {
+  if (picks[0]?.targeted) {
+    const target = picker_target
+    picker_target = null
+    if (! target || prefix(target.id) !== target.path)
+      return error('附件目录已变化，请重新选择文件')
+    destination_id = target.id
+  }
+  void model.start(picks, destination_id)
 }
 let delete_impact_generation = 0
-const draft_delete_references = computed(() => delete_impact.value ? find_story_html_delete_references(model.draft_markdown, delete_impact.value.targets, model.catalog.data?.folders) : [])
+const draft_delete_references = computed(() => delete_impact.value && model.unsaved !== false
+  ? find_draft_attachment_delete_references(model.draft_source,
+      delete_impact.value.targets, model.catalog.data?.nodes ?? [], model.kind)
+  : [])
 async function check_delete_impact(rows: WorkspaceListRow[]) {
   if (model.readonly || delete_impact_pending.value || delete_visible.value)
     return
@@ -410,18 +438,35 @@ function status(row: WorkspaceListRow) {
   const phase = model.uploads.progress.get(session.id)?.phase
   return phase === 'checking' ? '正在核对已上传分片' : phase === 'verifying' || phase === 'ready' ? '服务器处理中' : `${percent(row)} %`
 }
+watch([() => model.uploads.identity_key, () => model.current_id], () => {
+  end_drag()
+  name_visible.value = false
+  move_visible.value = false
+  replace_visible.value = false
+  replace_row.value = null
+  picker_target = null
+  resume_id = null
+  image_editor_visible.value = false
+  image_editor_row.value = null
+  reset_delete_impact()
+  selection_anchor = null
+  cancel_stml()
+}, { flush: 'sync' })
 function pick(parent: number, folder: boolean) {
-  const path = prefix(parent) || null
+  const path = prefix(parent)
+  if (! path)
+    return error('附件目录已变化，请重新选择文件')
+  picker_target = { id: parent, path }
   if (folder)
     list.value?.pick_folder(path)
   else
     list.value?.pick_files(path)
 }
 function prefix(parent: number) {
-  return model.catalog.data?.nodes?.find(node => node.id === parent)?.path ?? ''
+  return catalog_nodes.value.get(parent)?.path ?? ''
 }
-function new_folder(parent: number) {
-  if (parent <= 0)
+function new_folder(parent: number | null) {
+  if (parent === null || (parent < 0 && parent !== model.current_id) || ! model.catalog.data)
     return
   destination = parent
   name_target.value = null
@@ -444,6 +489,10 @@ const folder_name_taken = computed(() => {
   return (model.catalog.data?.nodes ?? []).some(node => node.parent_id === destination && attachment_name_key(node.name) === key)
 })
 function submit_name() {
+  if (! config.privateContent && attachment_path_is_private(name.value + name_suffix.value)) {
+    error('协议附件不支持机密标记，请移除 .good 后缀')
+    return
+  }
   if ((name_target.value?.node?.kind === 'file' && ! name.value.trim()) || folder_name_taken.value)
     return
   name_visible.value = false
@@ -455,9 +504,9 @@ function submit_delete() {
   delete_visible.value = false
   void model.execute({ operation: 'delete', targets: delete_targets.value })
 }
-async function copy_markdown(markdown: string) {
+async function copy_stml(stml: string) {
   try {
-    await navigator.clipboard.writeText(markdown)
+    await navigator.clipboard.writeText(stml)
   }
   catch {
     error('无法复制 STML')
@@ -467,19 +516,45 @@ async function copy_markdown(markdown: string) {
 }
 function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
   const { selected, single } = attachment_menu_context(row, model.selected_rows)
+  const nodes = catalog_nodes.value
+  const entries = menu_entries(row, selected, single)
+  // Card keeps the open menu and its closures even when a new catalog arrives.
+  // Check every selected identity before running an action from that menu.
+  for (const entry of entries) {
+    const command = entry.command
+    if (! command)
+      continue
+    entry.command = (event) => {
+      const current = selected.every((item) => {
+        if (! item.node)
+          return model.rows.some(candidate => candidate.key === item.key)
+        const before = nodes.get(item.node.id)
+        const after = catalog_nodes.value.get(item.node.id)
+        return before && after && after.path === before.path && after.version === before.version
+          && after.url === before.url && after.frozen_at_version === before.frozen_at_version
+      })
+      if (! current)
+        return error('附件目录已变化，请重新选择')
+      return command(event)
+    }
+  }
+  return entries
+}
+function menu_entries(row: WorkspaceListRow, selected: WorkspaceListRow[], single: boolean): AttachmentMenuItem[] {
   if (selected.every(item => item.preparation || item.pending_folder)) {
-    if (! selected.some(item => item.preparation))
+    const preparation = selected.find(item => item.preparation)
+    if (! preparation)
       return []
     return [
-      ... (model.uploads.admission_error ? [{ label: '查看上传失败原因', icon_name: 'lucide:circle-alert', command: () => { model.failure_visible = true } }] : []),
+      ... (model.uploads.admission_error ? [{ label: '查看上传失败原因', icon_name: 'lucide:circle-alert', command: () => model.view_failure(preparation) }] : []),
       { label: '取消准备', icon_name: 'lucide:x', disabled: ! model.uploads.can_cancel_preparation, command: () => model.uploads.cancel_preparation() },
     ]
   }
   const cap = model.capabilities(row)
   const blocked = (operation: keyof typeof cap.reasons, targets = [row]) => targets.flatMap(target => model.capabilities(target).reasons[operation])
   const read_entries: AttachmentMenuItem[] = []
-  if (model.request_error && selected.some(item => model.command_failed(item)))
-    read_entries.push({ label: '查看失败操作', icon_name: 'lucide:circle-alert', command: () => { model.failure_visible = true } })
+  if (model.command_failed(row))
+    read_entries.push({ label: '查看失败操作', icon_name: 'lucide:circle-alert', command: () => model.view_failure(row) })
   const edit_entries: AttachmentMenuItem[] = []
   const delete_entries: AttachmentMenuItem[] = []
   if (single && row.node) {
@@ -491,17 +566,20 @@ function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
     }
     if (row.node.kind === 'file')
       read_entries.push(attachment_action_item({ label: '下载', icon_name: 'lucide:download', disabled: ! cap.download, command: () => void model.download(row) }, blocked('download')))
-    if (row.node.attachment?.image?.has_original && cap.download && model.can_private)
+    if (row.node.attachment?.image?.has_original && cap.download && model.can_original)
       read_entries.push({ label: '下载原图', icon_name: 'lucide:download', command: () => void model.download(row, 'original') })
   }
-  if (selected.every(item => item.node)) {
+  // Copying references belongs to the editor, even for frozen attachments.
+  if (! model.readonly && selected.every(item => item.node && ! item.node.system_folder)) {
     read_entries.push({ label: '复制 STML', icon_name: 'lucide:copy', command: () => {
       const catalog = model.catalog.data
-      const selection = resolve_markdown_selection(selected.map(item => item.path), markdown_attachments(), catalog?.folders ?? [])
-      request_markdown(selection, markdown => void copy_markdown(markdown))
+      // A pending rename can project the same path as an unrelated stored file.
+      const paths = selected.map(item => catalog_nodes.value.get(item.node!.id)!.path)
+      const selection = resolve_stml_selection(paths, stml_attachments(), catalog?.folders ?? [])
+      request_stml(selection, stml => void copy_stml(stml))
     } })
   }
-  if (! model.readonly) {
+  if (! cap.readonly && (single || ! selection_readonly.value)) {
     if (single && row.session) {
       const session = row.session
       const running = model.uploads.active.has(session.id) || model.uploads.queued.has(session.id)
@@ -550,7 +628,8 @@ function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
       } })
     }
     if (single && row.node) {
-      edit_entries.push(attachment_action_item({ label: '重命名', icon_name: 'lucide:pencil', disabled: ! cap.rename, command: () => rename(row) }, blocked('rename')))
+      if (! row.node.system_folder)
+        edit_entries.push(attachment_action_item({ label: '重命名', icon_name: 'lucide:pencil', disabled: ! cap.rename, command: () => rename(row) }, blocked('rename')))
       if (row.node.kind === 'folder') {
         edit_entries.push(... attachment_add_menu_items({
           upload_busy: upload_busy.value,
@@ -573,8 +652,9 @@ function menu_for(row: WorkspaceListRow): AttachmentMenuItem[] {
         }
       }
     }
-    if (selected.every(item => item.node)) {
-      for (const action of attachment_privacy_actions(selected, model.capabilities)) {
+    if (selected.every(item => item.node && ! item.node.system_folder)) {
+      const privacy_actions = config.privateContent ? attachment_privacy_actions(selected, model.capabilities) : []
+      for (const action of privacy_actions) {
         edit_entries.push(attachment_action_item({ label: action.private ? '设为机密' : '取消机密', icon_name: action.private ? PRIVATE_ICON : 'lucide:lock-open', disabled: action.disabled, command: () => {
           model.selected = new Set(action.targets.map(row => row.key))
           void model.execute({ operation: 'set_private', targets: action.targets.map(model.target), private: action.private })
@@ -642,7 +722,7 @@ function close_privacy() {
 function drag(event: DragEvent, row: WorkspaceListRow) {
   if (! model.selected.has(row.key))
     model.selected = new Set([row.key])
-  model.drag_ids = model.selected_rows.filter(item => item.node && model.capabilities(item).move).map(item => item.node!.id)
+  model.drag = start_workspace_drag(event, model.selected_rows.filter(item => item.node).map(item => ({ ... model.target(item), movable: model.capabilities(item).move })))
   const names = model.selected_rows.filter(item => item.node).map(item => item.path)
   if (row.node?.kind === 'folder')
     set_content_folder_drag_data(event, row.path, names)
@@ -650,21 +730,32 @@ function drag(event: DragEvent, row: WorkspaceListRow) {
     set_content_attachment_drag_data(event, { ... row.node.attachment, file_names: names })
 }
 async function drop(event: DragEvent, parent: number) {
+  if (model.catalog.data?.nodes?.some(node => node.id === parent && node.frozen_at_version != null)) {
+    end_drag()
+    error('已冻结的目录不能添加附件')
+    return
+  }
   if (model.readonly)
     return
-  if (model.drag_ids.length) {
+  if (model.drag) {
     const nodes = model.catalog.data?.nodes ?? []
     const destination_path = prefix(parent)
-    const targets = model.drag_ids.map(id => nodes.find(node => node.id === id)!).filter(node => node && node.parent_id !== parent && node.id !== parent && ! (node.kind === 'folder' && destination_path.startsWith(`${node.path}/`))).map(node => ({ id: node.id, version: node.version }))
+    const targets = workspace_drop(event, model.drag, nodes, true).filter(node => node.parent_id !== parent && node.id !== parent && ! (node.kind === 'folder' && destination_path.startsWith(`${node.path}/`))).map(node => ({ id: node.id, version: node.version }))
     model.selected = new Set(model.selected_rows.filter(row => targets.some(target => target.id === row.node?.id)).map(row => row.key))
-    model.drag_ids = []
+    model.drag = null
     if (targets.length)
       void model.execute({ operation: 'move', targets, parent_id: parent })
   }
   else if (event.dataTransfer) {
     const path = prefix(parent)
+    const generation = model.current_id
+    const identity = model.uploads.identity_key
     const picks = await attachment_picks_from_data_transfer(event.dataTransfer)
-    start_uploads(picks.map(pick => ({ ... pick, selection_root: pick.selection_root ? `${path ? `${path}/` : ''}${pick.selection_root}` : undefined, file_name: `${path ? `${path}/` : ''}${pick.file_name}` })))
+    if (generation !== model.current_id || identity !== model.uploads.identity_key || path !== prefix(parent)) {
+      error('附件目录已变化，请重新选择文件')
+      return
+    }
+    start_uploads(picks.map(pick => ({ ... pick, selection_root: pick.selection_root ? `${path ? `${path}/` : ''}${pick.selection_root}` : undefined, file_name: `${path ? `${path}/` : ''}${pick.file_name}` })), path ? parent : undefined)
   }
 }
 </script>

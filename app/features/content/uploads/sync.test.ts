@@ -42,7 +42,7 @@ beforeEach(() => {
   const app = { isHydrating: false, hook: vi.fn(), vueApp: { onUnmount: vi.fn() } }
   vi.stubGlobal('useNuxtApp', () => app)
   vi.stubGlobal('useReactiveDateNow', () => ref(0))
-  state.list.mockResolvedValue({ enabled: true, sessions: [session] })
+  state.list.mockResolvedValue({ sessions: [session] })
 })
 afterEach(() => {
   for (const scope of scopes.splice(0))
@@ -59,7 +59,7 @@ it('completes after one missing-list confirmation without an adoption round trip
   await mount()
   const store = useContentUploadsStore(24)
   const workspace = { attachments: [], folders: [], viewer_key: 'current', namespace_revision: 3 }
-  state.list.mockResolvedValueOnce({ enabled: true, sessions: [] })
+  state.list.mockResolvedValueOnce({ sessions: [] })
   state.get.mockResolvedValueOnce({ ... session, status: 'completed', revision: 3, attachment_id: 9,
     completion: { attachment_id: 9, attachment: null, workspace } })
   await listeners.get('content_uploads:24')!()
@@ -73,7 +73,7 @@ it('completes after one missing-list confirmation without an adoption round trip
 it.each(['missing', 'mismatched', 'missing-workspace'])('retains the upload row when its %s completion receipt cannot prove the handoff', async (kind) => {
   await mount()
   const store = useContentUploadsStore(24)
-  state.list.mockResolvedValueOnce({ enabled: true, sessions: [] })
+  state.list.mockResolvedValueOnce({ sessions: [] })
   state.get.mockResolvedValueOnce({ ... session, status: 'completed', attachment_id: 9,
     ... (kind === 'mismatched'
       ? { completion: { attachment_id: 10, attachment: null, workspace: {} } }
@@ -88,7 +88,7 @@ it.each(['missing', 'mismatched', 'missing-workspace'])('retains the upload row 
 it.each(['cancelled', 'expired', 'failed'])('clears a confirmed %s row without loading or adopting a workspace', async (status) => {
   await mount()
   const store = useContentUploadsStore(24)
-  state.list.mockResolvedValueOnce({ enabled: true, sessions: [] })
+  state.list.mockResolvedValueOnce({ sessions: [] })
   state.get.mockResolvedValueOnce({ ... session, status })
   await listeners.get('content_uploads:24')!()
   await vi.waitFor(() => expect(store.sessions).toEqual([]))
@@ -100,7 +100,7 @@ it('ignores a completion workspace arriving after the uploader identity changes'
   await mount()
   const store = useContentUploadsStore(24)
   let finish!: (value: unknown) => void
-  state.list.mockResolvedValueOnce({ enabled: true, sessions: [] })
+  state.list.mockResolvedValueOnce({ sessions: [] })
   state.get.mockImplementationOnce(() => new Promise(resolve => finish = resolve))
   await listeners.get('content_uploads:24')!()
   await vi.waitFor(() => expect(state.get).toHaveBeenCalledOnce())
@@ -114,17 +114,17 @@ it('ignores a completion workspace arriving after the uploader identity changes'
 })
 
 it('shares a single list subscription and drops old identity responses', async () => {
-  let finish!: (value: { enabled: boolean, sessions: ContentUploadSession[] }) => void
+  let finish!: (value: { sessions: ContentUploadSession[] }) => void
   state.list.mockImplementationOnce(() => new Promise((resolve) => {
     finish = resolve
   }))
   const old = mount()
   const store = useContentUploadsStore(24)
   const next = { ... session, id: 'b'.repeat(32) }
-  state.list.mockResolvedValue({ enabled: true, sessions: [next] })
+  state.list.mockResolvedValue({ sessions: [next] })
   user.value = { id: 8, is_admin: true }
   await vi.waitFor(() => expect(state.list).toHaveBeenCalledTimes(2))
-  finish({ enabled: true, sessions: [{ ... session, path: 'private-old-user.txt' }] })
+  finish({ sessions: [{ ... session, path: 'private-old-user.txt' }] })
   await old
   await mount()
   expect(state.list).toHaveBeenCalledTimes(2)
@@ -146,12 +146,12 @@ it('clears the resource on authorization loss without a fetch loop or a remote c
 
 it('updates scope-wide occupancy through the existing upload subscription without adding foreign upload rows', async () => {
   const reservation = { id: 'foreign', path: 'docs/new.txt', parent_id: 2, source_id: 3 }
-  state.list.mockResolvedValue({ enabled: true, sessions: [], reservations: [reservation] })
+  state.list.mockResolvedValue({ sessions: [], reservations: [reservation] })
   await mount()
   const store = useContentUploadsStore(24)
   expect(store.sessions).toEqual([])
   expect(store.reservations).toEqual([reservation])
-  state.list.mockResolvedValueOnce({ enabled: true, sessions: [], reservations: [] })
+  state.list.mockResolvedValueOnce({ sessions: [], reservations: [] })
   await listeners.get('content_uploads:24')!()
   expect(store.reservations).toEqual([])
   expect(listeners.size).toBe(1)

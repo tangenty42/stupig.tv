@@ -104,8 +104,8 @@ export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: {
       const asset = static_by_key.get(key)
       if (asset)
         return { size: asset.size }
-      const [files] = await pool.execute<RowDataPacket[]>(`SELECT IF(object_key=?,file_size,NULL) AS expected_size FROM content_story_attachments
-        WHERE storage_provider='aliyun' AND is_folder=0 AND story_id IS NOT NULL
+      const [files] = await pool.execute<RowDataPacket[]>(`SELECT IF(object_key=?,file_size,NULL) AS expected_size FROM content_attachments
+        WHERE storage_provider='aliyun' AND is_folder=0 AND entry_id IS NOT NULL
         AND (object_key=? OR original_key=? OR display_key=? OR fallback_key=?) LIMIT 1`, [key, key, key, key, key])
       if (files.length)
         return { size: files[0]!.expected_size === null ? null : Number(files[0]!.expected_size) }
@@ -149,8 +149,8 @@ export function create_audit_catalog(pool: Pick<Pool, 'execute'>, destination: {
         const row = rows[0]
         return row ? { key: row.avatar_file ? `avatar/${row.avatar_file}` : null, next: { ... state, row_cursor: Number(row.id) + 1 } as AuditState } : null
       }
-      const [rows] = await pool.execute<RowDataPacket[]>(`SELECT id,${audit_roles.join(',')} FROM content_story_attachments
-        WHERE id>=? AND storage_provider='aliyun' AND is_folder=0 AND story_id IS NOT NULL ORDER BY id LIMIT 1`, [state.row_cursor])
+      const [rows] = await pool.execute<RowDataPacket[]>(`SELECT id,${audit_roles.join(',')} FROM content_attachments
+        WHERE id>=? AND storage_provider='aliyun' AND is_folder=0 AND entry_id IS NOT NULL ORDER BY id LIMIT 1`, [state.row_cursor])
       const row = rows[0]
       if (! row)
         return null

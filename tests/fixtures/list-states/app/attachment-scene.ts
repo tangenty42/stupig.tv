@@ -1,4 +1,4 @@
-import type { ContentAttachmentWorkspace, ContentStoryAttachment, ContentWorkspaceNode } from '@shared/types/content'
+import type { ContentAttachment, ContentAttachmentWorkspace, ContentWorkspaceNode } from '@shared/types/content'
 import type { useAttachmentPanel } from '~/features/content/attachments/panel'
 import type { WorkspaceListRow } from '~/features/content/attachments/workspace-model'
 import { computed, reactive, ref } from 'vue'
@@ -14,9 +14,9 @@ export function create_attachment_scene(retry: () => Promise<void>) {
   const selected = ref(new Set<string>())
   const expanded = ref(new Set<number>([2]))
   const access = reactive({ readonly: false })
-  const file: ContentStoryAttachment = {
+  const file: ContentAttachment = {
     id: 3, file_name: '示例文件夹/示例文件.txt', mime_type: 'text/plain', file_size: 1024,
-    version: 'preview-v1', is_image: false, url: '#preview-file',
+    is_image: false, url: '#preview-file',
   }
   const nodes: ContentWorkspaceNode[] = [
     { id: 2, parent_id: 1, name: '示例文件夹', path: '示例文件夹', kind: 'folder', version: 'preview-v1' },
@@ -48,7 +48,7 @@ export function create_attachment_scene(retry: () => Promise<void>) {
     set readonly(value: boolean) { access.readonly = value },
     can_private: computed(() => true), drag_ids: ref<number[]>([]),
     preview_visible: ref(false), preview_images: ref<string[]>([]),
-    draft_markdown: computed(() => ''), referenced_paths: computed(() => null),
+    draft_source: computed(() => ''), referenced_paths: computed(() => null),
     pending: computed(() => false), resolution: computed(() => null), request_error: computed(() => ''), failure_visible: ref(false),
     resolution_pending: computed(() => false), privacy_confirmation: computed(() => null), privacy_pending: computed(() => false),
     command_pending: () => false, command_moving: () => false, command_failed: () => false, can_execute: () => true,

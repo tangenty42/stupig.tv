@@ -1,5 +1,6 @@
 import type { ContentAttachmentDragData, ContentFolderDragData } from '~/features/content/attachments/drag'
 import { content_attachment_drag_type, content_folder_drag_type } from '~/features/content/attachments/drag'
+import { random_uuid } from '~/utils/random'
 
 export { content_attachment_drag_type, content_folder_drag_type } from '~/features/content/attachments/drag'
 
@@ -7,7 +8,7 @@ export function set_content_attachment_drag_data(event: DragEvent, attachment: C
   if (! event.dataTransfer)
     return
 
-  // 'copyMove': the markdown editor copies the reference while folder rows move the
+  // 'copyMove': the STML editor copies the reference while folder rows move the
   // file. A plain 'copy' forbids the 'move' dropEffect those rows set, so the browser
   // would cancel the drop entirely (dragend without drop).
   event.dataTransfer.effectAllowed = 'copyMove'
@@ -42,7 +43,7 @@ export function set_content_folder_drag_data(event: DragEvent, folder: string, f
   if (! event.dataTransfer)
     return
   // 'copyMove', for the same reason the attachment payload uses it: a folder is
-  // dragged both onto folder rows (move) and into the markdown editor, which
+  // dragged both onto folder rows (move) and into the STML editor, which
   // asks for 'copy' because it inserts a reference rather than relocating
   // anything. 'move' alone makes the browser reject that drop with a
   // "not-allowed" cursor before the drop handler ever runs.
@@ -69,4 +70,33 @@ export function get_content_folder_drag_data(data_transfer: DataTransfer | null)
   catch {
     return null
   }
+}
+
+export interface WorkspaceDrag {
+  token: string
+  targets: { id: number, version: string, movable: boolean }[]
+}
+
+const workspace_type = 'application/x-stupig-workspace-drag'
+
+// Only the initiating panel holds the selection. A path or external payload
+// cannot authorize a move or silently rebind a replacement with the same name.
+export function start_workspace_drag(event: DragEvent, targets: WorkspaceDrag['targets']) {
+  const token = random_uuid()
+  event.dataTransfer?.setData(workspace_type, token)
+  return { token, targets }
+}
+
+export function workspace_drop<T extends { id: number, version: string }>(event: DragEvent, drag: WorkspaceDrag | null | undefined, nodes: readonly T[], move: boolean) {
+  if (! drag || event.dataTransfer?.getData(workspace_type) !== drag.token)
+    return []
+  const current = new Map(nodes.map(node => [node.id, node]))
+  const result: T[] = []
+  for (const target of drag.targets) {
+    const node = current.get(target.id)
+    if (! node || node.version !== target.version || (move && ! target.movable))
+      return []
+    result.push(node)
+  }
+  return result
 }

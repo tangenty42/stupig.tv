@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import Viewer from 'viewerjs'
 import { image_loading_mask, image_unavailable } from '~/features/content/image-frame'
-import { image_load_state } from '~/features/content/image-placeholders'
+import { delay_image_placeholder, image_load_state } from '~/features/content/image-placeholders'
 
 const props = withDefaults(defineProps<{
   images: string[]
@@ -47,6 +47,7 @@ function track_image_view(image: HTMLImageElement) {
   clear_image_view()
   image.classList.add('viewer-image-state', 'viewer-image-pending')
   let active = true
+  let cancel_delay: (() => void) | undefined
   let loading_mask: HTMLElement | null = null
   let failure_notice: HTMLElement | null = null
   let src = image.src
@@ -61,6 +62,7 @@ function track_image_view(image: HTMLImageElement) {
     if (! canvas)
       return
     active = false
+    cancel_delay?.()
     image.removeEventListener('error', failed)
     if (state === 'error')
       canvas.classList.remove('viewer-loading')
@@ -88,6 +90,7 @@ function track_image_view(image: HTMLImageElement) {
     const canvas = current_canvas()
     if (! canvas)
       return
+    delete canvas.dataset.imageSlow
     const state = image_load_state(image)
     if (state === 'loaded')
       return
@@ -108,9 +111,7 @@ function track_image_view(image: HTMLImageElement) {
       failed()
       return
     }
-    // Both layers start transparent, including a newly opened pending request.
-    // Keep them mounted through settlement so they can crossfade together.
-    void canvas.offsetWidth
+    cancel_delay = delay_image_placeholder(canvas)
     canvas.dataset.imageState = 'loading'
   })
 
@@ -133,6 +134,7 @@ function track_image_view(image: HTMLImageElement) {
     },
     stop() {
       active = false
+      cancel_delay?.()
       image.removeEventListener('error', failed)
       loading_mask?.remove()
       failure_notice?.remove()
@@ -288,7 +290,11 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .viewer-canvas[data-image-state='loaded'],
+  .viewer-canvas[data-image-state='loaded'] {
+    --image-state-duration: 450ms;
+    --image-state-easing: ease-in-out;
+  }
+
   .viewer-canvas[data-image-state='error'] {
     --image-state-duration: 600ms;
     --image-state-easing: ease-in-out;
@@ -313,7 +319,7 @@ onUnmounted(() => {
   transition: opacity var(--image-state-duration, 450ms) var(--image-state-easing, ease), visibility 0s linear var(--image-state-duration, 450ms);
 }
 
-.viewer-canvas[data-image-state='loading'] > .image-loading-mask {
+.viewer-canvas[data-image-state='loading'][data-image-slow] > .image-loading-mask {
   opacity: 1;
   visibility: visible;
   transition-delay: 0s;

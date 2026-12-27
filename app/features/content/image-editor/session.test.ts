@@ -43,7 +43,6 @@ function setup() {
   const image = canvas()
   const ink = canvas()
   const source = ref<string | null>('https://static.test/source')
-  const mime = ref('image/png')
   const blocked = ref(false)
   const ready = vi.fn()
   const save = vi.fn()
@@ -51,11 +50,11 @@ function setup() {
   const reset = vi.fn()
   const refit = vi.fn()
   const api: ReturnType<typeof useImageEditSession> = useImageEditSession({ image_canvas: shallowRef(image as unknown as HTMLCanvasElement), stroke_canvas: shallowRef(ink as unknown as HTMLCanvasElement),
-    source_url: () => source.value, file_name: () => 'same-name.png', output_mime: () => mime.value,
+    source_url: () => source.value,
     busy: () => blocked.value || api.working.value,
     on_ready: ready, on_save: save, on_error: error, refit, reset_tools: reset,
   })
-  return { api, image, ink, source, mime, blocked, ready, save, error, reset, refit }
+  return { api, image, ink, source, blocked, ready, save, error, reset, refit }
 }
 async function settle() {
   await nextTick()
@@ -182,16 +181,15 @@ it('exports the selected crop with paint without changing history on repeated sa
   expect(f.save).toHaveBeenCalledTimes(2)
 })
 
-it('flattens JPEG onto white and preserves the caller file name and MIME', async () => {
+it('exports edited.png without painting over transparent pixels', async () => {
   const f = setup()
   await f.api.load_source()
-  f.mime.value = 'image/jpeg'
   await f.api.submit()
   const exported = canvases.at(- 1)!
-  expect(exported.context.fillStyle).toBe('#ffffff')
-  expect(exported.context.fillRect.mock.invocationCallOrder[0]).toBeLessThan(exported.context.drawImage.mock.invocationCallOrder[0]!)
+  expect(exported.context.fillRect).not.toHaveBeenCalled()
+  expect(exported.toBlob).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 'image/png')
   const file = f.save.mock.calls[0]![0] as File
-  expect([file.name, file.type]).toEqual(['same-name.png', 'image/jpeg'])
+  expect([file.name, file.type]).toEqual(['edited.png', 'image/png'])
   expect([exported.width, exported.height]).toEqual([0, 0])
 })
 

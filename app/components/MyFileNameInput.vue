@@ -15,7 +15,7 @@
 </template>
 
 <script setup lang="ts">
-import { attachment_name_illegal_chars } from '@shared/content-markdown'
+import { attachment_name_illegal_chars } from '@shared/content/attachment-path'
 
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<{

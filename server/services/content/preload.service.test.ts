@@ -13,11 +13,11 @@ const quota = { total: 10000, used: 0, total30: 0, used30: 0 }
 
 // Substitute only SQL/ESA boundaries. The worker, budgets, ordering and fences
 // run unchanged; real MySQL verification additionally checks the SQL contracts.
-function fixture() {
+function fixture(kind: 'story' | 'legal' = 'story') {
   let now = Date.now()
   const job = { id: 1, scope_id: 7, attachment_id: 8, object_key: 'content/att/image.webp', phase: 'queued',
     task_id: null as string | null, requested_at: null as Date | null, submissions: 0, age: 0, next: 0, error: null as string | null }
-  const state = { job, token: null as string | null, until: 0, next: 0, error: null as string | null, budget: 0, live: true }
+  const state = { job, token: null as string | null, until: 0, next: 0, error: null as string | null, budget: 0, live: true, workspace: true }
   const esa = {
     quota: vi.fn(async () => quota), tiered: vi.fn(async () => true), submit: vi.fn(async () => 'task'),
     status: vi.fn<ReturnType<typeof create_esa_preload>['status']>(async () => ({ status: 'Complete', task: 'task' })),
@@ -44,13 +44,18 @@ function fixture() {
     else if (sql.startsWith('SELECT destination_id FROM content_preload_sites')) {
       return [state.token === args[1] && state.until > now ? [{}] : []]
     }
-    else if (sql.startsWith('SELECT id FROM content_stories')) {
-      return [[{ id: 7 }]]
+    else if (sql.includes('FROM content_stories WHERE id=? FOR UPDATE')) {
+      return [state.workspace && kind === 'story' && args[0] === job.scope_id ? [{ id: job.scope_id, namespace_revision: 1 }] : []]
+    }
+    else if (sql.includes('JOIN content_legal_workspaces') && sql.includes('FOR UPDATE')) {
+      return [state.workspace && kind === 'legal' && args[0] === job.scope_id ? [{ namespace_revision: 1 }] : []]
     }
     else if (sql.includes('FROM content_preload_jobs')) {
       return [job.next <= now && ['queued', 'submitting', 'polling'].includes(job.phase) ? [structuredClone(job)] : []]
     }
-    else if (sql.includes('FROM content_story_attachments')) {
+    else if (sql.includes('FROM content_attachments')) {
+      expect(sql).toContain('JOIN content_entries e ON e.id = a.entry_id')
+      expect(args).toEqual([job.attachment_id, job.scope_id, ... Array.from({ length: 4 }).fill(job.object_key)])
       return [state.live ? [{ id: 8 }] : []]
     }
     else if (sql.includes('FROM content_preload_budget')) {
@@ -249,8 +254,28 @@ it('skips removed/replaced objects but still polls accepted tasks when new submi
   expect(f.esa.status).toHaveBeenCalledOnce()
 })
 
-it('rechecks liveness after acquiring the story lock before committing a submission', async () => {
-  const f = fixture()
+it('preloads a legal attachment after locking its legal workspace', async () => {
+  const f = fixture('legal')
+  await f.service().sweep()
+  expect(f.execute).toHaveBeenCalledWith(expect.stringContaining('JOIN content_legal_workspaces'), [f.state.job.scope_id])
+  expect(f.state.job).toMatchObject({ phase: 'polling', task_id: 'task' })
+  expect(f.esa.submit).toHaveBeenCalledOnce()
+})
+
+it('skips a job if its workspace disappears before the submission lock', async () => {
+  const f = fixture('legal')
+  f.esa.quota.mockImplementation(async () => {
+    f.state.workspace = false
+    return quota
+  })
+  await f.service().sweep()
+  expect(f.state.job).toMatchObject({ phase: 'skipped', error: 'object_obsolete' })
+  expect(f.state.budget).toBe(0)
+  expect(f.esa.submit).not.toHaveBeenCalled()
+})
+
+it.each(['story', 'legal'] as const)('rechecks liveness after acquiring the %s lock before committing a submission', async (kind) => {
+  const f = fixture(kind)
   f.esa.quota.mockImplementation(async () => {
     f.state.live = false
     return quota

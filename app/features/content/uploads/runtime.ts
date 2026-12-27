@@ -1,4 +1,4 @@
-import type { ContentAttachmentWorkspace, ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment, ContentAttachmentWorkspace } from '@shared/types/content'
 import type { ContentUploadSession } from '@shared/types/content-upload'
 import type { UploadProgress } from './browser-upload'
 import type { createContentUploadResource } from './resource'
@@ -19,7 +19,7 @@ export function upload_session_unavailable(error: unknown) {
 }
 
 /** Client-only byte sources and drivers. No component, cookie, MQTT or DOM ownership. */
-export function create_upload_runtime(scope: number, actor: () => number | null, api: UploadApi, resource: ReturnType<typeof createContentUploadResource>, on_completed: (id: string, attachment?: ContentStoryAttachment | null) => void, accept_workspace: (workspace: ContentAttachmentWorkspace) => void, after_render: () => Promise<void> = async () => {}) {
+export function create_upload_runtime(scope: number, actor: () => number | null, api: UploadApi, resource: ReturnType<typeof createContentUploadResource>, on_completed: (id: string, attachment?: ContentAttachment | null) => void, accept_workspace: (workspace: ContentAttachmentWorkspace) => void, after_render: () => Promise<void> = async () => {}) {
   const progress = reactive(new Map<string, UploadProgress>())
   const errors = reactive(new Map<string, string>())
   const active = reactive(new Set<string>())
@@ -49,7 +49,7 @@ export function create_upload_runtime(scope: number, actor: () => number | null,
     timelines.get(id)?.stop(outcome)
     timelines.delete(id)
   }
-  const db_name = settings.app.content.upload.handleStorageName
+  const db_name = settings.app.content.attachment.upload.handleStorageName
   let generation = 0
   const current = (epoch: number, id: string) => epoch === generation && ! resource.removed.has(id)
   const key = (id: string) => actor() === null ? null : upload_session_handle_key(actor()!, scope, id)
@@ -115,7 +115,7 @@ export function create_upload_runtime(scope: number, actor: () => number | null,
     else if (['verifying', 'completed'].includes(state.status) || state.image_status)
       finalizing.add(state.id)
   }
-  function complete(id: string, attachment?: ContentStoryAttachment | null, workspace?: ContentAttachmentWorkspace) {
+  function complete(id: string, attachment?: ContentAttachment | null, workspace?: ContentAttachmentWorkspace) {
     if (resource.removed.has(id))
       return
     const storage_key = key(id)
@@ -221,7 +221,7 @@ export function create_upload_runtime(scope: number, actor: () => number | null,
     if (file)
       files.set(id, file)
     try {
-      const needs_bytes = ! state.image_status && ! ['ready', 'completed'].includes(state.status)
+      const needs_bytes = ! state.seal_pending && ! state.image_status && ! ['ready', 'completed'].includes(state.status)
       if (! needs_bytes)
         finalizing.add(id)
       const trace = timeline(id)
@@ -236,15 +236,16 @@ export function create_upload_runtime(scope: number, actor: () => number | null,
         return false
       }
       let bytes_started = false
+      const seal = () => {
+        if (live())
+          finalizing.add(id)
+        return trace.measure('seal', () => api.seal_upload_session(id))
+      }
       const driver = input
         ? create_browser_upload({
             resume: () => trace.measure('resume', () => api.resume_upload_session(id)), initialize: () => trace.measure('initialize', () => api.initialize_upload_session(id)),
             sign: (part, md5) => api.sign_upload_session_part(id, part, md5),
-            seal: () => {
-              if (live())
-                finalizing.add(id)
-              return trace.measure('seal', () => api.seal_upload_session(id))
-            },
+            seal,
             cancel: () => api.cancel_upload_session(id),
           }, (value) => {
             if (! live())
@@ -265,7 +266,17 @@ export function create_upload_runtime(scope: number, actor: () => number | null,
         : null
       if (driver)
         drivers.set(id, driver)
-      const ready = state.image_status ? await trace.measure('resume', () => api.resume_upload_session(id)) : driver ? await driver.run(input!) : await trace.measure('reconcile', () => api.get_upload_session(id))
+      let ready: ContentUploadSession
+      if (state.seal_pending) {
+        progress.set(id, { phase: 'verifying', loaded: state.size, total: state.size })
+        ready = await seal()
+      }
+      else if (state.image_status) {
+        ready = await trace.measure('resume', () => api.resume_upload_session(id))
+      }
+      else {
+        ready = driver ? await driver.run(input!) : await trace.measure('reconcile', () => api.get_upload_session(id))
+      }
       if (! live())
         return true
       resource.update(ready)

@@ -127,7 +127,7 @@ it('keeps a read failure visible, releases the stale source and continues the sa
 
 it('rejects over-limit selections before reading bytes or creating sessions', async () => {
   const file = new File(['abc'], 'oversized.bin')
-  Object.defineProperty(file, 'size', { value: settings.app.content.upload.maxSizeMb * 1024 ** 2 + 1 })
+  Object.defineProperty(file, 'size', { value: settings.app.content.attachment.upload.maxSizeMb * 1024 ** 2 + 1 })
   const read = vi.spyOn(file, 'slice')
   const store = useContentUploadsStore(24)
   await expect(store.start([{ file, file_name: file.name }])).rejects.toThrow('上传上限')
@@ -135,7 +135,7 @@ it('rejects over-limit selections before reading bytes or creating sessions', as
   expect(state.api.begin_upload_batch).not.toHaveBeenCalled()
   store.cancel_preparation()
   expect(store.preparations).toEqual([])
-  await expect(store.start(Array.from({ length: settings.app.content.workspace.batchLimit + 1 }, () => ({ file, file_name: file.name })))).rejects.toThrow('分批上传')
+  await expect(store.start(Array.from({ length: settings.app.content.attachment.workspace.batchLimit + 1 }, () => ({ file, file_name: file.name })))).rejects.toThrow('分批上传')
   expect(read).not.toHaveBeenCalled()
 })
 
@@ -214,7 +214,7 @@ it('publishes only after verified upload and delivers the returned attachment on
   expect(on_landed).toHaveBeenCalledOnce()
   expect(store.sessions).toEqual([])
   expect(store.busy).toBe(false)
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   expect(store.sessions).toEqual([])
 })
 
@@ -248,7 +248,7 @@ it('keeps background image publication fenced through a delayed completion recei
   expect(store.finalizing.has(session.id)).toBe(true)
   let publish!: (value: unknown) => void
   state.api.get_upload_session.mockImplementation(() => new Promise(resolve => publish = resolve))
-  store.apply_list({ enabled: true, sessions: [] })
+  store.apply_list({ sessions: [] })
   await vi.waitFor(() => expect(state.api.get_upload_session).toHaveBeenCalledOnce())
   expect(store.finalizing.has(session.id)).toBe(true)
   publish({ ... session, status: 'completed', image_status: 'completed', attachment_id: 9,
@@ -260,7 +260,7 @@ it('keeps background image publication fenced through a delayed completion recei
 
 it('uses a completed query receipt when retrying without retransmitting or replaying adoption', async () => {
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   state.api.get_upload_session.mockResolvedValueOnce({ ... session, status: 'completed', attachment_id: 9,
     completion: { attachment_id: 9, attachment: { id: 9, file_name: 'a.txt' }, workspace: { attachments: [], folders: [], viewer_key: '7', namespace_revision: 1 } } })
   await store.resume(session.id)
@@ -273,7 +273,7 @@ it('uses a completed query receipt when retrying without retransmitting or repla
 
 it.each(['error', 'pause', 'reset'] as const)('releases the finalization fence on %s', async (outcome) => {
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   let reject!: (error: Error) => void
   state.api.adopt_upload_session.mockImplementation(() => new Promise((_resolve, fail) => reject = fail))
   const pending = store.resume(session.id)
@@ -287,7 +287,7 @@ it.each(['error', 'pause', 'reset'] as const)('releases the finalization fence o
   await pending
   expect(store.finalizing.size).toBe(0)
   if (outcome === 'error') {
-    store.apply_list({ enabled: true, sessions: [session] })
+    store.apply_list({ sessions: [session] })
     expect(store.finalizing.size).toBe(0)
   }
 })
@@ -306,15 +306,15 @@ it.each([
   ['receipt-first', false], ['snapshot-first', false], ['newer-deletion', false],
   ['receipt-first', true], ['snapshot-first', true], ['newer-deletion', true],
 ] as const)('hands the upload to a coherent namespace without duplicates or an empty frame: %s, replace=%s', async (order, replacing) => {
-  const file = { id: 9, file_name: 'a.txt', file_size: 3, mime_type: 'text/plain', is_image: false, version: 'v2', url: '/file' }
+  const file = { id: 9, file_name: 'a.txt', file_size: 3, mime_type: 'text/plain', is_image: false, url: '/file' }
   const published: ContentAttachmentWorkspace = { root_id: 1, nodes: [{ id: 9, parent_id: 1, name: 'a.txt', path: 'a.txt', kind: 'file', version: 'node-v2', attachment: file }], attachments: [file], folders: [], namespace_revision: 2, viewer_key: '7:true' }
-  const old_file = { ... file, file_name: 'old.txt', version: 'v1' }
+  const old_file = { ... file, file_name: 'old.txt' }
   const workspace = ref<ContentAttachmentWorkspace>({ ... published, nodes: replacing ? [{ ... published.nodes![0]!, name: 'old.txt', path: 'old.txt', version: 'node-v1', attachment: old_file }] : [], attachments: replacing ? [old_file] : [], namespace_revision: 1 })
   resources.set('content_attachment_workspace:24', workspace)
   const store = useContentUploadsStore(24)
   let finish!: (value: unknown) => void
   state.api.adopt_upload_session.mockImplementationOnce(() => new Promise(resolve => finish = resolve))
-  store.apply_list({ enabled: true, sessions: [{ ... session, ... (replacing ? { purpose: 'replace', source_id: 9 } as const : {}) }] })
+  store.apply_list({ sessions: [{ ... session, ... (replacing ? { purpose: 'replace', source_id: 9 } as const : {}) }] })
   const pending = store.resume(session.id)
   await vi.waitFor(() => expect(state.api.adopt_upload_session).toHaveBeenCalledOnce())
   const rows = computed(() => project_workspace_rows(workspace.value.nodes ?? [], store.sessions, 1, new Set()))
@@ -344,13 +344,13 @@ it('projects remote reservations and immediate own receipts, releasing only a ca
   const store = useContentUploadsStore(24)
   const foreign = { id: 'foreign', path: 'remote.txt', parent_id: 1, source_id: 5 }
   const own = { ... session, status: 'uploading', path: 'current.txt', parent_id: 2, source_id: 4 }
-  store.apply_list({ enabled: true, sessions: [own], reservations: [foreign, { id: session.id, path: 'stale.txt' }] })
+  store.apply_list({ sessions: [own], reservations: [foreign, { id: session.id, path: 'stale.txt' }] })
   expect(store.reservations).toEqual([foreign, { id: session.id, path: 'current.txt', parent_id: 2, source_id: 4, replacement_id: undefined }])
   await store.cancel(session.id)
   expect(store.reservations).toEqual([foreign])
   const epoch = store.snapshot_epoch()
   user.value = { id: 8, is_admin: true }
-  store.apply_list({ enabled: true, sessions: [], reservations: [foreign] }, epoch)
+  store.apply_list({ sessions: [], reservations: [foreign] }, epoch)
   expect(store.reservations).toEqual([])
 })
 
@@ -364,7 +364,7 @@ it('leaves encoding to the server and receives completion through synchronized s
   expect(state.api.adopt_upload_session).not.toHaveBeenCalled()
   state.api.get_upload_session.mockResolvedValue({ ... session, status: 'completed', image_status: 'completed', attachment_id: 9,
     completion: { attachment_id: 9, attachment: { id: 9, file_name: 'image.png' }, workspace: { attachments: [], folders: [], viewer_key: '7', namespace_revision: 1 } } })
-  store.apply_list({ enabled: true, sessions: [] })
+  store.apply_list({ sessions: [] })
   await vi.waitFor(() => expect(on_landed).toHaveBeenCalledOnce())
   expect(store.sessions).toEqual([])
   expect(state.run).toHaveBeenCalledOnce()
@@ -373,7 +373,7 @@ it('leaves encoding to the server and receives completion through synchronized s
 
 it('retries a failed image job using the existing sealed input without requiring a File', async () => {
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [{ ... session, image_status: 'failed' }] })
+  store.apply_list({ sessions: [{ ... session, image_status: 'failed' }] })
   state.api.resume_upload_session.mockResolvedValue({ ... session, image_status: 'queued' })
   await store.resume(session.id)
   expect(state.api.resume_upload_session).toHaveBeenCalledWith(session.id)
@@ -443,7 +443,7 @@ it.each([
 
 it('keeps a ready session after a lost publication response and retries without file bytes', async () => {
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   state.api.adopt_upload_session.mockRejectedValueOnce(new Error('回执丢失'))
   await store.resume(session.id)
   expect(store.sessions).toHaveLength(1)
@@ -491,7 +491,7 @@ it('does not restore an authorized attachment snapshot from an old identity comp
   const store = useContentUploadsStore(24)
   let finish!: (value: unknown) => void
   state.api.adopt_upload_session.mockImplementationOnce(() => new Promise(resolve => finish = resolve))
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   const pending = store.resume(session.id)
   await vi.waitFor(() => expect(state.api.adopt_upload_session).toHaveBeenCalledOnce())
   user.value = { id: 8, is_admin: true }
@@ -541,9 +541,9 @@ it('does not resurrect a cancelled row when a late transfer finishes', async () 
 it('keeps a newly accepted row across a stale list and rejects older revisions', async () => {
   const store = useContentUploadsStore(24)
   const current = { ... session, revision: 5, path: 'renamed/a.txt', status: 'uploading' }
-  store.apply_list({ enabled: true, sessions: [current] })
+  store.apply_list({ sessions: [current] })
   state.api.get_upload_session.mockResolvedValueOnce({ ... session, revision: 4, status: 'uploading' })
-  store.apply_list({ enabled: true, sessions: [] })
+  store.apply_list({ sessions: [] })
   await Promise.resolve()
   expect(store.sessions).toMatchObject([{ revision: 5, path: 'renamed/a.txt' }])
 })
@@ -611,7 +611,7 @@ it.each([
   const on_landed = vi.fn()
   await store.start([{ file: new File(['abc'], 'a.txt'), file_name: 'a.txt', on_landed }])
   state.api.get_upload_session.mockRejectedValueOnce(Object.assign(new Error('unavailable'), failure))
-  store.apply_list({ enabled: true, sessions: [] })
+  store.apply_list({ sessions: [] })
   await vi.waitFor(() => expect(store.sessions).toEqual([]))
   expect(store.has_file(session.id)).toBe(false)
   expect(store.active.size).toBe(0)
@@ -622,9 +622,9 @@ it.each([
 
 it.each([{ status: 409 }, { status: 503 }, {}])('retains an uncertain session and exposes lookup failure: %j', async (failure) => {
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   state.api.get_upload_session.mockRejectedValueOnce(Object.assign(new Error('查询暂不可用'), failure))
-  store.apply_list({ enabled: true, sessions: [] })
+  store.apply_list({ sessions: [] })
   await vi.waitFor(() => expect(store.errors.get(session.id)).toBe('查询暂不可用'))
   expect(store.sessions).toHaveLength(1)
 })
@@ -648,7 +648,7 @@ it('clears local uploads on identity or grant change after the creating componen
   await Promise.resolve()
   expect(on_landed).not.toHaveBeenCalled()
   expect(state.api.adopt_upload_session).not.toHaveBeenCalled()
-  store.apply_list({ enabled: true, sessions: [session] })
+  store.apply_list({ sessions: [session] })
   user.value = { id: 8, is_admin: false }
   expect(store.sessions).toEqual([])
   expect(state.api.cancel_upload_session).not.toHaveBeenCalled()
@@ -671,19 +671,53 @@ it('resumes from a persisted handle after refresh without asking for a replaceme
   const handle = { queryPermission: vi.fn().mockResolvedValue('granted'), getFile: vi.fn().mockResolvedValue(file) }
   state.load_handle.mockResolvedValue({ file_name: file.name, file_size: file.size, handle })
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [{ ... session, status: 'uploading' }] })
+  store.apply_list({ sessions: [{ ... session, status: 'uploading' }] })
   await expect(store.resume(session.id)).resolves.toBe(true)
   expect(state.load_handle).toHaveBeenCalledWith(expect.any(String), `7:24:session:${session.id}`)
   expect(state.run).toHaveBeenCalledWith(file)
   expect(store.sessions).toEqual([])
 })
 
-it('uses the existing file picker fallback when a handle cannot be recovered', async () => {
+it.each(['file', 'image'])('continues verification of a merged %s after refresh without a local source', async (kind) => {
+  const store = useContentUploadsStore(24)
+  const pending = { ... session, status: 'running', seal_pending: true as const, key: null, upload_id: null, object_etag: null }
+  store.apply_list({ sessions: [pending] })
+  const sealed = deferred<ContentUploadSession>()
+  state.api.seal_upload_session.mockRejectedValueOnce(new Error('暂时无法核对')).mockReturnValueOnce(sealed.promise)
+  await expect(store.resume(session.id)).resolves.toBe(true)
+  expect(store.errors.get(session.id)).toBe('暂时无法核对')
+  expect(store.finalizing.size).toBe(0)
+  expect(store.sessions).toEqual([pending])
+  expect(state.api.adopt_upload_session).not.toHaveBeenCalled()
+  const retry = store.resume(session.id)
+  expect(store.finalizing.has(session.id)).toBe(true)
+  expect(store.progress.get(session.id)?.phase).toBe('verifying')
+  sealed.resolve(kind === 'image' ? { ... session, image_status: 'queued' } : session)
+  await expect(retry).resolves.toBe(true)
+  expect(state.api.seal_upload_session.mock.calls).toEqual([[session.id], [session.id]])
+  expect(state.load_handle).not.toHaveBeenCalled()
+  expect(state.run).not.toHaveBeenCalled()
+  expect(state.api.initialize_upload_session).not.toHaveBeenCalled()
+  expect(state.api.sign_upload_session_part).not.toHaveBeenCalled()
+  if (kind === 'image') {
+    expect(store.sessions[0]?.image_status).toBe('queued')
+    expect(store.finalizing.has(session.id)).toBe(true)
+    expect(state.api.adopt_upload_session).not.toHaveBeenCalled()
+  }
+  else {
+    expect(state.api.adopt_upload_session).toHaveBeenCalledExactlyOnceWith(session.id)
+    expect(store.sessions).toEqual([])
+    expect(store.finalizing.size).toBe(0)
+  }
+})
+
+it.each(['uploading', 'running'])('uses the existing file picker fallback when a handle cannot be recovered while %s without a merge receipt', async (status) => {
   state.load_handle.mockRejectedValueOnce(new Error('IndexedDB unavailable'))
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [{ ... session, status: 'uploading' }] })
+  store.apply_list({ sessions: [{ ... session, status }] })
   await expect(store.resume(session.id)).resolves.toBe(false)
   expect(state.run).not.toHaveBeenCalled()
+  expect(state.api.seal_upload_session).not.toHaveBeenCalled()
   expect(state.api.adopt_upload_session).not.toHaveBeenCalled()
   expect(store.active.size).toBe(0)
 })
@@ -692,7 +726,7 @@ it('does not read a revoked handle or prompt for permission during recovery', as
   const handle = { queryPermission: vi.fn().mockResolvedValue('denied'), getFile: vi.fn(), requestPermission: vi.fn() }
   state.load_handle.mockResolvedValue({ file_name: 'a.txt', file_size: 3, handle })
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [{ ... session, status: 'uploading' }] })
+  store.apply_list({ sessions: [{ ... session, status: 'uploading' }] })
   await expect(store.resume(session.id)).resolves.toBe(false)
   expect(handle.getFile).not.toHaveBeenCalled()
   expect(handle.requestPermission).not.toHaveBeenCalled()
@@ -706,7 +740,7 @@ it('discards a late recovered file after account change and never shares the old
   }))
   const handle = { queryPermission: vi.fn().mockResolvedValue('granted'), getFile: vi.fn() }
   const store = useContentUploadsStore(24)
-  store.apply_list({ enabled: true, sessions: [{ ... session, status: 'uploading' }] })
+  store.apply_list({ sessions: [{ ... session, status: 'uploading' }] })
   const pending = store.resume(session.id)
   user.value = { id: 8, is_admin: true }
   loaded({ file_name: 'a.txt', file_size: 3, handle })
@@ -714,7 +748,7 @@ it('discards a late recovered file after account change and never shares the old
   expect(handle.getFile).not.toHaveBeenCalled()
   expect(store.has_file(session.id)).toBe(false)
   expect(state.run).not.toHaveBeenCalled()
-  store.apply_list({ enabled: true, sessions: [{ ... session, status: 'uploading' }] })
+  store.apply_list({ sessions: [{ ... session, status: 'uploading' }] })
   await store.resume(session.id)
   expect(state.load_handle.mock.calls.at(- 1)?.[1]).toBe(`8:24:session:${session.id}`)
 })
@@ -724,8 +758,8 @@ it('rejects a list captured before identity reset even if it arrives after the n
   const epoch = store.snapshot_epoch()
   user.value = { id: 8, is_admin: true }
   const next = { ... session, id: 'b'.repeat(32) }
-  store.apply_list({ enabled: true, sessions: [next] })
-  store.apply_list({ enabled: true, sessions: [session] }, epoch)
+  store.apply_list({ sessions: [next] })
+  store.apply_list({ sessions: [session] }, epoch)
   expect(store.sessions).toEqual([next])
 })
 
@@ -855,4 +889,13 @@ it('blocks a version refresh while an admission result is still unconfirmed', as
 
   await expect(work.refresh(1000, reload)).resolves.toBe('上传结果尚未确认。请先在附件列表处理，再刷新')
   expect(reload).not.toHaveBeenCalled()
+})
+
+it('allows a version refresh after the server has explicitly refused admission', async () => {
+  state.api.begin_upload_batch.mockRejectedValueOnce(Object.assign(new Error('受理失败'), { statusCode: 400 }))
+  const store = useContentUploadsStore(24)
+  await store.start([{ file: new File(['abc'], 'a.txt'), file_name: 'a.txt' }])
+  const reload = vi.fn()
+  await app_update_work(getActivePinia()!).refresh(1000, reload)
+  expect(reload).toHaveBeenCalledOnce()
 })

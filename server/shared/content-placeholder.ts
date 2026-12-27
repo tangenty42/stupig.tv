@@ -16,7 +16,7 @@ export const CONTENT_PLACEHOLDER_TEXT = {
   embed_failed: '渲染失败：嵌入内容不可用',
 } as const
 
-export function content_placeholder_classes(kind: ContentPlaceholderKind, size: ContentPlaceholderSize, extra = '') {
+export function content_placeholder_classes(kind: ContentPlaceholderKind | 'pending', size: ContentPlaceholderSize, extra = '') {
   return `content-placeholder content-placeholder-${kind} content-placeholder-${size}${extra ? ` ${extra}` : ''}`
 }
 

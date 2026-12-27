@@ -36,7 +36,7 @@
       >
       <Button
         class="mt-2 pointer-events-auto !w-8 h-auto aspect-square"
-        outlined
+        severity="secondary"
         aria-label="添加"
         :aria-busy="upload_busy"
         :disabled="upload_busy"
@@ -96,13 +96,9 @@
       </template>
     </div>
 
-    <div v-else-if="loading" :class="list_class" class="file-list pointer-events-none relative" role="status" aria-label="正在加载附件">
-      <div v-for="index in 3" :key="index" class="flex h-7 items-center px-2" aria-hidden="true">
-        <Skeleton width="13rem" height="1rem" class="max-w-full" />
-      </div>
-    </div>
+    <MyLoading :active="loading && ! rows.length" compact label="正在加载附件" />
 
-    <div v-else-if="! error" :class="empty_class">
+    <div v-if="! rows.length && ! loading && ! error" :class="empty_class">
       暂无附件~
     </div>
 
@@ -116,7 +112,7 @@
 import type { AttachmentMenuItem } from '~/features/content/attachments/list-interaction'
 import type { MyContentAttachmentRow } from '~/features/content/attachments/list-model'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
-import { attachment_folder_of } from '@shared/content-markdown'
+import { attachment_folder_of } from '@shared/content/attachment-path'
 import { attachment_add_menu_items } from '~/features/content/attachments/list-interaction'
 import { attachment_pick_from_file } from '~/features/content/uploads/picks'
 
@@ -228,11 +224,11 @@ function on_background_contextmenu(event: MouseEvent) {
 
 /** Prefix picks with the folder a folder-row menu targeted, if any. */
 function with_target_folder(picks: AttachmentUploadPick[], target: string | null) {
-  return target ? picks.map(pick => ({ ... pick, file_name: `${target}/${pick.file_name}`, selection_root: pick.selection_root ? `${target}/${pick.selection_root}` : undefined })) : picks
+  return target ? picks.map(pick => ({ ... pick, targeted: true, file_name: `${target}/${pick.file_name}`, selection_root: pick.selection_root ? `${target}/${pick.selection_root}` : undefined })) : picks
 }
 
 // Open on the menu/button's user gesture. The input delivers Files on change,
-// independently of window focus and the Markdown editor's write lease.
+// independently of window focus and the STML editor's write lease.
 function open_file_input(kind: PickerKind, target: string | null) {
   const input = kind === '文件' ? file_input.value : folder_input.value
   if (! input || props.upload_busy)

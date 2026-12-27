@@ -10,7 +10,6 @@ vi.mock('@aws-sdk/client-s3', () => ({
   DeleteObjectCommand: vi.fn(),
   GetObjectCommand: vi.fn(),
   HeadObjectCommand: vi.fn(),
-  ListMultipartUploadsCommand: vi.fn(),
   ListObjectsV2Command: vi.fn(),
   PutObjectCommand: vi.fn(),
   S3Client: class MockS3Client {

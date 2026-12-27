@@ -10,11 +10,12 @@ it.each(['operation', 'upload'] as const)('shows a closable %s failure and prese
   const first_error = `${source} failed: 400`
   const next_error = `${source} failed: 503`
   const wrapper = await mountSuspended(RequestFailure, {
-    props: { visible: true, pending: false, operationError: '', uploadError: '', [field]: first_error },
+    props: { visible: true, pending: false, operationLabel: '删除『docs/a.txt』', operationError: '', uploadError: '', [field]: first_error },
     global: { stubs: { MyDialog: { props: ['visible', 'header', 'closable'], template: '<section v-if="visible" role="dialog" :aria-label="header"><slot /><slot name="footer" /></section>' } } },
   })
   wrappers.push(wrapper)
   expect(wrapper.get('[role="dialog"]').text()).toContain(first_error)
+  expect(wrapper.text().includes('删除『docs/a.txt』')).toBe(source === 'operation')
   const initial_heading = wrapper.get('[role="dialog"]').attributes('aria-label')
   expect(initial_heading).toContain(source === 'upload' ? '上传' : '操作')
   await wrapper.get('button[aria-label="关闭"]').trigger('click')

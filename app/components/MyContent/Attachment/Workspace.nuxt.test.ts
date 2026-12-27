@@ -1,4 +1,4 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import type { ContentDeleteImpact } from '@shared/types/content-delete-impact'
 import type { ContentUploadSession } from '@shared/types/content-upload'
 import type { useAttachmentPanel } from '~/features/content/attachments/panel'
@@ -9,6 +9,7 @@ import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { get_content_attachment_drag_data, get_content_folder_drag_data } from '~/features/content/attachments/drag-transfer'
+import { selected_attachment_rows } from '~/features/content/attachments/list-interaction'
 import { project_workspace_rows, workspace_capabilities } from '~/features/content/attachments/workspace-model'
 import Workspace from './Workspace.vue'
 
@@ -23,11 +24,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function file(id: number, name = `${id}.txt`, attachment: Partial<ContentStoryAttachment> = {}, parent_id = 1): WorkspaceListRow {
+function file(id: number, name = `${id}.txt`, attachment: Partial<ContentAttachment> = {}, parent_id = 1): WorkspaceListRow {
   return {
     key: `node:${id}`, path: name, name, parent_id, depth: 0,
     node: { id, parent_id, name, path: name, kind: 'file', version: 'v', attachment: {
-      id, file_name: name, mime_type: 'text/plain', file_size: 10, version: 'v', url: `/${name}`, is_image: false, ... attachment,
+      id, file_name: name, mime_type: 'text/plain', file_size: 10, url: `/${name}`, is_image: false, ... attachment,
     } },
   }
 }
@@ -45,9 +46,11 @@ async function mount(rows = [file(2), file(3), file(4)], options: { readonly?: b
   // The business controller is the boundary. Workspace, List, Card, menus and
   // deletion confirmation stay real so events exercise their actual wiring.
   const model = reactive({
-    rows, readonly: options.readonly ?? false, can_private: options.can_private ?? true, selected: new Set<string>(), expanded: new Set<number>(), drag_ids: [] as number[],
+    kind: rows.some(row => row.node?.system_folder) ? 'legal' as const : 'story' as const,
+    current_id: rows.find(row => row.node?.system_folder === 'current')?.node?.id,
+    rows, can_original: options.can_private ?? true, readonly: options.readonly ?? false, can_private: options.can_private ?? true, selected: new Set<string>(), expanded: new Set<number>(), drag: null as import('~/features/content/attachments/drag-transfer').WorkspaceDrag | null,
     get root_id(): number { return this.catalog.data?.root_id ?? 0 },
-    get selected_rows(): WorkspaceListRow[] { return this.rows.filter(row => this.selected.has(row.key)) },
+    get selected_rows(): WorkspaceListRow[] { return selected_attachment_rows(this.rows, this.selected) },
     catalog: { loading: options.loading ?? false, error: options.error ?? null, active: true, refresh: vi.fn(), data: options.catalog === false
       ? null
       : {
@@ -62,12 +65,12 @@ async function mount(rows = [file(2), file(3), file(4)], options: { readonly?: b
     },
     capabilities: (row: WorkspaceListRow) => workspace_capabilities(row, { readonly: options.readonly ?? false, can_private: options.can_private ?? true, pending: false }),
     target: (row: WorkspaceListRow) => ({ id: row.node!.id, version: row.node!.version }),
-    command_pending: () => false, command_moving: () => false, command_failed: () => false, can_execute: () => true,
-    request_error: '', draft_markdown: '', pending: false,
+    command_pending: () => false, command_moving: () => false, command_failed: vi.fn<() => boolean>(() => false), can_execute: () => true, view_failure: vi.fn(),
+    request_error: '', draft_source: '', unsaved: true, pending: false,
     referenced_paths: null as ReadonlySet<string> | null,
     execute: vi.fn(async (_command: unknown) => {}),
     get_delete_impact: vi.fn(async (_targets: number[]): Promise<ContentDeleteImpact> => ({ targets: [], sources: [] })),
-    open: vi.fn(), download: vi.fn(), preview: vi.fn(), start: vi.fn(), toggle_folder: vi.fn(),
+    expand_systems: vi.fn(), open: vi.fn(), download: vi.fn(), preview: vi.fn(), start: vi.fn(), toggle_folder: vi.fn(),
   })
   const wrapper = await mountSuspended(Workspace, {
     attachTo: document.body,
@@ -84,6 +87,50 @@ async function mount(rows = [file(2), file(3), file(4)], options: { readonly?: b
 
 type Mounted = Awaited<ReturnType<typeof mount>>
 const row_element = (mounted: Mounted, key: string) => mounted.wrapper.get(`[data-row-key="${key}"]`)
+it('shows non-draggable system folders with distinct status and refuses frozen drops', async () => {
+  const current = folder(- 3, 'current')
+  const history = folder(- 2, 'v1')
+  current.node!.system_folder = 'current'
+  history.node!.system_folder = 'version'
+  history.node!.frozen_at_version = 1
+  const mounted = await mount([history, current])
+  expect(mounted.model.expand_systems).toHaveBeenCalled()
+  expect(row_element(mounted, history.key).text()).toContain('已冻结')
+  expect(row_element(mounted, current.key).text()).toContain('可编辑')
+  expect(row_element(mounted, current.key).attributes('draggable')).not.toBe('true')
+  await row_element(mounted, history.key).trigger('drop')
+  expect(mounted.model.start).not.toHaveBeenCalled()
+  expect(mounted.model.execute).not.toHaveBeenCalled()
+})
+
+it('blocks dragging frozen files, folders and mixed selections', async () => {
+  const history = folder(- 2, 'v1')
+  history.node!.system_folder = 'version'
+  const frozen = [history, folder(2, 'v1/docs'), file(3, 'v1/docs/a.txt', {}, 2)]
+  for (const row of frozen)
+    row.node!.frozen_at_version = 1
+  const root = folder(- 3, 'current')
+  root.node!.system_folder = 'current'
+  const editable = file(4, 'current/b.txt', {}, - 3)
+  const mounted = await mount([... frozen, root, editable])
+  const current = row_element(mounted, editable.key)
+  expect(current.attributes('draggable')).toBe('true')
+  mounted.model.selected = new Set([editable.key, frozen[2]!.key])
+  await flushPromises()
+  for (const row of [... frozen, editable]) {
+    const element = row_element(mounted, row.key)
+    expect(element.attributes('draggable')).not.toBe('true')
+    const dataTransfer = fake_data_transfer()
+    await element.trigger('dragstart', { dataTransfer })
+    expect(dataTransfer.types).toEqual([])
+    expect(mounted.model.drag).toBeNull()
+  }
+  mounted.model.selected.clear()
+  await flushPromises()
+  await current.trigger('dragstart', { dataTransfer: fake_data_transfer() })
+  expect(mounted.model.drag?.targets.map(target => target.id)).toEqual([4])
+})
+
 async function context_menu(mounted: Mounted, key: string) {
   await row_element(mounted, key).trigger('contextmenu', { button: 2 })
   await flushPromises()
@@ -109,7 +156,7 @@ async function confirm(mounted: Mounted, dialog: string, label: string) {
 it.each([[false, 'columns'], [false, 'stack'], [true, 'columns'], [true, 'stack']] as const)('separates loading, failure, retry and recovered rows (readonly=%s, layout=%s)', async (readonly, layout) => {
   const mounted = await mount([], { readonly, layout, catalog: false, loading: true })
   expect(mounted.wrapper.find('[role="status"][aria-label="正在加载附件"]').exists()).toBe(true)
-  expect(mounted.wrapper.findAll('.p-skeleton')).toHaveLength(3)
+  expect(mounted.wrapper.findAll('.loading-placeholder')).toHaveLength(1)
   expect(mounted.wrapper.text()).not.toContain('暂无附件~')
 
   mounted.model.catalog.loading = false
@@ -123,7 +170,7 @@ it.each([[false, 'columns'], [false, 'stack'], [true, 'columns'], [true, 'stack'
   expect(alert.element.parentElement?.classList.contains('text-center')).toBe(true)
   expect(alert.classes()).toContain('pointer-events-auto')
   expect(mounted.wrapper.text()).not.toContain('附件服务暂时不可用')
-  expect(mounted.wrapper.findAll('.p-skeleton')).toHaveLength(0)
+  expect(mounted.wrapper.findAll('.loading-placeholder')).toHaveLength(0)
   expect(mounted.wrapper.text()).not.toContain('暂无附件~')
   mounted.model.catalog.refresh.mockImplementationOnce(() => {
     mounted.model.catalog.loading = true
@@ -133,7 +180,7 @@ it.each([[false, 'columns'], [false, 'stack'], [true, 'columns'], [true, 'stack'
   expect(mounted.model.catalog.refresh).toHaveBeenCalledOnce()
   expect(mounted.model.catalog.error).toBe('附件服务暂时不可用')
   expect(mounted.wrapper.find('[role="alert"]').exists()).toBe(false)
-  expect(mounted.wrapper.findAll('.p-skeleton')).toHaveLength(3)
+  expect(mounted.wrapper.findAll('.loading-placeholder')).toHaveLength(1)
 
   const recovered = file(2, 'recovered.txt')
   mounted.model.rows = [recovered]
@@ -144,7 +191,7 @@ it.each([[false, 'columns'], [false, 'stack'], [true, 'columns'], [true, 'stack'
   expect(row_element(mounted, recovered.key).text()).toContain('recovered.txt')
   expect(mounted.wrapper.find('[role="alert"]').exists()).toBe(false)
   const menu = await context_menu(mounted, recovered.key)
-  expect(menu.text()).toContain('复制 STML')
+  expect(menu.text().includes('复制 STML')).toBe(! readonly)
   expect(menu.text().includes('重命名')).toBe(! readonly)
 
   mounted.model.catalog.loading = true
@@ -162,7 +209,7 @@ it('only shows the empty state for a confirmed empty catalog, including while re
   mounted.model.catalog.error = '刷新暂时失败'
   await flushPromises()
   expect(mounted.wrapper.text()).toContain('暂无附件~')
-  expect(mounted.wrapper.findAll('.p-skeleton')).toHaveLength(0)
+  expect(mounted.wrapper.findAll('.loading-placeholder')).toHaveLength(0)
   expect(mounted.wrapper.find('[role="alert"]').exists()).toBe(false)
 })
 
@@ -170,7 +217,7 @@ it('keeps pending rows visible and offers a catalog retry alongside them', async
   const pending = upload('pending')
   const mounted = await mount([pending], { catalog: false, loading: true })
   expect(row_element(mounted, pending.key).isVisible()).toBe(true)
-  expect(mounted.wrapper.findAll('.p-skeleton')).toHaveLength(0)
+  expect(mounted.wrapper.findAll('.loading-placeholder')).toHaveLength(0)
   mounted.model.catalog.loading = false
   mounted.model.catalog.error = '附件目录加载失败'
   await flushPromises()
@@ -233,6 +280,95 @@ it('connects plain, control and shift selection and right-click targeting throug
   const single = await context_menu(mounted, 'node:3')
   expect([... mounted.model.selected]).toEqual(['node:3'])
   expect(single.text()).toContain('重命名')
+})
+
+it('opens the failure for the right-clicked row when two selected rows have unresolved requests', async () => {
+  const mounted = await mount()
+  mounted.model.command_failed.mockReturnValue(true)
+  mounted.model.request_error = '附件操作结果待确认'
+  mounted.model.selected = new Set(['node:2', 'node:3'])
+  await action(await context_menu(mounted, 'node:3'), '查看失败操作')
+  expect(mounted.model.view_failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: 'node:3' }))
+})
+
+it.each(['复制 STML', '下载', '删除'])('does not apply %s to a different file after two names are swapped under an open menu', async (label) => {
+  const mounted = await mount([file(2, 'a.txt'), file(3, 'b.txt')])
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  const menu = await context_menu(mounted, 'node:2')
+  const updated = [file(3, 'a.txt'), file(2, 'b.txt')]
+  mounted.model.rows = updated
+  mounted.model.catalog.data = { root_id: 1, nodes: updated.map(row => row.node!), attachments: updated.map(row => row.node!.attachment!), folders: [] }
+  await flushPromises()
+  await action(menu, label)
+  expect(mounted.model.get_delete_impact).not.toHaveBeenCalled()
+  expect(mounted.model.download).not.toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledWith('附件目录已变化，请重新选择')
+})
+
+it('rejects a stale member of a multi-selection before copying any references', async () => {
+  const mounted = await mount()
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  mounted.model.selected = new Set(['node:2', 'node:3'])
+  const menu = await context_menu(mounted, 'node:2')
+  const updated = [file(2), file(5, '3.txt'), file(4)]
+  mounted.model.rows = updated
+  mounted.model.catalog.data = { root_id: 1, nodes: updated.map(row => row.node!), attachments: updated.map(row => row.node!.attachment!), folders: [] }
+  await flushPromises()
+  await action(menu, '复制 STML')
+  expect(write).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledWith('附件目录已变化，请重新选择')
+})
+
+it('copies the stored ID when a pending rename projects a path occupied by another file', async () => {
+  const mounted = await mount()
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  mounted.model.rows[0] = file(2, '3.txt')
+  await flushPromises()
+  await action(await context_menu(mounted, 'node:2'), '复制 STML')
+  expect(write).toHaveBeenCalledExactlyOnceWith('<file-card src="att-id://2" />')
+})
+
+it('discards an open menu when only the selected file version changes', async () => {
+  const mounted = await mount()
+  const menu = await context_menu(mounted, 'node:2')
+  mounted.model.catalog.data!.nodes[0]!.version = 'next'
+  await action(menu, '下载')
+  expect(mounted.model.download).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledWith('附件目录已变化，请重新选择')
+})
+
+it('checks the selected folder again when a native picker returns after a same-name rebuild', async () => {
+  const mounted = await mount([folder(2, 'docs')])
+  const input = mounted.wrapper.get('input[aria-label="选择上传文件"]')
+  const picker = input.element as HTMLInputElement
+  Object.defineProperty(picker, 'showPicker', { value: vi.fn(), configurable: true })
+  await action(await context_menu(mounted, 'node:2'), '上传')
+  expect(picker.showPicker).toHaveBeenCalledOnce()
+  const replacement = folder(5, 'docs')
+  mounted.model.rows = [replacement]
+  mounted.model.catalog.data!.nodes = [replacement.node!]
+  Object.defineProperty(picker, 'files', { value: [new File(['x'], 'a.txt')], configurable: true })
+  await input.trigger('change')
+  expect(mounted.model.start).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledWith('附件目录已变化，请重新选择文件')
+})
+
+it('passes the selected folder ID with the paths from the picker and a local drop', async () => {
+  const mounted = await mount([folder(2, 'docs')])
+  const input = mounted.wrapper.get('input[aria-label="选择上传文件"]')
+  const picker = input.element as HTMLInputElement
+  Object.defineProperty(picker, 'showPicker', { value: vi.fn(), configurable: true })
+  await action(await context_menu(mounted, 'node:2'), '上传')
+  const file = new File(['x'], 'a.txt')
+  Object.defineProperty(picker, 'files', { value: [file], configurable: true })
+  await input.trigger('change')
+  expect(mounted.model.start).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ file_name: 'docs/a.txt' })], 2)
+
+  Object.defineProperty(file, 'webkitRelativePath', { value: 'album/sub/a.txt' })
+  await row_element(mounted, 'node:2').trigger('drop', { dataTransfer: { files: [file], items: [] } })
+  await flushPromises()
+  expect(mounted.model.start).toHaveBeenNthCalledWith(2, [expect.objectContaining({ file_name: 'docs/album/sub/a.txt', selection_root: 'docs/album' })], 2)
 })
 
 it('keeps the locked file suffix through blank and complete rename submissions', async () => {
@@ -318,7 +454,7 @@ it('asks once before copying a mixed selection and drags the same item paths fro
   try {
     for (const row of rows)
       await row_element(mounted, row.key).trigger('click', { ctrlKey: true })
-    const expected = '<carousel>\n  <file-card src="att://docs"></file-card>\n  <image-card src="att://image.png"></image-card>\n  <file-card src="att://note.txt"></file-card>\n  <file-card src="att://private.pdf.good"></file-card>\n</carousel>'
+    const expected = '<carousel><file-card src="att-id://2" /><image-card src="att-id://3" /><file-card src="att-id://4" /><file-card src="att-id://5" /></carousel>'
     for (const origin of rows) {
       write.mockClear()
       toast.ok.mockClear()
@@ -332,7 +468,7 @@ it('asks once before copying a mixed selection and drags the same item paths fro
       const transfer = fake_data_transfer()
       await row_element(mounted, origin.key).trigger('dragstart', { dataTransfer: transfer })
       expect(transfer.effectAllowed).toBe('copyMove')
-      expect(mounted.model.drag_ids).toEqual([2, 3, 4, 5])
+      expect(mounted.model.drag?.targets.map(target => target.id)).toEqual([2, 3, 4, 5])
       if (origin.node?.kind === 'folder')
         expect(get_content_folder_drag_data(transfer as unknown as DataTransfer)).toMatchObject({ folder: 'docs', file_names: ['docs', 'image.png', 'note.txt', 'private.pdf.good'] })
       else
@@ -348,7 +484,7 @@ it('asks once before copying a mixed selection and drags the same item paths fro
     write.mockClear()
     toast.ok.mockClear()
     await action(await context_menu(mounted, rows[1]!.key), '复制 STML')
-    expect(write).toHaveBeenCalledExactlyOnceWith('<image-card src="att://image.png"></image-card>')
+    expect(write).toHaveBeenCalledExactlyOnceWith('<image-card src="att-id://3" />')
     expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 STML')
     expect(mounted.wrapper.find('[role="dialog"][aria-label="选择文件夹展开方式"]').exists()).toBe(false)
     toast.ok.mockClear()
@@ -381,7 +517,7 @@ it.each([
   expect(toast.info).not.toHaveBeenCalled()
   expect(toast.error).not.toHaveBeenCalled()
   if (include_file) {
-    expect(write).toHaveBeenCalledExactlyOnceWith('<file-card src="att://note.txt"></file-card>')
+    expect(write).toHaveBeenCalledExactlyOnceWith('<file-card src="att-id://3" />')
     expect(toast.ok).toHaveBeenCalledExactlyOnceWith('已复制 STML')
   }
   else {
@@ -421,7 +557,7 @@ it.each(['identity', 'removed-row'] as const)('resets the shift anchor after %s 
 })
 
 it.each([true, false])('keeps the read-only menu of a private image free of 删减版 actions (has 删减版: %s)', async (has_redacted) => {
-  const row = file(2, 'photo.png.good', { is_image: true, mime_type: 'image/webp', is_private: true, url: null, has_redacted, is_redacted_view: has_redacted, redacted_url: has_redacted ? '/redacted' : null })
+  const row = file(2, 'photo.png.good', { is_image: true, mime_type: 'image/webp', is_private: true, url: null, has_redacted, redacted_url: has_redacted ? '/redacted' : null })
   const mounted = await mount([row], { readonly: true, can_private: false })
   const menu = await context_menu(mounted, row.key)
   expect(menu.findAll('[role="menuitem"]').filter(item => item.attributes('aria-disabled') === 'true')).toHaveLength(2)
@@ -497,9 +633,9 @@ it('switches the move destination when a Ctrl marquee reaches just one other fol
   expect(picker.findAll('.folder-row-selected').map(row => row.attributes('data-row-key'))).toEqual(['node:10'])
 })
 
-it.each(['file', 'folder', 'image', 'image_copy', 'replacement', 'upload', 'readonly_file', 'readonly_folder', 'upload_batch'])('groups %s menu actions as read, edit and delete', async (scenario) => {
+it.each(['file', 'folder', 'image', 'image_copy', 'replacement', 'upload', 'readonly_file', 'readonly_folder', 'frozen_file', 'frozen_folder', 'upload_batch'])('groups %s menu actions as read, edit and delete', async (scenario) => {
   const normal = file(2)
-  const image = file(2, 'photo.webp', { is_image: true, mime_type: 'image/webp', image: { has_original: scenario !== 'image_copy' } as ContentStoryAttachment['image'] })
+  const image = file(2, 'photo.webp', { is_image: true, mime_type: 'image/webp', image: { has_original: scenario !== 'image_copy' } as ContentAttachment['image'] })
   const session = upload('upload')
   const replacement = project_workspace_rows([normal.node!], [{ ... session.session!, purpose: 'replace', source_id: 2, path: 'replacement.gif', parent_id: 1 }], 1, new Set())[0]!
   const rows = scenario.includes('folder')
@@ -511,6 +647,8 @@ it.each(['file', 'folder', 'image', 'image_copy', 'replacement', 'upload', 'read
         : scenario === 'upload_batch'
           ? [session, upload('second')]
           : scenario === 'upload' ? [session] : [normal]
+  if (scenario.startsWith('frozen_'))
+    rows[0]!.node!.frozen_at_version = 1
   const mounted = await mount(rows, { readonly: scenario.startsWith('readonly_') })
   for (const row of rows)
     await row_element(mounted, row.key).trigger('click', { ctrlKey: true })
@@ -522,7 +660,8 @@ it.each(['file', 'folder', 'image', 'image_copy', 'replacement', 'upload', 'read
     image: ['eye', 'download', 'download', 'copy', '|', 'pencil', 'refresh-cw', 'crop', 'lock', 'folder-input', '|', 'trash-2'],
     image_copy: ['eye', 'download', 'copy', '|', 'pencil', 'refresh-cw', 'crop', 'lock', 'folder-input', '|', 'trash-2'],
     replacement: ['play', '|', 'x'], upload: ['play', '|', 'x'],
-    readonly_file: ['download', 'copy'], readonly_folder: ['copy'], upload_batch: ['play', '|', 'x'],
+    readonly_file: ['download'], readonly_folder: [], upload_batch: ['play', '|', 'x'],
+    frozen_file: ['download', 'copy'], frozen_folder: ['copy'],
   }
   const entries = [... document.querySelectorAll('.p-contextmenu [role="menuitem"], .p-contextmenu [role="separator"]')]
   expect(entries.map(item => item.getAttribute('role') === 'separator' ? '|' : item.querySelector('[data-icon]')?.getAttribute('data-icon')?.replace('lucide:', ''))).toEqual(expected[scenario])
@@ -537,6 +676,22 @@ it('deletes a private image through the ordinary confirmation only', async () =>
   expect(mounted.model.execute).not.toHaveBeenCalled()
   await confirm(mounted, '空城计？', '仍然删除')
   expect(mounted.model.execute).toHaveBeenLastCalledWith({ operation: 'delete', targets: [mounted.model.target(row)] })
+})
+
+it('reports saved policy references separately from unconfirmed editor changes', async () => {
+  const mounted = await mount()
+  mounted.model.kind = 'legal'
+  mounted.model.unsaved = false
+  mounted.model.draft_source = '---\ntitle: 条款\n---\n<file-card src="att-id://2" />'
+  mounted.model.get_delete_impact.mockResolvedValueOnce({ targets: [{ path: '2.txt', kind: 'file' }], sources: [], cloud_draft_references: true })
+  await action(await context_menu(mounted, 'node:2'), '删除')
+  await flushPromises()
+  const references = mounted.wrapper.get('[aria-label="草稿引用"]')
+  expect(references.text()).toContain('有引用')
+  expect(references.text()).not.toContain('当前未保存的修改')
+  mounted.model.unsaved = true
+  await flushPromises()
+  expect(references.text()).toContain('当前未保存的修改')
 })
 
 it('keeps the attachment delete entry pending until references arrive and confirms the original targets', async () => {
@@ -601,6 +756,15 @@ it('discards an attachment reference response after the workspace identity chang
   expect(mounted.model.execute).toHaveBeenCalledExactlyOnceWith({ operation: 'delete', targets: [{ id: 3, version: 'v' }] })
 })
 
+it('omits privacy actions for legal attachments while keeping file management', async () => {
+  const row = file(2)
+  const mounted = await mount([row], { can_private: false })
+  mounted.model.kind = 'legal'
+  const menu = await context_menu(mounted, row.key)
+  expect(menu.text()).not.toContain('设为机密')
+  expect(menu.text()).toContain('删除')
+})
+
 it.each([true, false].flatMap(desired => ['file', 'folder', 'mixed'].map(kind => ({ desired, kind }))))('submits $desired privacy for changing $kind targets and excludes unchanged or busy rows', async ({ desired, kind }) => {
   const name = (value: string) => value + (desired ? '' : '.good')
   const changing = kind === 'file'
@@ -649,6 +813,32 @@ it.each(['delete', 'move'] as const)('filters denied and busy rows before confir
   expect(mounted.model.execute).toHaveBeenCalledTimes(1)
 })
 
+it.each(['dialog', 'drag'] as const)('keeps reverse selection order when merging folders via %s', async (entry) => {
+  const branches = ['A', 'B'].map((parent, index) => {
+    const row = folder(4 + index, 'docs')
+    row.parent_id = 2 + index
+    row.path = `${parent}/docs`
+    Object.assign(row.node!, { parent_id: row.parent_id, path: row.path })
+    row.depth = 1
+    return row
+  })
+  const mounted = await mount([folder(2, 'A'), branches[0]!, folder(3, 'B'), branches[1]!, folder(9, 'C')])
+  await row_element(mounted, 'node:5').trigger('click', { ctrlKey: true })
+  await row_element(mounted, 'node:4').trigger('click', { ctrlKey: true })
+  expect([... mounted.model.selected]).toEqual(['node:5', 'node:4'])
+  if (entry === 'dialog') {
+    await action(await context_menu(mounted, 'node:4'), '移动')
+    await mounted.wrapper.get('[aria-label="目标目录"] [data-row-key="node:9"]').trigger('click', { ctrlKey: true })
+    await confirm(mounted, '移动', '移动')
+  }
+  else {
+    const dataTransfer = fake_data_transfer()
+    await row_element(mounted, 'node:4').trigger('dragstart', { dataTransfer })
+    await row_element(mounted, 'node:9').trigger('drop', { dataTransfer })
+  }
+  expect(mounted.model.execute).toHaveBeenCalledWith({ operation: 'move', targets: [5, 4].map(id => ({ id, version: 'v' })), parent_id: 9 })
+})
+
 it.each(['dialog', 'drag'] as const)('excludes no-op moves from %s and ignores a wholly no-op drag', async (entry) => {
   const nested = file(3, 'docs/a.txt', {}, 2)
   const root = file(4, 'b.txt')
@@ -661,15 +851,17 @@ it.each(['dialog', 'drag'] as const)('excludes no-op moves from %s and ignores a
     await confirm(mounted, '移动', '移动')
   }
   else {
-    await row_element(mounted, nested.key).trigger('dragstart', { dataTransfer: { setData: vi.fn() } })
-    await mounted.wrapper.get('.file-list-root').trigger('drop')
+    const dataTransfer = fake_data_transfer()
+    await row_element(mounted, nested.key).trigger('dragstart', { dataTransfer })
+    await mounted.wrapper.get('.file-list-root').trigger('drop', { dataTransfer })
   }
   expect([... mounted.model.selected]).toEqual([nested.key])
   expect(mounted.model.execute).toHaveBeenCalledWith({ operation: 'move', targets: [mounted.model.target(nested)], parent_id: 1 })
   if (entry === 'drag') {
     await row_element(mounted, root.key).trigger('click')
-    await row_element(mounted, root.key).trigger('dragstart', { dataTransfer: { setData: vi.fn() } })
-    await mounted.wrapper.get('.file-list-root').trigger('drop')
+    const dataTransfer = fake_data_transfer()
+    await row_element(mounted, root.key).trigger('dragstart', { dataTransfer })
+    await mounted.wrapper.get('.file-list-root').trigger('drop', { dataTransfer })
     expect([... mounted.model.selected]).toEqual([])
     expect(mounted.model.execute).toHaveBeenCalledTimes(1)
   }

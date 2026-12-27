@@ -1,6 +1,4 @@
 import type { GetObjectCommand } from '@aws-sdk/client-s3'
-import { createHash } from 'node:crypto'
-import { Readable } from 'node:stream'
 import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, HeadObjectCommand, UploadPartCopyCommand } from '@aws-sdk/client-s3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +8,7 @@ vi.mock('@aws-sdk/client-s3', async original => ({
   S3Client: class { send(... args: unknown[]) { return state.send(... args) } },
 }))
 vi.mock('@config/loader', () => ({ runtime_config: () => ({ oss: { endpoint: 'https://public.test', bucket: 'public', accessKeyId: 'id', accessKeySecret: 'secret', region: 'test', copyPartSizeMb: 64, buckets: { private: { endpoint: 'https://private.test', bucket: 'private', accessKeyId: 'private-id', accessKeySecret: 'private-secret', region: 'test', copyPartSizeMb: 64 } } } }) }))
-const { copy_object, get_object_range, object_sha256, put_object } = await import('./storage')
+const { copy_object, get_object_range, put_object } = await import('./storage')
 
 beforeEach(() => state.send.mockReset())
 
@@ -27,27 +25,6 @@ describe('bounded storage migration IO', () => {
     state.send.mockResolvedValue({ $metadata: { httpStatusCode: status }, ContentLength: length, ContentRange: range, Body: { transformToByteArray: read } })
     await expect(get_object_range('public', 'source', 5, 7, 'original')).rejects.toThrow('bounded range')
     expect(read).not.toHaveBeenCalled()
-  })
-
-  it('hashes the stream and refuses truncated content', async () => {
-    const data = Buffer.from('complete content')
-    state.send.mockResolvedValueOnce({ Body: Readable.from([data.subarray(0, 4), data.subarray(4)]), ContentLength: data.length })
-    expect(await object_sha256('private', 'target', 'version')).toEqual({ sha256: createHash('sha256').update(data).digest('hex'), size: data.length })
-    expect((state.send.mock.calls[0]![0] as GetObjectCommand).input).toMatchObject({ Bucket: 'private', IfMatch: '"version"' })
-    state.send.mockResolvedValueOnce({ Body: Readable.from([data]), ContentLength: data.length + 1 })
-    await expect(object_sha256('private', 'target', 'version')).rejects.toThrow('truncated')
-  })
-
-  it('cancels a stalled body after response headers have already arrived', async () => {
-    const body = new Readable({ read() {} })
-    state.send.mockResolvedValue({ Body: body, ContentLength: 10 })
-    const controller = new AbortController()
-    const hashing = object_sha256('private', 'target', 'etag', controller.signal)
-    const rejection = expect(hashing).rejects.toMatchObject({ name: 'AbortError' })
-    await Promise.resolve()
-    controller.abort()
-    await rejection
-    expect(body.destroyed).toBe(true)
   })
 
   it('routes large same-bucket staging copies through multipart with the same cancellation signal throughout', async () => {

@@ -2,6 +2,7 @@ import type { ContentUploadSession } from '@shared/types/content-upload'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { expect, it, vi } from 'vitest'
+import { TrpcApiError } from '~/composables/useTrpcClient'
 import { create_browser_upload, verify_upload_file } from './browser-upload'
 
 // Node's ali-oss entry reads paths. Use the same File-based implementation as the app.
@@ -78,6 +79,32 @@ it('allows new suffix bytes when the reselected file agrees with every already u
   await expect(verify_upload_file(new Blob(['abcXYZ']), { size: 6, part_size: 3, parts: [part(1, 'abc')] })).resolves.toBeUndefined()
 })
 
+it.each([1, 2])('asks for the original file when signed part %i never reached OSS and its retry differs', async (number) => {
+  vi.stubGlobal('window', globalThis)
+  vi.stubGlobal('self', globalThis)
+  vi.stubGlobal('location', new URL('https://localhost'))
+  const xhr = vi.fn()
+  vi.stubGlobal('XMLHttpRequest', xhr)
+  try {
+    const part_size = 262144
+    const prefix = number === 1 ? '' : 'a'.repeat(part_size)
+    const file = new File([prefix, 'xyz'], 'file.bin')
+    const state: ContentUploadSession = { id: 'a'.repeat(32), path: file.name, key: 'test', upload_id: 'id', size: file.size, status: 'uploading',
+      part_size, parts: prefix ? [part(1, prefix)] : [], target: { bucket: 'test', endpoint: 'https://example.com', region: 'oss-cn-hangzhou' }, object_etag: null }
+    const api = { resume: vi.fn().mockResolvedValue(state), initialize: vi.fn(), sign: vi.fn(), seal: vi.fn(), cancel: vi.fn() }
+    const driver = create_browser_upload(api)
+    api.sign.mockRejectedValueOnce(new TrpcApiError('internal details', 409, { code: 'UPLOAD_FILE_MISMATCH' }))
+    await expect(driver.run(file)).rejects.toMatchObject({ code: 'UPLOAD_FILE_MISMATCH', message: '请选择内容一致的原文件' })
+    expect(api.sign).toHaveBeenCalledExactlyOnceWith(number, createHash('md5').update('xyz').digest('base64'))
+    api.sign.mockRejectedValueOnce(new TrpcApiError('请选择内容一致的原文件', 409))
+    await expect(driver.run(file)).rejects.toThrow('上传未完成')
+    expect(xhr).not.toHaveBeenCalled()
+    expect(api.seal).not.toHaveBeenCalled()
+    expect(api.cancel).not.toHaveBeenCalled()
+  }
+  finally { vi.unstubAllGlobals() }
+})
+
 it('checks an already-aborted signal before touching a file', async () => {
   const controller = new AbortController()
   controller.abort()
@@ -108,6 +135,21 @@ it.each([
   const read = vi.spyOn(file, 'slice')
   await expect(verify_upload_file(file, { size: 3, part_size: 3, parts })).rejects.toThrow('分片计划无效')
   expect(read).not.toHaveBeenCalled()
+})
+
+it('skips the local file when resume discovers that another client already merged the parts', async () => {
+  const pending = { id: 'a'.repeat(32), size: 3, status: 'running', seal_pending: true, parts: [] }
+  const ready = { id: pending.id, status: 'ready' }
+  const api = { resume: vi.fn().mockResolvedValue(pending), initialize: vi.fn(), sign: vi.fn(), seal: vi.fn().mockResolvedValue(ready), cancel: vi.fn() }
+  const file = new File(['other bytes'], 'file.bin')
+  const read = vi.spyOn(file, 'slice')
+  const progress = vi.fn()
+  expect(await create_browser_upload(api, progress).run(file)).toBe(ready)
+  expect(read).not.toHaveBeenCalled()
+  expect(api.initialize).not.toHaveBeenCalled()
+  expect(api.sign).not.toHaveBeenCalled()
+  expect(api.seal).toHaveBeenCalledOnce()
+  expect(progress).toHaveBeenCalledExactlyOnceWith({ phase: 'verifying', loaded: pending.size, total: pending.size })
 })
 
 it('replays a ready receipt without reading, uploading or completing again', async () => {

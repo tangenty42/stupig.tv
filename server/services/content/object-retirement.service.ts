@@ -7,6 +7,7 @@ import { create_aliyun_oss } from '@server/lib/aliyun-oss'
 import { db } from '@server/lib/db'
 import { create_esa_purge, retirement_url } from '@server/lib/esa-purge'
 import { create_audit_catalog } from '@server/services/storage-audit/repository'
+import { find_workspace_scope } from './attachments/workspace-auth.service'
 
 type Options = z.infer<typeof content_retirement_config_schema>
 interface Retirement extends RowDataPacket {
@@ -48,8 +49,7 @@ export function create_object_retirement(pool: Pick<Pool, 'execute' | 'getConnec
   }
   async function claim(key: string, scope: number) {
     return transaction(async (connection) => {
-      // Match namespace/publication lock order, including when the story is gone.
-      await connection.execute('SELECT id FROM content_stories WHERE id = ? FOR UPDATE', [scope])
+      await find_workspace_scope(connection, scope)
       const [rows] = await connection.execute<Retirement[]>(`SELECT *, TIMESTAMPDIFF(SECOND, purge_requested_at, CURRENT_TIMESTAMP(3)) AS task_age
         FROM content_object_retirements WHERE object_key = ? AND phase <> 'completed'
         AND next_attempt_at <= CURRENT_TIMESTAMP(3) AND (lease_until IS NULL OR lease_until <= CURRENT_TIMESTAMP(3)) FOR UPDATE`, [key])
@@ -76,7 +76,8 @@ export function create_object_retirement(pool: Pick<Pool, 'execute' | 'getConnec
             blocked = 'audit_object_tracked'
         }
         // Current reads plus the retirement-row lock arbitrate with every adopter.
-        const [live] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_story_attachments WHERE object_key = ? OR original_key = ? OR display_key = ? OR fallback_key = ? LIMIT 1 FOR UPDATE', [key, key, key, key])
+        const [live] = await connection.execute<RowDataPacket[]>(`SELECT id,frozen_at_version FROM content_attachments
+          WHERE object_key=? OR original_key=? OR display_key=? OR fallback_key=? ORDER BY frozen_at_version DESC LIMIT 1 FOR UPDATE`, [key, key, key, key])
         const [jobs] = await connection.execute<RowDataPacket[]>(`SELECT id FROM content_image_jobs WHERE status IN ('queued', 'processing', 'ready', 'failed')
           AND (JSON_UNQUOTE(JSON_EXTRACT(intent, '$.input.key')) = ? OR JSON_UNQUOTE(JSON_EXTRACT(intent, '$.source.key')) = ?) LIMIT 1 FOR UPDATE`, [key, key])
         const [preloads] = await connection.execute<RowDataPacket[]>(`SELECT id FROM content_preload_jobs WHERE object_key = ? AND phase IN ('submitting', 'polling') LIMIT 1`, [key])
@@ -87,6 +88,8 @@ export function create_object_retirement(pool: Pick<Pool, 'execute' | 'getConnec
           blocked = 'migration_source_pinned'
         else if (preloads.length)
           blocked = 'preload_in_progress'
+        else if (live.some(attachment => attachment.frozen_at_version != null))
+          blocked = 'frozen_attachment'
         else if (live.length || jobs.length)
           blocked = 'object_referenced'
       }
