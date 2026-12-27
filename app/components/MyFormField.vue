@@ -19,12 +19,22 @@
   -->
 
   <FormField v-slot="$field" :name="name" as="div">
-    <div class="form-label flex flex-wrap items-center gap-3">
+    <div class="form-label flex flex-wrap items-baseline gap-3">
       <label :for="id">{{ label }}</label>
       <span v-if="hint" :id="hint_id" class="muted">{{ hint }}</span>
     </div>
 
-    <component :is="otpSend ? 'InputGroup' : 'div'" v-if="props.as === 'InputOtp'">
+    <Select
+      v-if="props.as === 'Select'" :input-id="id" fluid :aria-label="label" :placeholder="placeholder"
+      v-bind="{ ... extra, ... $field.props }" :aria-describedby="described_by"
+    />
+    <MyAdminTimeField
+      v-else-if="props.as === 'TimeField'" :input-id="id" :label="label ?? ''" :placeholder="placeholder ?? ''"
+      :model-value="$field.value" :invalid="$field.invalid" v-bind="extra"
+      @blur="$field.props.onBlur"
+      @update:model-value="value => pc_form?.setFieldValue(name, value)"
+    />
+    <component :is="otpSend ? 'InputGroup' : 'div'" v-else-if="props.as === 'InputOtp'">
       <MyInputOtp :id="id" v-model="$field.value" class="min-w-0" :placeholder="placeholder" :aria-describedby="described_by" v-bind="{ ... extra, ... $field.props, invalid: $field.invalid }" />
       <MyOtpButton
         v-if="otpSend"
@@ -55,7 +65,8 @@
     -->
     <DatePicker v-else-if="props.as === 'DatePicker'" v-model="$field.value" show-button-bar :input-id="id" inline update-model-type="date" fluid :placeholder="placeholder" :autocomplete="autocomplete" v-bind="{ ... extra, ... $field.props }" :aria-describedby="described_by">
       <template #buttonbar="{ clearCallback }">
-        <div class="w-full flex justify-end">
+        <div class="flex w-full items-center justify-between">
+          <Button type="button" size="small" variant="text" :label="extra?.showTime ? '此刻' : '今天'" @click="select_now" />
           <span v-if="$field.value === null" class="me-2 text-sm text-muted-color">
             暂未选择哦！
           </span>
@@ -74,7 +85,7 @@
       <InputIcon v-if="icon">
         <MyIcon :name="icon" />
       </InputIcon>
-      <Textarea :id="id" auto-resize fluid :placeholder="placeholder" :autocomplete="autocomplete" v-bind="{ ... extra, ... $field.props }" :aria-describedby="described_by" />
+      <Textarea :id="id" class="block" auto-resize fluid :placeholder="placeholder" :autocomplete="autocomplete" v-bind="{ ... extra, ... $field.props }" :aria-describedby="described_by" />
     </component>
     <component :is="icon ? 'IconField' : 'div'" v-else>
       <InputIcon v-if="icon">
@@ -83,7 +94,7 @@
       <InputText :id="id" fluid :placeholder="placeholder" :autocomplete="autocomplete" v-bind="{ ... extra, ... $field.props }" :aria-describedby="described_by" />
     </component>
 
-    <div v-if="$field.invalid" :id="error_id" class="form-error">
+    <div v-if="$field.invalid" :id="error_id" class="form-error" role="alert">
       {{ $field.error?.message }}
     </div>
   </FormField>
@@ -113,7 +124,7 @@ const props = withDefaults(defineProps<{
   icon?: string
   placeholder?: string
   hint?: string
-  as?: 'InputText' | 'Phone' | 'Password' | 'InputOtp' | 'DatePicker' | 'Textarea' | 'ToggleSwitch'
+  as?: 'InputText' | 'Phone' | 'Password' | 'InputOtp' | 'DatePicker' | 'Textarea' | 'ToggleSwitch' | 'Select' | 'TimeField'
   autocomplete?: string
   extra?: Record<string, any>
   noPaste?: boolean
@@ -123,6 +134,16 @@ const props = withDefaults(defineProps<{
 })
 
 const { error } = useMyToast()
+const pc_form = inject<useFormReturn | undefined>('$pcForm', undefined)
+
+function select_now() {
+  const now = new Date()
+  if (props.extra?.showTime)
+    now.setSeconds(0, 0)
+  else
+    now.setHours(0, 0, 0, 0)
+  pc_form?.setFieldValue(props.name, now)
+}
 
 const id = computed(() => props.inputId ?? `field-${props.name}`)
 const hint_id = computed(() => `${id.value}-hint`)
@@ -137,7 +158,6 @@ const described_by = computed(() => {
 
 const { auth: auth_api } = useApi()
 const nuxt_app = useNuxtApp()
-const pc_form = inject<useFormReturn | undefined>('$pcForm', undefined)
 
 // Store a UTC ISO string rather than Dayjs so the cooldown survives payload serialization.
 const otp_state_key = props.otpSend ? `${props.otpSend.purpose}:${props.name}` : props.name

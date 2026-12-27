@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
-import { error_message } from './error'
+import { error_message, http_error_status } from './error'
+
+it('reads tRPC and fetch status codes in the same order for all session checks', () => {
+  expect(http_error_status({ data: { httpStatus: 401 }, statusCode: 500, status: 400 })).toBe(401)
+  expect(http_error_status({ statusCode: 503, status: 401 })).toBe(503)
+  expect(http_error_status({ status: 401 })).toBe(401)
+  expect(http_error_status(new TypeError('offline'))).toBeUndefined()
+  expect(http_error_status(null)).toBeUndefined()
+})
 
 it.each([
   ['User-facing message', 'User-facing message'],

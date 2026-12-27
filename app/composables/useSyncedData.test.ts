@@ -538,6 +538,48 @@ describe('useSyncedData hydration updates', () => {
     expect(second_error).toHaveBeenCalledOnce()
   })
 
+  it('reports an uninterrupted polling outage once while keeping subscribers and explicit refreshes live', async () => {
+    const app = { isHydrating: false, hook: vi.fn() }
+    const now = ref(100_000)
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now.value)
+    const toast = vi.fn()
+    const on_error = vi.fn()
+    const error = new TrpcApiError('offline', 503)
+    const fetcher = vi.fn<() => Promise<string>>().mockRejectedValue(error)
+    const unmounts: Array<() => void> = []
+    vi.stubGlobal('useNuxtApp', () => app)
+    vi.stubGlobal('useMyToast', () => ({ error: toast }))
+    vi.stubGlobal('useDataSync', () => ({ subscribe: vi.fn(() => () => {}) }))
+    vi.stubGlobal('useReactiveDateNow', () => now)
+    vi.stubGlobal('document', { visibilityState: 'visible' })
+    vi.stubGlobal('get_error_status', get_error_status)
+    vi.stubGlobal('onUnmounted', (callback: () => void) => unmounts.push(callback))
+    const { useSyncedData } = await import('./useSyncedData')
+    const poll = async () => {
+      now.value += 2000
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+    try {
+      const { refresh } = await useSyncedData('polling:outage', fetcher, { polling_interval: 2000, on_error, default_error_toast: true })
+      await useSyncedData('polling:outage', fetcher, { immediate: false })
+      await poll()
+      await poll()
+      expect(on_error).toHaveBeenCalledTimes(3)
+      expect(toast).toHaveBeenCalledOnce()
+      await refresh()
+      await poll()
+      expect(toast).toHaveBeenCalledTimes(2)
+      fetcher.mockResolvedValueOnce('recovered')
+      await poll()
+      await poll()
+      expect(toast).toHaveBeenCalledTimes(3)
+    }
+    finally {
+      unmounts.forEach(dispose => dispose())
+      clock.mockRestore()
+    }
+  })
+
   it('leaves data and error feedback alone when a refresh is cancelled', async () => {
     const toast = vi.fn()
     const on_error = vi.fn()

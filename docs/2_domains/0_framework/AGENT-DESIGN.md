@@ -40,14 +40,14 @@
 | `/` | 无 |
 | `/contact` | 联系我们 |
 | `/admin` | 控制台 |
-| `/content` | 蠢猪档案 |
-| `/content/<id>`、`/content/<id>/edit` | 蠢猪档案（可点） / 详情 #id 或 编辑 #id；`new` 不带编号 |
-| `/content/draft-<id>/edit` | 蠢猪档案（可点） / 编辑 |
+| `/story` | 蠢猪档案 |
+| `/story/<id>`、`/story/<id>/edit` | 蠢猪档案 / 已发布标题，编辑页再加『编辑』。数字 ID 的编辑页可点标题返回详情 |
+| `/story/new/edit`、`/story/draft-<id>/edit` | 蠢猪档案 / — / 编辑 |
+| `/legal` 及其子页 | 协议与政策 / 当前生效标题 / 第 N 版、最新正文或编辑。层级随路径增加，缺少标题显示『—』。[面包屑用例](../../../app/app.nuxt.test.ts) |
 | `/u/<id>` | 用户主页 #id |
 | 其他 | 按路径段逐段显示 |
 
 - 标签页标题默认用 ` - ` 连接面包屑各段。首页用站点默认标题。有档案或用户资料时，由对应页面给出更具体的标题。
-- 旧地址 `/content/drafts` 由页面中间件重定向到 `/content?view=drafts`。
 - 导航栏实际高度经 `ResizeObserver` 写进 CSS 变量 `--app-header-height`，供吸顶内容使用；测量前按公式估算。
 - 面包屑行超宽时横向滚动、隐藏滚动条，右端渐隐，避免压在右侧按钮下面。
 
@@ -80,7 +80,7 @@
 - 位置在屏幕中间，3 秒后消失；`onNuxtReady` 之后才弹，水合期间产生的提示会顺延。
 - Esc 键调 `clear()` 清掉全部提示。
 - `dead()` 在当前 Nuxt 应用实例暂停发起 Toast，供退出登录到整页刷新之间使用。
-- 页面需要提示读取或刷新失败时，用 Toast 说明失败。界面用现有数据、占位和重试入口表达状态。自动轮询连续失败时，每次中断只提示一次。
+- 页面需要提示读取或刷新失败时，用 Toast 说明失败。界面用现有数据、占位和重试入口表达状态。同一查询连续轮询失败时，各订阅者仍会收到错误，默认 Toast 在一次中断期间只显示一次。读取恢复后重新计数。手动刷新有独立的失败反馈。
 
 ### 确认
 
@@ -98,8 +98,9 @@
 - 服务端按 cookie `stupig_timezone` 渲染，没有时按 UTC。
 - 浏览器在水合结束（`app:suspense:resolve`）后取本地时区、写回 cookie，并每秒更新 `now_ms`。
 - 渲染里需要“现在”时用 `useReactiveDateNow()` 或 `useDisplayTimeContext()`，不直接读 `Date.now()` 或浏览器时区。
-- 格式化用 `time.ts`：`date_format` 为 `YYYY/M/D`，`time_format` 为 `HH:mm:ss`，`datetime_format` 两者相连；时长用 `duration_format`，简写只取最大的一个单位，展开最多两个；技术耗时统一按毫秒读数，用 `milliseconds_format`。
+- [时间格式](../../../app/utils/time.ts#L242)中，`date_format` 为 `YYYY/M/D`。`time_format` 与 `datetime_format` 在时间或日期时间前加该时刻的 UTC 偏移，零偏移写 `(UTC)`，其他如 `(UTC+8) 09:05:03`、`(UTC+5:30) 2026/12/27 09:05:03`。时长用 `duration_format`，简写只取最大的单位，展开最多两个。技术耗时用 `milliseconds_format`。
 - 文件大小用 [size.ts](../../../app/utils/size.ts) 的 `format_bytes`，速率用 `format_speed`。
+- 相对时间用 `relative_time_format`，传入共享时间上下文。已发生的事件传 `expected: 'past'`，即使服务端时间领先也显示『刚刚』；预期在未来的时间传 `expected: 'future'`，越界时显示『马上』。省略时按实际方向显示。默认精确到分钟，`precise: true` 时精确到秒。
 - 时间、时长与文件大小的显示文案一律由 `time.ts` 和 `size.ts` 构建，页面或领域代码里不再新写本地格式化函数；缺写法时在所属模块里扩展。
 
 ## 自动更新
@@ -115,7 +116,9 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | 查询 | 周期 | 配置项 |
 | --- | --- | --- |
 | 登录身份 | 30 s | `app.auth.syncPollIntervalSeconds` |
-| 个人主页、登录记录的在线状态 | 4 s | `app.online.pollIntervalSeconds` |
+| 个人主页、本人登录记录 | 4 s | `app.online.pollIntervalSeconds`，管理员代查登录记录只手动读取 |
+| [本人协议状态](../1_accounts/AGENT-DESIGN.md#通知与轮询)、当前协议正文 | 60 s | `policy_poll_seconds`。登录后所有页面都查本人状态，到期、重新可见和恢复联网时另刷新。指定版正文无独立定时轮询 |
+| 可见的已发布档案列表、详情统计 | 10 s | [`app.content.kinds.story.visitorPollIntervalSeconds`](../4_content/0_stories/AGENT-DESIGN.md#访客统计)，详情复用列表数据时不启动列表轮询 |
 | 控制台用户列表 | 2 s | `app.admin.pollIntervalSeconds` |
 | 控制台后台状态 | 5 s | `app.admin.statusPollIntervalSeconds` |
 | 草稿列表、编辑页保活 | `app.content.draft.keepaliveIntervalMs` | 同左 |
@@ -134,8 +137,11 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | --- | --- |
 | 查询失败，调用方没传 `on_error` | 默认弹一次“出错了”；同一 Query 一次错误只弹一次 |
 | 操作失败 | 由调用方决定：弹提示，或在相应位置显示并给出重试 |
-| 401 | 不弹提示；自动退出登录，同一应用内并发的 401 只触发一次 |
-| 别的标签页退出登录 | 清本地身份、整页刷新，不弹提示 |
+| 401 | 普通请求和头像上传只对发出请求时的那次登录清除本地状态并通知其他标签页，不再调用退出接口。同一应用内同一次登录的并发 401 只处理一次，不弹提示 |
+| 主动退出失败 | 401 按会话失效处理。断网或其他错误时保留当前登录，提示「退出登录失败，请重试」，不通知其他标签页 |
+| 别的标签页退出登录 | 忽略早于本页已知最近一次登录的退出通知。其余通知的 UID 与当前账号相同时清本地身份、整页刷新，不弹提示 |
+
+[同步插件](../../../app/plugins/data-sync.client.ts)在 Nuxt 应用内持续跟踪登录状态。[同步通道](../../../app/composables/useDataSync.ts)在本页登录、收到其他标签页登录通知或展示账号 UID 改变时更新登录代次。代次只存于当前实例。普通资料刷新不改变代次。[请求客户端](../../../app/composables/useTrpcClient.ts)处理 401 和[主动退出](../../../app/composables/useAuth.ts)处理回执时，都核对请求开始时的 UID 和代次。即使发出请求的组件已经卸载，也能识别同一账号再次登录。
 
 `error_message()` 的转换：
 
@@ -148,6 +154,8 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 
 ## 公共组件
 
+[时间弹窗](../../../app/components/MyAdmin/TimeField.vue)通过 MyFormField 复用生日的内嵌日历，按本机 24 小时制选择。确定后应用，关闭则保留原值。
+
 `app/components/` 顶层的 `My*.vue` 全站通用，业务组件放各自子目录。
 
 | 组件 | 用途 |
@@ -159,6 +167,7 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | `MyImagePreview` | 图片查看器 |
 | `MyAvatar`、`MyAvatarCropUpload`、`MyProfileHoverCard`、`MyBadge`、`MyPermissionBadge` | 用户相关的展示，业务规则见 `SID#2.1` |
 | `MyDivider`、`MySpacedText` | 排版 |
+| [MyResource](../../../app/components/MyResource.vue) | 调用方负责请求，传入裁剪后的[资源](../../../server/shared/types/resource.ts)、`loading`、`error` 或空值，监听 `retry`。按类型分派给独立组件，协议沿用 Content 版本标签和个人回答图标。新增类型同步补齐[资源分派](../../../server/services/action-admin.service.ts#L301)、[类型解析器](../../../server/services/resources/legal.ts)、展示分支和相应来源的写入与约束 |
 
 普通卡片用 [`.card`](../../../app/assets/css/global.css) 共用圆角、边框、明暗底色和阴影。卡片容器负责内边距和局部外观。档案封面、正文引用和附件行按各自的内容与交互排版。
 
@@ -190,7 +199,7 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 ## LAW 没写的细节
 
 - 切页时 Logo 和面包屑都变淡，转圈出现在 Logo 位置。
-- 退出登录时先将『再见！Ciao~』入队，随后暂停发起其他 Toast 并强制整页刷新。浏览器实际呈现告别的时机随调度。其他标签页收到退出通知后直接强制刷新。
+- 主动退出成功后先将『再见！Ciao~』入队，随后暂停发起其他 Toast 并强制整页刷新。浏览器实际呈现告别的时机随调度。仍在使用同一账号的其他标签页收到退出通知后强制刷新。
 - 首次访问没有时区 cookie，先按 UTC 渲染，水合后切到本地时区，时间可能跳一次。
 - 首屏遮罩在 15 秒兜底时限到达后开始退场。
 
@@ -206,7 +215,7 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | 确认气泡推迟到点击事件之后再弹出 | [useMyConfirm.test.ts](../../../app/composables/useMyConfirm.test.ts) |
 | 自动更新的失效、刷新、共享、轮询、错误提示只弹一次 | [useSyncedData.test.ts](../../../app/composables/useSyncedData.test.ts)、[query.test.ts](../../../app/utils/sync/query.test.ts)、[useDataSync.test.ts](../../../app/composables/useDataSync.test.ts) |
 | 跨页面、跨标签页的自动更新 | [account-sync.spec.ts](../../../tests/e2e/account-sync.spec.ts)、[content-sync.spec.ts](../../../tests/e2e/content-sync.spec.ts) |
-| 401 只触发一次退出登录 | [useTrpcClient.test.ts](../../../app/composables/useTrpcClient.test.ts) |
+| 主动退出失败后可重试，同次登录合并并发 401。原组件卸载、同账号重登后，旧请求的 401 和退出回执不影响新登录。其他标签页忽略早于新登录的退出通知 | [请求身份与并发](../../../app/composables/useTrpcClient.test.ts)、[失效与跨页退出](../../../app/composables/useAuth.nuxt.test.ts)、[跨页通知](../../../app/composables/useDataSync.test.ts) |
 | 删除确认框的结果标明为打开时的快照 | [DeleteImpact.nuxt.test.ts](../../../app/components/MyContent/DeleteImpact.nuxt.test.ts) |
 | SSR 出错时带请求标识写日志 | [ssr-error.server.test.ts](../../../app/plugins/ssr-error.server.test.ts) |
 | 面包屑与标签页标题 | [pages-plain.spec.ts](../../../tests/e2e/pages-plain.spec.ts) |

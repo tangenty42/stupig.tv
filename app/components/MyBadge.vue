@@ -3,8 +3,10 @@
 </template>
 
 <script lang="ts" setup>
+import type { MyBadgeType } from '~/utils/badge'
+
 const props = defineProps<{
-  type?: 'info' | 'success' | 'warning' | 'error' | 'raw'
+  type?: MyBadgeType
   outlined?: boolean
   button?: boolean
 }>()

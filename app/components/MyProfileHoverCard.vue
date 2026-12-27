@@ -1,18 +1,18 @@
 <template>
-  <div ref="root_ref" class="relative" @mouseenter="on_enter" @mouseleave="on_leave">
+  <div ref="root_ref" class="relative" @mouseenter="on_enter" @mouseleave="on_leave" @keydown.esc="dismiss">
     <div
+      ref="trigger"
       role="button"
       tabindex="0"
       :aria-expanded="open"
-      aria-haspopup="true"
       aria-controls="user-hover-menu"
       :aria-label="`用户菜单：${profile.username}`"
-      class="flex cursor-pointer items-center gap-2.5 rounded-full px-2 py-1 transition sm:hover:bg-[var(--p-content-hover-background)]"
+      class="flex max-w-[30vw] cursor-pointer items-center rounded-full px-2 py-1 transition sm:hover:bg-[var(--p-content-hover-background)]"
+      @click="toggle"
+      @keydown.enter.prevent="toggle"
+      @keydown.space.prevent="toggle"
     >
-      <MyAvatar :user="profile" size="small" />
-      <div class="hidden sm:inline pe-1">
-        <span class="text-sm font-medium">{{ profile.username }}</span><MyIcon v-if="profile.is_verified" name="lucide:badge-check" class="ms-1 text-emerald-500" />
-      </div>
+      <MyUserIdentity :user="profile" compact-on-mobile class="text-base sm:text-sm" />
     </div>
 
     <Transition name="fade-down">
@@ -25,23 +25,17 @@
         class="card absolute right-0 top-full z-20 mt-4 w-72 max-w-[calc(100vw-1rem)] bg-white/90 px-4 pb-3 pt-5 backdrop-blur-lg dark:bg-slate-900/80"
         @click.stop
       >
-        <div class="mb-4 flex items-center gap-3.5">
-          <MyAvatar :user="profile" size="medium" previewable />
-          <div class="w-full flex flex-col gap-1">
-            <span class="font-medium">
-              <span>{{ profile.username }}</span><MyIcon v-if="profile.is_verified" name="lucide:badge-check" class="ms-1 text-emerald-500" />
-            </span>
-            <span class="text-xs text-slate-500">UID #{{ profile.id }}</span>
-          </div>
-        </div>
+        <MyUserIdentity :user="profile" previewable class="mb-4 text-base">
+          <span class="block text-xs text-slate-500">UID #{{ profile.id }}</span>
+        </MyUserIdentity>
 
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-4">
-            <NuxtLink class="text-sm link" :to="profile_link">
+            <NuxtLink class="text-sm link" :to="profile_link" @click="close">
               <MyIcon name="lucide:user" />
               我的主页
             </NuxtLink>
-            <NuxtLink v-if="can_access_admin" class="text-sm link" to="/admin">
+            <NuxtLink v-if="can_access_admin" class="text-sm link" to="/admin" @click="close">
               <MyIcon name="lucide:settings" />
               控制台
             </NuxtLink>
@@ -73,6 +67,8 @@ const { confirm_require } = useMyConfirm()
 
 const open = ref(false)
 const root_ref = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLElement | null>(null)
+let activated = false
 let hide_timer: ReturnType<typeof setTimeout> | null = null
 
 const profile_link = computed(() => `/u/${props.profile.id}`)
@@ -97,6 +93,33 @@ function on_logout_click(event: MouseEvent) {
   }, { reject: release, onHide: release })
 }
 
+function close() {
+  if (logout_confirming.value)
+    return
+  open.value = false
+  activated = false
+}
+
+function dismiss(event: KeyboardEvent) {
+  if (! open.value || logout_confirming.value)
+    return
+  event.stopPropagation()
+  close()
+  trigger.value?.focus()
+}
+
+function toggle(event: KeyboardEvent | MouseEvent) {
+  if (logout_confirming.value || ('repeat' in event && event.repeat))
+    return
+  // A pointer can enter just before its first tap or click.
+  if (activated) {
+    close()
+    return
+  }
+  activated = true
+  on_enter()
+}
+
 function on_enter() {
   if (hide_timer) {
     clearTimeout(hide_timer)
@@ -110,31 +133,34 @@ function on_leave() {
     return
   }
   hide_timer = setTimeout(() => {
-    open.value = false
+    if (! root_ref.value?.contains(document.activeElement))
+      close()
     hide_timer = null
   }, 200)
 }
 
-function on_outside_click(event: MouseEvent | TouchEvent) {
+function on_outside(event: Event) {
   if (! open.value || logout_confirming.value) {
     return
   }
   if (root_ref.value && ! root_ref.value.contains(event.target as Node)) {
-    open.value = false
+    close()
   }
 }
 
 onMounted(() => {
-  document.addEventListener('mousedown', on_outside_click)
-  document.addEventListener('touchstart', on_outside_click)
+  document.addEventListener('focusin', on_outside)
+  document.addEventListener('mousedown', on_outside)
+  document.addEventListener('touchstart', on_outside)
 })
 
 onUnmounted(() => {
   if (hide_timer) {
     clearTimeout(hide_timer)
   }
-  document.removeEventListener('mousedown', on_outside_click)
-  document.removeEventListener('touchstart', on_outside_click)
+  document.removeEventListener('focusin', on_outside)
+  document.removeEventListener('mousedown', on_outside)
+  document.removeEventListener('touchstart', on_outside)
 })
 </script>
 
