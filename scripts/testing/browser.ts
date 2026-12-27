@@ -97,12 +97,13 @@ export default async function setup(playwright: FullConfig) {
     ALIYUN_OSS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_OSS_ACCESS_KEY_SECRET: 'e2e-local-only',
     ALIYUN_DYPNS_ACCESS_KEY_ID: 'e2e-local-only', ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'e2e-local-only',
     TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'e2e-local-only', JWT_SECRET: randomUUID().repeat(2),
-    IDENTITY_SECRET: randomUUID().repeat(2), IDENTITY_PREVIOUS_SECRET: '',
+    ACTION_SUBJECT_SECRET: randomUUID().repeat(2), IDENTITY_SECRET: randomUUID().repeat(2), IDENTITY_PREVIOUS_SECRET: '',
   }
   Object.assign(process.env, environment)
   // Compiler mode is independent of business deployment configuration. Even
   // the production-CSS profile uses local development fixtures and fake keys.
   const config = load_config({ ... environment, NODE_ENV: 'development' })
+  config.thirdsword = null
   // Local YAML overrides may point at a personal environment. Pin the test
   // destinations after loading and give all external integrations fake keys.
   config.db = { host: local.MYSQL_HOST!, port: Number(local.MYSQL_PORT), name: database, user: 'root', password: environment.MYSQL_PASSWORD }
@@ -181,6 +182,8 @@ export default async function setup(playwright: FullConfig) {
       process.env.STUPIG_E2E_CSS_REPORT = css_report_path
     await writeFile(settings_path, `import { settings as base } from '${unix(resolve(root, 'server/shared/settings.generated.ts'))}'\nexport const settings = { ...base, integrations: { ...base.integrations, mqtt: { ...base.integrations.mqtt, topicPrefix: '${config.integrations.mqtt.topicPrefix}' } } }\n`)
     const aliases = {
+      '@tangenty42/thirdsword/web': unix(resolve(root, 'config/thirdsword-disabled.ts')),
+      '@tangenty42/thirdsword/server': unix(resolve(root, 'config/thirdsword-disabled.ts')),
       '@config/loader': unix(resolve(root, 'tests/support/e2e-config.ts')),
       '@server/lib/aliyun-oss': unix(resolve(root, 'tests/support/e2e-storage.ts')),
       '@server/lib/captcha': unix(resolve(root, 'tests/support/e2e-captcha.ts')),
@@ -218,7 +221,7 @@ export default defineNuxtConfig({
       } },
     ],
   },
-  alias: { ...${JSON.stringify(aliases)}, ...base.alias, '@server': ${JSON.stringify(unix(resolve(directory, 'server')))} },
+  alias: { ...${JSON.stringify(aliases)}, ...Object.fromEntries(Object.entries(base.alias).filter(([name])=>!name.startsWith('@tangenty42/thirdsword/'))), '@server': ${JSON.stringify(unix(resolve(directory, 'server')))} },
   nitro: {
     ...base.nitro,
     errorHandler: ${JSON.stringify(unix(resolve(directory, 'server/error-handler.ts')))},

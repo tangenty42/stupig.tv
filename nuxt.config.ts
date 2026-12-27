@@ -6,6 +6,7 @@ import { load_settings } from './config/lib/loader'
 import { public_config_defaults } from './config/lib/schema'
 import primevue_prefetch from './config/primevue-prefetch'
 import { primevue_preset } from './config/primevue-preset'
+import { thirdsword_aliases } from './config/thirdsword'
 import { style_root_id } from './config/ui-style'
 import { load_oss_asset_manifest } from './server/lib/oss-asset-manifest'
 
@@ -13,6 +14,7 @@ const settings = load_settings()
 const stml_dependencies = ['@stupig/stml', '@lezer/common', '@lezer/html', '@lezer/lr', 'entities']
 
 const alias = {
+  ... thirdsword_aliases(__dirname),
   '@config': resolve(__dirname, './config/lib'),
   '@shared': resolve(__dirname, './server/shared'),
   '@server': resolve(__dirname, './server'),
@@ -247,10 +249,10 @@ export default defineNuxtConfig({
   },
   sitemap: {
     sources: ['/api/hooks/sitemap/urls'],
-    exclude: ['/admin/**', '/content/new/**', '/content/*/edit'],
+    exclude: ['/admin/**', '/story/*/edit'],
   },
   robots: {
-    disallow: ['/admin', '/content/new', '/content/*/edit'],
+    disallow: ['/admin', '/story/*/edit'],
   },
   primevue: {
     options: {
