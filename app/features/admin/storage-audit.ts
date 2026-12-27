@@ -2,8 +2,7 @@ import type { StorageAuditFinding, StorageAuditFindingsPage, StorageAuditFinding
 import type { AdminBadgeType } from './status'
 import { get_error_status } from '~/composables/useApi'
 import { format_bytes } from '~/utils/size'
-
-export const storage_audit_page_sizes = [10, 50, 100, 154800]
+import { rows_per_page_options } from './pagination'
 
 export const storage_audit_kinds: Record<StorageAuditKind, { name: string, type: AdminBadgeType }> = {
   missing_object: { name: '对象缺失', type: 'error' },
@@ -38,14 +37,22 @@ export function finding_sizes(finding: Pick<StorageAuditFinding, 'expected_size'
 export function useAdminStorageFindings(kind?: string) {
   const { admin } = useApi()
   const { error: toast_error } = useMyToast()
-  const params = ref<Required<StorageAuditFindingsQuery>>({ page: 1, page_size: storage_audit_page_sizes[0]!, kinds: kind ? [kind] : [] })
+  const params = ref<Required<StorageAuditFindingsQuery>>({ page: 1, page_size: rows_per_page_options[0]!, kinds: kind ? [kind] : [] })
   const result = ref<StorageAuditFindingsPage | null>(null)
-  const findings = computed(() => result.value?.rows ?? null)
-  const total = ref(0)
+  const selected_kinds = ref(params.value.kinds)
+  let loaded_kinds = params.value.kinds
+  const findings = computed(() => {
+    const rows = result.value?.rows
+    if (! rows || ! selected_kinds.value.length)
+      return rows ?? null
+    return rows.filter(row => selected_kinds.value.includes(row.kind))
+  })
+  const server_total = ref(0)
+  const complete = computed(() => result.value !== null && result.value.rows.length === result.value.total)
+  const total = computed(() => complete.value ? findings.value!.length : server_total.value)
   const known_kinds = ref<string[]>([])
   const page = computed(() => result.value?.page ?? params.value.page)
   const page_size = computed(() => params.value.page_size)
-  const selected_kinds = computed(() => params.value.kinds)
   const first_record_index = computed(() => (page.value - 1) * page_size.value)
   const loading = ref(false)
   const updated_at = ref<Date | null>(null)
@@ -58,7 +65,7 @@ export function useAdminStorageFindings(kind?: string) {
     return admin.get_storage_audit_findings({
       page: page.value,
       page_size: page_size.value,
-      kinds: selected_kinds.value.length ? selected_kinds.value : undefined,
+      kinds: params.value.kinds.length ? params.value.kinds : undefined,
     })
   }, result, loading, {
     server: false,
@@ -69,7 +76,8 @@ export function useAdminStorageFindings(kind?: string) {
     query_key: computed(() => `admin-storage-findings:${JSON.stringify(params.value)}:${refresh_version.value}`),
     on_data: (value) => {
       if (value) {
-        total.value = value.total
+        loaded_kinds = params.value.kinds
+        server_total.value = value.total
         known_kinds.value = [... new Set([... known_kinds.value, ... value.rows.map(row => row.kind)])]
         updated_at.value = new Date()
         stale.value = false
@@ -81,7 +89,7 @@ export function useAdminStorageFindings(kind?: string) {
       if (get_error_status(error) === 403) {
         forbidden.value = true
         result.value = null
-        total.value = 0
+        server_total.value = 0
         known_kinds.value = []
         updated_at.value = null
         toast_error('法无授权不可为，无权查看异常明细！')
@@ -94,6 +102,11 @@ export function useAdminStorageFindings(kind?: string) {
   })
 
   function refresh() {
+    if (JSON.stringify(selected_kinds.value) !== JSON.stringify(params.value.kinds)) {
+      // The displayed subset is already valid for this query. Keep it until the refresh succeeds.
+      params.value = { ... params.value, page: 1, kinds: selected_kinds.value }
+      return
+    }
     if (refresh_query)
       return refresh_query()
     // A filter can finish loading before the first request returns the refresh handle.
@@ -113,16 +126,20 @@ export function useAdminStorageFindings(kind?: string) {
   function change_page(event: { first: number, rows: number }) {
     const next_page = event.rows === page_size.value ? Math.floor(event.first / event.rows) + 1 : 1
     if (next_page !== page.value || event.rows !== page_size.value)
-      load_query({ ... params.value, page: next_page, page_size: event.rows })
+      load_query({ page: next_page, page_size: event.rows, kinds: selected_kinds.value })
   }
 
-  function select_kinds(kinds: string[]) {
+  function select_kinds(kinds: string[], source: 'filter' | 'issue' = 'filter') {
     const next = [... kinds].sort()
     const same_kinds = JSON.stringify(next) === JSON.stringify(selected_kinds.value)
     if (same_kinds && page.value === 1)
       return refresh()
+    selected_kinds.value = next
+    // Badges filter a complete snapshot locally. A TODO issue can be newer than that snapshot.
+    if (source === 'filter' && complete.value && ! loading.value && (! loaded_kinds.length || (next.length && next.every(id => loaded_kinds.includes(id)))))
+      return
     if (! same_kinds)
-      total.value = 0
+      server_total.value = 0
     load_query({ ... params.value, page: 1, kinds: next })
   }
 

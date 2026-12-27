@@ -4,15 +4,12 @@ import type { AdminUserList } from '@shared/types/user'
 import { settings } from '@shared/settings'
 import { get_error_status } from '~/composables/useApi'
 
-interface UserListSnapshot {
-  result: AdminUserList
-  received_at: number
-}
+// A failed first read must survive hydration without serializing its exception.
+type UserListSnapshot = { result: AdminUserList, received_at: number } | { result: null, received_at: null }
 
 /** Paged user list for the admin console, polled for presence-derived fields. */
 export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>, filter: Ref<string> }, on_data: (value: AdminUserList | null) => void) {
   const { admin } = useApi()
-  const { error: notify_error } = useMyToast()
   // Transfer the server's snapshot once. Overlapping client views must never share their results.
   const initial = useSyncedState<UserListSnapshot | null>('admin-users-snapshot', () => null)
   const list = import.meta.server ? initial : useSyncedState(ref(useNuxtApp().isHydrating ? initial.value : null))
@@ -23,9 +20,9 @@ export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>
     })
   }
   const result = computed(() => list.value?.result ?? null)
-  const updated_at = computed(() => list.value ? new Date(list.value.received_at) : null)
+  const updated_at = computed(() => list.value?.received_at == null ? null : new Date(list.value.received_at))
   const loading = ref(false)
-  const failed = ref(false)
+  const failed = ref(list.value?.result === null)
   const access_denied = ref(false)
   const snapshot = () => ({ page: query.page.value, page_size: query.page_size.value, filter: query.filter.value })
   // Applied together so a page and page-size change start one request, not two.
@@ -58,9 +55,10 @@ export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>
           access_denied.value = true
         }
         else {
-          notify_error(error)
+          list.value ??= { result: null, received_at: null }
         }
       },
+      default_error_toast: error => ! [401, 403].includes(get_error_status(error) ?? 0),
     },
   ).then((synced) => {
     refresh = synced.refresh

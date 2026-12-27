@@ -5,7 +5,7 @@
          instead of blanking the page, while `suspensible` lets the page boundary wait on first entry. -->
     <Suspense v-if="can_read && ! access_denied" suspensible @pending="switching = true" @resolve="show_selected_view">
       <component
-        :is="selected_view === 'status' ? MyAdminRunView : MyAdminUsersView"
+        :is="views[selected_view].component"
         v-bind="selected_view === 'status' ? { focusStorage: route.query.view === 'storage' } : {}"
         @access-denied="leave_console"
       >
@@ -13,7 +13,7 @@
           <header>
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
               <h1 class="text-3xl sm:text-4xl">
-                {{ shown_view === 'users' ? '用户管理' : '运行状态' }}
+                {{ views[shown_view].title }}
               </h1>
               <SelectButton
                 v-model="selected_view"
@@ -22,19 +22,15 @@
                 option-value="value"
                 :allow-empty="false"
                 aria-label="控制台视图"
+                class="console-switch max-w-full"
                 size="small"
               >
                 <template #option="{ option }">
-                  <span>
-                    <MyIcon :name="option.icon" aria-hidden="true" class="me-1.5" />{{ option.label }}
-                  </span>
+                  <span class="whitespace-nowrap"><MyIcon :name="option.icon" class="me-1.5" />{{ option.label }}</span>
                 </template>
               </SelectButton>
             </div>
-            <p class="mt-4 flex flex-wrap items-baseline gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-              <span><MyIcon name="lucide:refresh-cw" class="mr-1" aria-hidden="true" />每 {{ poll_seconds }} 秒自动更新</span>
-              <span><time v-if="updated_at" :datetime="updated_at.toISOString()">{{ relative_time(updated_at.toISOString(), true) }} 更新</time><span v-else>—</span></span>
-            </p>
+            <MyAdminUpdateFrequency class="mt-4" :poll-seconds="poll_seconds" :updated-at="updated_at" />
           </header>
         </template>
       </component>
@@ -45,8 +41,7 @@
 <script setup lang="ts">
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
-import { MyAdminRunView, MyAdminUsersView } from '#components'
-import { useAdminRelativeTime } from '~/features/admin/status'
+import { MyAdminActionsView, MyAdminRunView, MyAdminUsersView } from '#components'
 
 definePageMeta({
   middleware: 'require-admin-auth',
@@ -54,11 +49,8 @@ definePageMeta({
 
 useSeoMeta({ robots: 'noindex, nofollow' })
 
-type AdminView = 'users' | 'status'
-
 const route = useRoute()
 const router = useRouter()
-const relative_time = useAdminRelativeTime()
 const { user } = useAuth()
 const can_read = computed(() => has_permission(user.value, 'admin_access', 'readonly'))
 const access_denied = ref(false)
@@ -74,13 +66,23 @@ watch(can_read, (allowed) => {
     leave_console()
 })
 
-const view_options: { label: string, value: AdminView, icon: string }[] = [
-  { label: '用户', value: 'users', icon: 'lucide:users' },
-  { label: '运行状态', value: 'status', icon: 'lucide:activity' },
-]
+const views = {
+  users: { title: '用户管理', icon: 'lucide:users', component: MyAdminUsersView, poll: settings.app.admin.pollIntervalSeconds },
+  actions: { title: '操作日志', icon: 'lucide:scroll-text', component: MyAdminActionsView, poll: null },
+  status: { title: '运行状态', icon: 'lucide:activity', component: MyAdminRunView, poll: settings.app.admin.statusPollIntervalSeconds },
+}
+type AdminView = keyof typeof views
+const view_options = Object.entries(views).map(([value, { title, icon }]) => ({
+  value, icon, label: value === 'users' ? '用户' : title,
+}))
 
 const selected_view = computed<AdminView>({
-  get: () => ['status', 'tasks', 'storage'].some(view => view === route.query.view) ? 'status' : 'users',
+  get: () => {
+    const view = route.query.view
+    if (view === 'tasks' || view === 'storage')
+      return 'status'
+    return view === 'actions' || view === 'status' ? view : 'users'
+  },
   set: (value) => { void router.replace({ query: { ... route.query, view: value === 'users' ? undefined : value } }) },
 })
 
@@ -92,5 +94,21 @@ function show_selected_view() {
   shown_view.value = selected_view.value
 }
 
-const poll_seconds = computed(() => shown_view.value === 'users' ? settings.app.admin.pollIntervalSeconds : settings.app.admin.statusPollIntervalSeconds)
+const poll_seconds = computed(() => views[shown_view.value].poll)
 </script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .console-switch {
+    @apply grid w-full grid-flow-col auto-cols-fr;
+  }
+
+  .console-switch :deep(.p-togglebutton) {
+    @apply min-w-0;
+  }
+
+  .console-switch :deep(.p-togglebutton-content) {
+    @apply min-w-0 px-0;
+  }
+}
+</style>

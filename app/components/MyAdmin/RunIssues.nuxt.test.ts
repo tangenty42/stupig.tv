@@ -52,7 +52,8 @@ it('distinguishes missing or stale observations from measured counts', async () 
   expect(counts()).toEqual(['—', '—', '—'])
   value.database.storage_audit_findings[0]!.total = 1234567890
   await wrapper.setProps({ status: value })
-  expect(counts()).toEqual(['0', '—', '1234567890'])
+  expect(counts()).toEqual(['0', '—', '12.3 亿'])
+  expect(wrapper.findAll('dd strong')[2]!.attributes('title')).toBe('1234567890')
   expect(wrapper.text()).toMatch(/没有本机运行记录，\s*还没有存储审计记录$/)
   await wrapper.setProps({ status: { ... value, database: { ... value.database, storage_audit_findings: [] } } })
   expect(counts()).toEqual(['0', '—', '—'])
@@ -60,6 +61,7 @@ it('distinguishes missing or stale observations from measured counts', async () 
   expect(counts()).toEqual(['—', '—', '—'])
   expect(wrapper.find('li').exists()).toBe(false)
   expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(true)
 })
 
 it('counts one blocked task with runner and ledger errors once in each affected metric', async () => {

@@ -1,27 +1,23 @@
 import type { AppRouter } from '@server/trpc/router'
 import type { PermissionGrant } from '@shared/permissions'
-import type { ContentStoryBody } from '@shared/types/content'
+import type { ContentAttachmentDownload, ContentStoryBody } from '@shared/types/content'
+import type { DraftResult } from '@shared/types/content-draft'
 import type { StorageAuditFindingsQuery } from '@shared/types/storage-audit'
 import type { inferRouterInputs } from '@trpc/server'
+import { draft_upgrade_message, DraftUpgradeError, story_draft_format } from '@shared/content-draft'
 import { settings } from '@shared/settings'
+import { http_error_status } from '~/utils/error'
 import { TrpcApiError } from './useTrpcClient'
 
 type RouterInputs = inferRouterInputs<AppRouter>
 type AuthInputs = RouterInputs['auth']
 type ProfileInputs = RouterInputs['profile']
 
-export function get_error_status(error: unknown) {
-  const value = error as {
-    statusCode?: number
-    status?: number
-    data?: { httpStatus?: number }
-  }
-  return value?.data?.httpStatus ?? value?.statusCode ?? value?.status
-}
+export const get_error_status = http_error_status
 
 /**
  * Whether the request itself was rejected — a 4xx the caller's input caused
- * (broken markdown, a name taken meanwhile, a folder that is not empty) rather
+ * (invalid STML, a name taken meanwhile, a folder that is not empty) rather
  * than a failure on our side. 401 is excluded: the session layer ends the
  * session for it, so a toast would only repeat that.
  */
@@ -33,6 +29,10 @@ export function is_client_error(error: unknown) {
 export function useApi() {
   const { call: trpc_call, client: trpc, upload: trpc_upload } = useTrpcClient()
 
+  function with_session<Args extends unknown[], Result>(request: (... args: Args) => Promise<Result>) {
+    return (... args: Args) => trpc_call(request(... args))
+  }
+
   async function get_story_body(id: number): Promise<ContentStoryBody>
   async function get_story_body(id: number, base_representation_version: string): Promise<ContentStoryBody | null>
   async function get_story_body(id: number, base_representation_version?: string): Promise<ContentStoryBody | null> {
@@ -40,6 +40,10 @@ export function useApi() {
   }
 
   const auth = {
+    prepare_security: (input: AuthInputs['prepareSecurity']) => trpc_call(trpc.auth.prepareSecurity.mutate(input)),
+
+    withdraw_device_observations: () => trpc_call(trpc.auth.withdrawDeviceObservations.mutate()),
+
     async send_otp(payload: AuthInputs['sendOtp']) {
       await trpc_call(trpc.auth.sendOtp.mutate(payload))
     },
@@ -134,6 +138,12 @@ export function useApi() {
   }
 
   const admin = {
+    list_actions: (input: RouterInputs['admin']['actions']['list']) => trpc_call(trpc.admin.actions.list.mutate(input)),
+    search_actions: (input: RouterInputs['admin']['actions']['search']) => trpc_call(trpc.admin.actions.search.mutate(input)),
+    action_detail: (id: string) => trpc_call(trpc.admin.actions.detail.mutate({ id })),
+    audit_detail: (id: string) => trpc_call(trpc.admin.actions.auditDetail.mutate({ id })),
+    action_resource: (id: string) => trpc_call(trpc.admin.actions.resource.mutate({ id })),
+    inspect_action: (id: string) => trpc_call(trpc.admin.actions.inspect.mutate({ id })),
     async get_background_status() {
       return trpc_call(trpc.admin.getBackgroundStatus.query())
     },
@@ -191,12 +201,28 @@ export function useApi() {
     finally { clearTimeout(timer) }
   }
 
+  async function story_draft(request: (signal: AbortSignal, format: typeof story_draft_format) => Promise<DraftResult>) {
+    try {
+      const result = await draft_call(signal => request(signal, story_draft_format))
+      // A stale server can still answer a read during deployment. Never hydrate an absent source as empty text.
+      if (result.snapshot !== null && typeof result.snapshot?.source !== 'string')
+        throw new DraftUpgradeError()
+      return result
+    }
+    catch (error) {
+      if (error instanceof TrpcApiError && error.status === 400 && error.message === draft_upgrade_message)
+        throw new DraftUpgradeError()
+      throw error
+    }
+  }
+
   const content = {
-    create_draft: (request_id: string) => draft_call(signal => trpc.content.createDraft.mutate({ request_id }, { signal })),
-    get_draft: (input: RouterInputs['content']['getDraft']) => draft_call(signal => trpc.content.getDraft.mutate(input, { signal })),
+    reference_targets: (input: RouterInputs['content']['referenceTargets']) => trpc_call(trpc.content.referenceTargets.mutate(input)),
+    create_draft: (request_id: string) => story_draft((signal, source_format) => trpc.content.createDraft.mutate({ request_id, source_format }, { signal })),
+    get_draft: (input: Omit<RouterInputs['content']['getDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.getDraft.mutate({ ... input, source_format }, { signal })),
     list_drafts: () => draft_call(signal => trpc.content.listDrafts.query(undefined, { signal })),
-    acquire_draft: (input: Omit<RouterInputs['content']['acquireDraft'], 'source_format'>) => draft_call(signal => trpc.content.acquireDraft.mutate({ ... input, source_format: 'archive-html' }, { signal })),
-    command_draft: (input: Omit<RouterInputs['content']['commandDraft'], 'source_format'>) => draft_call(signal => trpc.content.commandDraft.mutate({ ... input, source_format: 'archive-html' }, { signal })),
+    acquire_draft: (input: Omit<RouterInputs['content']['acquireDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.acquireDraft.mutate({ ... input, source_format }, { signal })),
+    command_draft: (input: Omit<RouterInputs['content']['commandDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.commandDraft.mutate({ ... input, source_format }, { signal })),
     async draft_sync_credentials() {
       return trpc_call(trpc.content.draftSyncCredentials.query())
     },
@@ -211,15 +237,9 @@ export function useApi() {
     },
 
     get_story_body,
-    get_story_visitors: (id: number, exclude_user_id?: number) => trpc_call(trpc.content.getStoryVisitors.query({ id, exclude_user_id })),
+    get_story_visitors: (id: number) => trpc_call(trpc.content.getStoryVisitors.query({ id })),
     record_story_visit: (id: number, signal: AbortSignal) => trpc_call(trpc.content.recordStoryVisit.mutate({ id }, { signal })),
 
-    async rewrite_draft_references(id: number, payload: { markdown: string, base_namespace_revision: number | null, base_title_revision: number | null }) {
-      return draft_call(signal => trpc.content.rewriteDraftReferences.mutate({ id, ... payload }, { signal }))
-    },
-    async get_title_reference_version() {
-      return trpc_call(trpc.content.getTitleReferenceVersion.query())
-    },
     async get_attachment_workspace(id: number) {
       return trpc_call(trpc.content.getAttachmentWorkspace.query({ id }))
     },
@@ -253,8 +273,8 @@ export function useApi() {
     },
 
     /** Signs a short-lived object GET that saves the attachment under its row name. */
-    async sign_attachment_download(story_id: number, file_name: string, role: 'display' | 'original' = 'display') {
-      return trpc_call(trpc.content.signAttachmentDownload.mutate({ story_id, file_name, role }))
+    async sign_attachment_download(input: ContentAttachmentDownload) {
+      return trpc_call(trpc.content.signAttachmentDownload.mutate(input))
     },
     async image_editor_source(id: number, version: string) {
       return trpc_call(trpc.content.imageEditorSource.query({ id, version }))
@@ -263,6 +283,37 @@ export function useApi() {
   }
 
   return {
+    get policies() {
+      const api = trpc.policies
+      return {
+        listPublic: { query: with_session(api.listPublic.query) },
+        getPublic: { query: with_session(api.getPublic.query) },
+        versions: { query: with_session(api.versions.query) },
+        mine: { query: with_session(api.mine.query) },
+        versionDecisions: { query: with_session(api.versionDecisions.query) },
+        receipt: { mutate: with_session(api.receipt.mutate) },
+        decide: { mutate: with_session(api.decide.mutate) },
+        withdraw: { mutate: with_session(api.withdraw.mutate) },
+      }
+    },
+    get manage_policies() {
+      const api = trpc.admin.policies
+      return {
+        getVersion: { query: with_session(api.getVersion.query) },
+        list: { query: with_session(api.list.query) },
+        item: { query: with_session(api.item.query) },
+        overview: { query: with_session(api.overview.query) },
+        versions: { query: (input: Parameters<typeof api.versions.query>[0]) => draft_call(signal => api.versions.query(input, { signal })) },
+        stats: { query: with_session(api.stats.query) },
+        editLease: { mutate: (input: Parameters<typeof api.editLease.mutate>[0]) => draft_call(signal => api.editLease.mutate(input, { signal })) },
+        saveDraft: { mutate: (input: Parameters<typeof api.saveDraft.mutate>[0]) => draft_call(signal => api.saveDraft.mutate(input, { signal })) },
+        authoredSource: { query: (input: Parameters<typeof api.authoredSource.query>[0]) => draft_call(signal => api.authoredSource.query(input, { signal })) },
+        discardDraft: { mutate: (input: Parameters<typeof api.discardDraft.mutate>[0]) => draft_call(signal => api.discardDraft.mutate(input, { signal })) },
+        preview: { mutate: with_session(api.preview.mutate) },
+        publish: { mutate: with_session(api.publish.mutate) },
+        cancelSchedule: { mutate: with_session(api.cancelSchedule.mutate) },
+      }
+    },
     auth,
     profile,
     admin,

@@ -2,8 +2,8 @@ import type { AuthUser } from '@server/types/auth'
 import type { H3Event } from 'h3'
 import { ApiError } from '@server/errors/ApiError'
 import { INTERNAL_ERROR_MESSAGE } from '@server/errors/public-message'
-import { ReferenceSafetyError } from '@server/errors/ReferenceSafetyError'
 import { public_procedure, router } from '@server/trpc/init'
+import { draft_upgrade_message } from '@shared/content-draft'
 import { workspace_issue } from '@shared/content-workspace'
 import { getTRPCErrorShape, TRPCError } from '@trpc/server'
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
@@ -15,8 +15,8 @@ const auth_mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@server/services/auth-guards.service', () => auth_mocks)
-vi.mock('@server/services/content.service', async import_original => ({
-  ... await import_original<typeof import('@server/services/content.service')>(),
+vi.mock('@server/services/content/kinds/story/story.service', async import_original => ({
+  ... await import_original<typeof import('@server/services/content/kinds/story/story.service')>(),
   list_story_cards: vi.fn(async () => []),
 }))
 vi.mock('@server/services/profile.service', async import_original => ({
@@ -24,16 +24,16 @@ vi.mock('@server/services/profile.service', async import_original => ({
   get_profile: vi.fn(async (viewer: AuthUser) => ({ id: viewer.id, username: viewer.username, is_admin: viewer.is_admin })),
 }))
 const upload_mocks = vi.hoisted(() => ({ begin_upload_session: vi.fn(), operate_upload_session: vi.fn(), sign_upload_session_part: vi.fn(), list_upload_sessions: vi.fn(), adopt_upload_session: vi.fn() }))
-vi.mock('@server/services/content/upload-api.service', () => upload_mocks)
+vi.mock('@server/services/content/attachments/uploads/upload-api.service', () => upload_mocks)
 const workspace_mocks = vi.hoisted(() => ({ execute_workspace_command: vi.fn(), get_attachment_workspace: vi.fn() }))
 const delete_impact_mocks = vi.hoisted(() => ({ get_delete_impact: vi.fn() }))
-vi.mock('@server/services/content/delete-impact.service', () => delete_impact_mocks)
-vi.mock('@server/services/content/workspace-command.service', () => workspace_mocks)
-vi.mock('@server/services/content/attachment-workspace.service', () => workspace_mocks)
+vi.mock('@server/services/content/references/delete-impact.service', () => delete_impact_mocks)
+vi.mock('@server/services/content/attachments/workspace-command.service', () => workspace_mocks)
+vi.mock('@server/services/content/attachments/attachment-workspace.service', () => workspace_mocks)
 const background_mocks = vi.hoisted(() => ({ get_background_status: vi.fn() }))
 vi.mock('@server/services/background/status.service', () => background_mocks)
 const draft_sync_mocks = vi.hoisted(() => ({ draft_sync_credentials: vi.fn(), authenticate_draft_sync: vi.fn() }))
-vi.mock('@server/services/content/draft-sync.service', () => draft_sync_mocks)
+vi.mock('@server/services/content/drafts/draft-sync.service', () => draft_sync_mocks)
 const audit_mocks = vi.hoisted(() => ({ get_storage_audit_findings: vi.fn() }))
 vi.mock('@server/services/storage-audit/service', () => audit_mocks)
 // Router contracts supply their own deployment fixture, never local credentials.
@@ -62,7 +62,7 @@ for (const [key, value] of Object.entries({
   ALIYUN_OSS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'placeholder',
   JWT_SECRET: 'x'.repeat(40),
-  IDENTITY_SECRET: 'i'.repeat(40),
+  ACTION_SUBJECT_SECRET: 'k'.repeat(40), IDENTITY_SECRET: 'i'.repeat(40),
 })) {
   vi.stubEnv(key, value)
 }
@@ -82,7 +82,7 @@ const auth_user: AuthUser = {
 
 function create_event() {
   return {
-    context: { identity_token: 'test-device' },
+    context: { device_id: 'test-device' },
   } as unknown as H3Event
 }
 
@@ -101,6 +101,27 @@ describe('tRPC router contracts', () => {
     expect(error.message).toBe(INTERNAL_ERROR_MESSAGE)
     expect(error.data).not.toHaveProperty('stack')
     expect(body).not.toContain('body_revision')
+  })
+
+  it('returns the refresh prompt over HTTP for legacy saves without echoing the source', async () => {
+    auth_mocks.require_auth_user.mockResolvedValueOnce(auth_user)
+    const response = await fetchRequestHandler({
+      endpoint: '/api/trpc',
+      req: new Request('http://localhost/api/trpc/content.commandDraft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'a'.repeat(32), lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(64), epoch: 1 },
+          seq: 1, kind: 'sync', source_format: 'stml-id', markdown: 'private draft text',
+        }),
+      }),
+      router: app_router,
+      createContext: () => ({ event: create_event() }),
+    })
+    expect(response.status).toBe(400)
+    const body = await response.text()
+    expect(JSON.parse(body).error.message).toBe(draft_upgrade_message)
+    expect(body).not.toContain('private draft text')
   })
 
   it('returns an actual HTTP 503 response for service-unavailable API errors', async () => {
@@ -240,12 +261,12 @@ describe('tRPC router contracts', () => {
     auth_mocks.require_auth_user.mockResolvedValue({ ... auth_user, is_admin: false, permissions: [] })
     await expect(caller.content.getDeleteImpact({ kind: 'story', id: 3 })).rejects.toMatchObject({ code: 'FORBIDDEN' })
     expect(delete_impact_mocks.get_delete_impact).not.toHaveBeenCalled()
-    auth_mocks.require_auth_user.mockResolvedValue({ ... auth_user, is_admin: false, permissions: [{ field: 'content_access', level: 'private_read' }] })
+    auth_mocks.require_auth_user.mockResolvedValue({ ... auth_user, is_admin: false, permissions: [{ field: 'story_access', level: 'private_read' }] })
     await expect(caller.content.getDeleteImpact({ kind: 'story', id: 3 })).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    auth_mocks.require_auth_user.mockResolvedValue({ ... auth_user, is_admin: false, permissions: [{ field: 'content_access', level: 'full' }] })
+    auth_mocks.require_auth_user.mockResolvedValue({ ... auth_user, is_admin: false, permissions: [{ field: 'story_access', level: 'full' }] })
     delete_impact_mocks.get_delete_impact.mockResolvedValue({ targets: [], sources: [] })
     await caller.content.getDeleteImpact({ kind: 'story', id: 3 })
-    expect(delete_impact_mocks.get_delete_impact).toHaveBeenCalledWith({ kind: 'story', id: 3 }, true)
+    expect(delete_impact_mocks.get_delete_impact).toHaveBeenCalledWith({ kind: 'story', id: 3 }, true, false, true)
     await expect(caller.content.getDeleteImpact({ kind: 'attachment', id: 3, targets: [] })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
 
@@ -315,12 +336,31 @@ describe('tRPC router contracts', () => {
     const public_data = { code: 'BATCH_REJECTED' as const, details: { items: [workspace_issue('a.txt', 'name_conflict', 'NAME_CONFLICT', '同名文件已存在')], valid_count: 0 } }
     expect(shape(new ApiError(409, '整批未执行', public_data)).data.applicationError).toEqual(public_data)
     expect(shape(new ApiError(409, '上传会话已过期', { code: 'UPLOAD_SESSION_EXPIRED' })).data.applicationError).toEqual({ code: 'UPLOAD_SESSION_EXPIRED' })
-    expect(shape(new ReferenceSafetyError('历史不可用', 'REF_HISTORY_UNAVAILABLE')).data.applicationError).toEqual({ code: 'REF_HISTORY_UNAVAILABLE' })
-    expect(shape(new ReferenceSafetyError('历史不可用', 'REF_HISTORY_UNAVAILABLE', 'a'.repeat(64))).data.applicationError).toEqual({ code: 'REF_HISTORY_UNAVAILABLE', details: { review_token: 'a'.repeat(64) } })
     // A lookalike internal error cannot smuggle its SQL/metadata through the formatter.
     expect(shape(Object.assign(new Error('internal'), { public_data })).data.applicationError).toBeUndefined()
     const unsafe = Object.assign(new ApiError(400, 'expected'), { public_data: { ... public_data, details: { ... public_data.details, sql: 'private SQL' } } })
     expect(shape(unsafe).data.applicationError).toBeUndefined()
+  })
+
+  it('only returns a validated STML offset to the policy editor', () => {
+    const diagnostic = { code: 'STML_DIAGNOSTIC' as const, details: { from: 17 } }
+    const format = (path: string, cause: Error) => getTRPCErrorShape({
+      config: app_router._def._config,
+      error: new TRPCError({ code: 'BAD_REQUEST', message: 'error', cause }),
+      type: 'mutation', path, input: undefined, ctx: { event: create_event() },
+    })
+    const rejected = new ApiError(400, '引用失效', diagnostic)
+    for (const path of ['admin.policies.preview', 'admin.policies.publish']) {
+      const output = format(path, rejected)
+      expect(output.data.applicationError).toEqual(diagnostic)
+      expect(output.data.stack).toBeUndefined()
+      const unexpected = Object.assign(new ApiError(400, '无效'), { public_data: { ... diagnostic, details: { from: 1, sql: 'private SQL' } } })
+      expect(format(path, unexpected).data.applicationError).toBeUndefined()
+      expect(format(path, new ApiError(400, '无效', { code: 'ADMIN_TARGET_REJECTED' })).data.applicationError).toBeUndefined()
+      expect(format(path, Object.assign(new Error('private SQL'), { public_data: diagnostic })).message).toBe(INTERNAL_ERROR_MESSAGE)
+    }
+    for (const path of ['policies.decide', 'admin.policies.list', 'admin.actions.detail'])
+      expect(format(path, rejected).data.applicationError).toBeUndefined()
   })
 
   it.each([
@@ -345,5 +385,21 @@ describe('tRPC router contracts', () => {
       code,
       message: 'expected error',
     })
+  })
+
+  it.each([
+    'content.getTitleReferenceVersion',
+    'policies.history',
+    'admin.policies.diff',
+    'admin.policies.restoreDraft',
+  ])('returns HTTP 404 for the retired route %s', async (path) => {
+    const response = await fetchRequestHandler({
+      endpoint: '/api/trpc',
+      req: new Request(`http://localhost/api/trpc/${path}`),
+      router: app_router,
+      createContext: () => ({ event: create_event() }),
+    })
+    expect(response.status).toBe(404)
+    expect((await response.json()).error.data.code).toBe('NOT_FOUND')
   })
 })

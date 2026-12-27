@@ -3,9 +3,8 @@ import type { PermissionField, PermissionLevel } from '@shared/permissions'
 import type { H3Event } from 'h3'
 import { ApiError } from '@server/errors/ApiError'
 import { INTERNAL_ERROR_MESSAGE } from '@server/errors/public-message'
-import { ReferenceSafetyError } from '@server/errors/ReferenceSafetyError'
 import { require_auth_user } from '@server/services/auth-guards.service'
-import { parse_application_error } from '@shared/content-reference-error'
+import { parse_application_error } from '@shared/content/references/reference-error'
 import { has_permission } from '@shared/permissions'
 import { initTRPC, TRPCError } from '@trpc/server'
 import { ZodError } from 'zod'
@@ -61,14 +60,21 @@ function throw_trpc_error(error: unknown): never {
 const t = initTRPC.context<TrpcContext>().create({
   // Use Nuxt's build mode for both the stack and the public message.
   isDev: import.meta.dev ?? false,
-  errorFormatter({ error, shape }) {
+  errorFormatter({ error, shape, path }) {
     const cause = error.cause
+    const applicationError = cause instanceof ApiError ? parse_application_error(cause.public_data) : undefined
+    if (path?.includes('policies.') || path?.startsWith('admin.actions.')) {
+      const editor_diagnostic = (path === 'admin.policies.preview' || path === 'admin.policies.publish')
+        && error.code === 'BAD_REQUEST' && applicationError?.code === 'STML_DIAGNOSTIC'
+      return {
+        ... shape,
+        data: { ... shape.data, stack: undefined, applicationError: editor_diagnostic ? applicationError : undefined },
+        message: cause instanceof ApiError ? cause.message : cause instanceof ZodError ? '查询参数无效' : INTERNAL_ERROR_MESSAGE,
+      }
+    }
     return {
       ... shape,
-      data: {
-        ... shape.data,
-        applicationError: cause instanceof ReferenceSafetyError ? parse_application_error({ code: cause.reference_code, ... (cause.review_token ? { details: { review_token: cause.review_token } } : {}) }) : cause instanceof ApiError ? parse_application_error(cause.public_data) : undefined,
-      },
+      data: { ... shape.data, applicationError },
       message: cause instanceof ZodError
         ? get_validation_message(cause)
         // Internal errors keep their message in dev; production must not leak

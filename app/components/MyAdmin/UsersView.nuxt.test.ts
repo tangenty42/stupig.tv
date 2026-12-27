@@ -13,7 +13,7 @@ import MyHeightTransition from '../MyHeightTransition.vue'
 import UserCard from './UserCard.vue'
 import UsersView from './UsersView.vue'
 
-const boundary = vi.hoisted(() => ({ list_users: vi.fn(), set_admin_role: vi.fn(), ok: vi.fn(), error: vi.fn(), warn: vi.fn() }))
+const boundary = vi.hoisted(() => ({ list_users: vi.fn(), set_admin_role: vi.fn(), set_permissions: vi.fn(), ok: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const readonly_grant: PermissionGrant = { field: 'admin_access', level: 'readonly' }
 const viewer = ref({ id: 7, is_admin: false, permissions: [readonly_grant] })
 mockNuxtImport('useApi', () => () => ({ admin: boundary }))
@@ -173,6 +173,64 @@ it('groups the command and list controls and keeps each selectable result in its
   expect(controls.get('[role="status"]').text()).toContain('没有匹配的用户')
   expect(controls.find('button[aria-label^="取消选择（"]').exists()).toBe(false)
   expect(wrapper.findComponent(UserCard).exists()).toBe(false)
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+})
+
+it('closes a batch verification dialog if a refresh removes any target and keeps the remaining selection', async () => {
+  const wrapper = await open(true, [{ id: 9, username: '小明' }])
+  const batch = wrapper.get('[aria-label="批量操作"]')
+  await batch.get('[aria-label="全选本页"]').trigger('click')
+  await batch.get('[aria-label="授予认证"]').trigger('click')
+  const [first, second] = wrapper.findAllComponents(UserCard).map(card => card.props('user'))
+  const refresh = wrapper.get('[aria-label="刷新"]')
+  boundary.list_users.mockResolvedValueOnce({ total: 2, users: [second, first] })
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="dialog"]').text()).toContain('共 2 名用户')
+  boundary.list_users.mockResolvedValueOnce({ total: 1, users: [first] })
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  expect(wrapper.getComponent(UserCard).props('selected')).toBe(true)
+  await batch.get('[aria-label="授予认证"]').trigger('click')
+  expect(wrapper.get('[role="dialog"]').text()).toContain('用户『小猪』')
+})
+
+it('stops a pending batch when a target leaves the same page, even if the target returns before the response', async () => {
+  const wrapper = await open(true, [{ id: 9, username: '小明' }, { id: 10, username: '小红' }])
+  const batch = wrapper.get('[aria-label="批量操作"]')
+  const pending = Promise.withResolvers<void>()
+  boundary.set_admin_role.mockReturnValueOnce(pending.promise)
+  await batch.get('[aria-label="全选本页"]').trigger('click')
+  await batch.get('[aria-label="撤销管理员身份"]').trigger('click')
+  expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(8, false)
+  const refresh = wrapper.get('[aria-label="刷新"]')
+  const users = wrapper.findAllComponents(UserCard).map(card => card.props('user'))
+  boundary.list_users.mockResolvedValueOnce({ total: 2, users: users.slice(0, 2) })
+  await refresh.trigger('click')
+  await flushPromises()
+  await refresh.trigger('click')
+  await flushPromises()
+  pending.resolve()
+  await flushPromises()
+  expect(boundary.set_admin_role).toHaveBeenCalledExactlyOnceWith(8, false)
+  expect(wrapper.findAllComponents(UserCard).map(card => card.props('selected'))).toEqual([true, true, false])
+  expect(boundary.ok).not.toHaveBeenCalled()
+})
+
+it('keeps processing a pending batch if all targets remain on the refreshed page', async () => {
+  const wrapper = await open(true, [{ id: 9, username: '小明' }])
+  const batch = wrapper.get('[aria-label="批量操作"]')
+  const pending = Promise.withResolvers<void>()
+  boundary.set_admin_role.mockReturnValueOnce(pending.promise)
+  await batch.get('[aria-label="全选本页"]').trigger('click')
+  await batch.get('[aria-label="撤销管理员身份"]').trigger('click')
+  await wrapper.get('[aria-label="刷新"]').trigger('click')
+  await flushPromises()
+  pending.resolve()
+  await flushPromises()
+  expect(boundary.set_admin_role.mock.calls).toEqual([[8, false], [9, false]])
+  expect(boundary.ok).toHaveBeenCalledOnce()
 })
 
 it('drops previous targets immediately on a page or filter change, including after a failed or late response', async () => {
@@ -218,7 +276,7 @@ it('drops previous targets immediately on a page or filter change, including aft
 it('shows the selected permission level and omits the permission badge title', async () => {
   const wrapper = await open(true, [{
     id: 9, username: '另一只猪', is_admin: false,
-    permissions: [{ field: 'content_access', level: 'private_read' }],
+    permissions: [{ field: 'story_access', level: 'private_read' }],
   }])
   const card = wrapper.findAllComponents(UserCard)[1]!
   const badge = card.get('.badge-info-outlined')
@@ -227,7 +285,10 @@ it('shows the selected permission level and omits the permission badge title', a
 
   await card.get('button[aria-label="修改权限"]').trigger('click')
   const dialog = wrapper.get('[role="dialog"][aria-label="修改权限"]')
-  const [admin_levels, content_levels] = dialog.findAll('[role="group"]')
+  const [admin_levels, action_levels, content_levels, policy_levels] = dialog.findAll('[role="group"]')
+  expect(dialog.text()).toContain('控制台·操作日志')
+  expect(action_levels!.text()).toContain('敏感主体排查')
+  expect(policy_levels!.text()).toContain('完全')
   const admin_unassigned = '无权访问控制台、不能以管理员身份访问用户主页'
   const content_unassigned = '无权查看蠢猪档案的机密内容、不能管理蠢猪档案'
   expect(dialog.text()).toContain(admin_unassigned)
@@ -241,9 +302,34 @@ it('shows the selected permission level and omits the permission badge title', a
   expect(dialog.text()).toContain(content_unassigned)
 })
 
-it('clears open management controls on downgrade and the list itself on a denied refresh', async () => {
-  const wrapper = await open(true, [{ id: 9, username: '另一只猪', phone: '13000000009', is_admin: false }])
+it('discards a pending permission edit if a refresh makes its target an administrator', async () => {
+  const wrapper = await open(true, [{ id: 9, username: '小明', is_admin: false }])
   const card = wrapper.findAllComponents(UserCard)[1]!
+  const pending = Promise.withResolvers<void>()
+  boundary.set_permissions.mockReturnValueOnce(pending.promise)
+  await card.get('[aria-label="修改权限"]').trigger('click')
+  await wrapper.get('[role="dialog"] [aria-label="保存"]').trigger('click')
+  expect(boundary.set_permissions).toHaveBeenCalledExactlyOnceWith(9, [])
+  boundary.list_users.mockResolvedValueOnce({ total: 1, users: [{ ... card.props('user'), is_admin: true }] })
+  await wrapper.get('[aria-label="刷新"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  pending.resolve()
+  await flushPromises()
+  expect(boundary.ok).not.toHaveBeenCalled()
+  expect(boundary.list_users).toHaveBeenCalledTimes(2)
+})
+
+it('clears open management controls on downgrade and the list itself on a denied refresh', async () => {
+  const activity = { is_online: true, last_login_at: '2026-11-05T10:00:00Z', last_online_at: '2026-11-05T11:00:00Z' }
+  const wrapper = await open(true, [
+    { id: 9, username: '另一只猪', phone: '13000000009', is_admin: false, ... activity },
+    { id: 7, username: '我', ... activity },
+  ])
+  const card = wrapper.findAllComponents(UserCard)[1]!
+  const self = wrapper.findAllComponents(UserCard)[2]!
+  expect(card.find('.avatar-online-badge').exists()).toBe(true)
+  expect(card.text()).toMatch(/登录.*活跃/)
   await card.trigger('click')
   await card.get('button[aria-label="修改权限"]').trigger('click')
   expect(wrapper.get('[role="dialog"] .badge-info-outlined').text()).toBe('另一只猪')
@@ -254,6 +340,10 @@ it('clears open management controls on downgrade and the list itself on a denied
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
   expect(card.props('selected')).toBe(false)
   expect(card.text()).toContain('13000000009')
+  expect(card.find('.avatar-online-badge').exists()).toBe(false)
+  expect(card.text()).not.toMatch(/登录|活跃/)
+  expect(self.find('.avatar-online-badge').exists()).toBe(true)
+  expect(self.text()).toMatch(/登录.*活跃/)
   await card.trigger('click')
   expect(card.props('selected')).toBe(true)
 

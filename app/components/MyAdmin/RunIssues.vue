@@ -19,7 +19,8 @@
               <strong
                 class="min-w-0 max-w-full break-all font-medium leading-none tabular-nums"
                 :class="(metric.value ?? 0) >= 100000 ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-4xl'"
-              >{{ metric.value ?? '—' }}</strong>
+                :title="metric.value?.toString()"
+              >{{ metric.value === null ? '—' : format_count(metric.value) }}</strong>
               <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ metric.unit }}</span>
             </dd>
           </dl>
@@ -33,10 +34,9 @@
       TODO
     </h2>
     <MyHeightTransition>
-      <p v-if="! stale && ! status" role="status" class="text-sm text-slate-500 dark:text-slate-400">
-        正在读取运行状态……
-      </p>
-      <div v-else-if="! stale && status" class="space-y-3">
+      <MyLoading :active="! stale && ! status" label="正在读取运行状态……" compact />
+      <MyLoadError v-if="stale" message="运行状态更新中断，正在重试" />
+      <div v-else-if="status" class="space-y-3">
         <ul v-if="issues.length" class="space-y-3">
           <li v-for="issue in issues" :key="issue.id" class="card issue-card flex items-center justify-between gap-2 border-l-[3px] py-3 pl-4 pr-3 sm:gap-4" :class="issue.kind">
             <div class="min-w-0 break-words">

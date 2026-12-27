@@ -24,7 +24,8 @@ it('lists every known task in a fixed order, without runner state when the proce
   const idle = { id: 'sync', phase: 'idle' } as NonNullable<AdminBackgroundStatus['process']>['adapters'][number]
 
   const detached = task_cards({ process: null, database: { ledgers } as unknown as AdminBackgroundStatus['database'] })
-  expect(detached.map(card => card.task.id)).toEqual(['images', 'uploads', 'retirement', 'preload', 'sync', 'receipts', 'storage_audit', 'future_task'])
+  expect(detached.map(card => card.task.id)).toEqual(['images', 'uploads', 'retirement', 'preload', 'sync', 'receipts', 'action_retention', 'device_observations', 'policies', 'storage_audit', 'future_task'])
+  expect(detached.slice(6, 9).map(card => card.task.name)).toEqual(['操作日志清理', '设备记录清理', '协议生效与清理'])
   expect(detached.every(card => card.runner === null)).toBe(true)
   expect(detached.find(card => card.task.id === 'sync')!.ledger).toBe(ledgers[0])
   expect(detached.find(card => card.task.id === 'images')!.ledger).toBeNull()
@@ -48,9 +49,9 @@ it('fetches the status in the browser only, unshared, and polls it every few sec
   vi.stubGlobal('useSyncedData', synced)
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { app: { admin: { statusPollIntervalSeconds: 5 } } } }))
 
-  const { status, stale, updated_at, ready } = useAdminBackgroundStatus()
+  const { status, stale, updated_at, access_denied, ready } = useAdminBackgroundStatus()
   await ready
-  const [resource, fetcher, data, , options] = synced.mock.calls[0]! as [unknown, () => Promise<unknown>, unknown, unknown, { on_data: (v: unknown) => void, on_error: () => void }]
+  const [resource, fetcher, data, , options] = synced.mock.calls[0]! as [unknown, () => Promise<AdminBackgroundStatus>, unknown, unknown, { on_data: (v: unknown) => void, on_error: (error?: unknown) => void }]
   expect(resource).toBeNull()
   expect(data).toBe(status)
   expect(options).toMatchObject({ server: false, share: false, fetch_without_resource: true, polling_interval: 5000 })
@@ -59,12 +60,19 @@ it('fetches the status in the browser only, unshared, and polls it every few sec
   expect(stale.value).toBe(true)
   options.on_error()
   expect(toast_error).toHaveBeenCalledExactlyOnceWith('WTF，运行状态更新失败？！')
-  options.on_data(await fetcher())
+  status.value = await fetcher()
+  options.on_data(status.value)
   expect(stale.value).toBe(false)
   const last_update = updated_at.value
   expect(last_update).toBeInstanceOf(Date)
   options.on_error()
   expect(updated_at.value).toBe(last_update)
+  expect(status.value).toMatchObject({ mode: 'app' })
+  expect(access_denied.value).toBe(false)
+  options.on_error({ data: { httpStatus: 403 } })
+  expect(access_denied.value).toBe(true)
+  expect(updated_at.value).toBeNull()
+  expect(status.value).toBeNull()
   expect(toast_error).toHaveBeenCalledTimes(2)
   expect(admin.get_background_status).toHaveBeenCalledOnce()
 })
