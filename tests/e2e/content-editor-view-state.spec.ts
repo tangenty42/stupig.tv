@@ -4,9 +4,9 @@ import { content_mutation, create_story, draft_timeout, html_document, login, re
 
 test('restores editor focus and selection when returning to a draft', async ({ page }) => {
   await login(page)
-  await page.goto('/content/new/edit')
+  await page.goto('/story/new/edit')
   await ready(page)
-  await expect(page).toHaveURL(/\/content\/draft-[a-f0-9]{32}\/edit$/, { timeout: draft_timeout })
+  await expect(page).toHaveURL(/\/story\/draft-[a-f0-9]{32}\/edit$/, { timeout: draft_timeout })
   const edit_url = page.url()
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   await expect(editor).toBeEditable({ timeout: draft_timeout })
@@ -34,7 +34,7 @@ test('restores editor focus and selection when returning to a draft', async ({ p
   await expect(editor.locator('.cm-line').filter({ hasText: 'A new Z' })).toHaveText('<p>A new Z</p>')
   await expect(page.getByText('草稿已保存，尚未发布', { exact: true })).toBeVisible({ timeout: draft_timeout })
 
-  await page.goto('/content')
+  await page.goto('/story')
   await ready(page)
   await page.goto(edit_url)
   await ready(page)
@@ -62,7 +62,7 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   const body = Array.from({ length: 140 }, (_, i) => `<p>Paragraph ${i}: presentation state does not contain this private draft text.</p>`).join('\n\n')
   await editor.fill(html_document(story.title, body))
-  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('Paragraph 139')
+  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.source).toContain('Paragraph 139')
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
   await page.getByRole('button', { name: '微服私访', exact: true }).click()
   const divider = page.locator('.editor-divider').last()
@@ -89,9 +89,9 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
   })
   for (const navigation of ['reenter', 'reload']) {
     if (navigation === 'reenter') {
-      await page.goto('/content')
+      await page.goto('/story')
       await ready(page)
-      await page.goto(`/content/${story.id}/edit`)
+      await page.goto(`/story/${story.id}/edit`)
     }
     else {
       await page.reload()
@@ -112,9 +112,9 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
   const page_top = 1100
   await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), page_top)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(page_top)
-  await page.goto('/content')
+  await page.goto('/story')
   await ready(page)
-  await page.goto(`/content/${story.id}/edit`)
+  await page.goto(`/story/${story.id}/edit`)
   await ready(page)
   await expect(page.locator('.editor-fullscreen')).toHaveCount(0)
   await expect(editor).not.toBeVisible()

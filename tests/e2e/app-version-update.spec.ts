@@ -100,9 +100,9 @@ test('offers a browser update and reloads the same address only on confirmation'
 
 test('offers the update in the editor toolbar and keeps unsaved text on a failed refresh', async ({ page }) => {
   await login(page)
-  await page.goto('/content/new/edit')
+  await page.goto('/story/new/edit')
   await ready(page)
-  await expect(page).toHaveURL(/\/content\/draft-[a-f0-9]{32}\/edit$/, { timeout: draft_timeout })
+  await expect(page).toHaveURL(/\/story\/draft-[a-f0-9]{32}\/edit$/, { timeout: draft_timeout })
   const edit_url = page.url()
   const draft_id = /draft-([a-f0-9]{32})/.exec(edit_url)![1]!
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
@@ -142,7 +142,7 @@ test('offers the update in the editor toolbar and keeps unsaved text on a failed
 
   online = true
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
-  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { id: draft_id })).snapshot?.markdown, { timeout: draft_timeout }).toBe(text)
+  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { id: draft_id })).snapshot?.source, { timeout: draft_timeout }).toBe(text)
   const reloaded = page.waitForEvent('load')
   await failure.getByRole('button', { name: '重试更新', exact: true }).click()
   await reloaded

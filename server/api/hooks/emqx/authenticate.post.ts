@@ -1,4 +1,4 @@
-import { authenticate_draft_sync } from '@server/services/content/draft-sync.service'
+import { authenticate_draft_sync } from '@server/services/content/drafts/draft-sync.service'
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')

@@ -16,11 +16,11 @@ test('a second browser context observes a saved body through the real sync trans
     if (Buffer.isBuffer(payload) && (payload[0]! & 0xF0) === 0x30 && payload.includes(Buffer.from(`content_story:${id}`)))
       received = true
   }))
-  await reader.goto(`/content/${id}`)
+  await reader.goto(`/story/${id}`)
   await ready(reader)
   await expect(reader.getByText('E2E initial body', { exact: true })).toBeVisible()
   await expect.poll(() => subscribed).toBe(true)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, '<p>E2E synchronized body</p>'))
   received = false

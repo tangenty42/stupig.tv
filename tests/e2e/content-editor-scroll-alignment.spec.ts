@@ -4,7 +4,7 @@ import { create_story, html_document, login, ready, test } from '../support/e2e-
 test('fullscreen scroll interpolates across only the outer edges of a merged table', async ({ page }) => {
   await login(page)
   const { id, title } = await create_story(page)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   const filler = Array.from({ length: 12 }, (_, index) => `<p>Text ${index}</p>`).join('\n\n')
   const source = html_document(title, `${filler}
@@ -76,7 +76,7 @@ ${filler}`)
 test('fullscreen editor aligns with content below the pinned heading stack', async ({ page }) => {
   await login(page)
   const { id, title } = await create_story(page)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   const paragraphs = Array.from({ length: 90 }, (_, index) => `${index === 40 ? '<h2>Next section</h2>\n\n<h3>Next detail</h3>\n\n' : ''}<p>Paragraph ${index}</p>`).join('\n\n')
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, `<h1>Chapter</h1>\n\n<h2>Subsection</h2>\n\n<h3>Detail</h3>\n\n${paragraphs}`))
@@ -173,7 +173,7 @@ test('different source lines in one inline flow do not jump when scrolling past 
   })
   await login(page)
   const { id, title } = await create_story(page)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   const filler = (side: string) => Array.from({ length: 24 }, (_, index) => `<p>${side} ${index}</p>`).join('\n\n')
   const cards = [

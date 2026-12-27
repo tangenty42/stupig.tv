@@ -9,11 +9,11 @@ test('keeps the viewport through cloud replacements and clamps shorter content t
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
   const body = Array.from({ length: 130 }, (_, i) => `<p>Paragraph ${i} with enough text for editor and preview scrolling.</p>`).join('\n\n')
   await editor.fill(html_document(story.title, body))
-  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('Paragraph 129')
+  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.source).toContain('Paragraph 129')
   const other = await browser.newContext({ storageState: await context.storageState(), baseURL: new URL(page.url()).origin })
   try {
     const observer = await other.newPage()
-    await observer.goto(`/content/${story.id}/edit`)
+    await observer.goto(`/story/${story.id}/edit`)
     await ready(observer)
     const observed_editor = observer.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
     await expect(observed_editor).toBeVisible({ timeout: draft_timeout })

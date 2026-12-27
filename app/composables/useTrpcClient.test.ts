@@ -1,7 +1,11 @@
+import { story_draft_format } from '@shared/content-draft'
 import { workspace_issue } from '@shared/content-workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref, watch } from 'vue'
+import { computed, effectScope, readonly, ref, watch } from 'vue'
 import { error_message } from '~/utils/error'
+import { useApi } from './useApi'
+import { useAuth } from './useAuth'
+import { useDataSync } from './useDataSync'
 import { TrpcApiError, useTrpcClient } from './useTrpcClient'
 
 const mocks = { logout: vi.fn(), response: {} as unknown }
@@ -23,15 +27,23 @@ class FakeXHR {
   abort() { this.listeners.get('abort')?.() }
 }
 
+const user = ref<{ id: number } | null>(null)
+let login_generation: number
 let active_app: object
 let active_logout: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  user.value = { id: 7 }
+  login_generation = 0
   active_app = {}
   active_logout = mocks.logout
   vi.stubGlobal('useNuxtApp', () => active_app)
-  vi.stubGlobal('useAuth', () => ({ logout: active_logout, user: ref(null) }))
+  vi.stubGlobal('useAuth', () => ({
+    handle_session_expired: active_logout,
+    user,
+    current_login: () => user.value ? `${user.value.id}:${login_generation}` : null,
+  }))
   vi.stubGlobal('effectScope', effectScope)
   vi.stubGlobal('watch', watch)
   vi.stubGlobal('useReactiveDateNow', () => ref(0))
@@ -41,6 +53,59 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('tRPC application error transport', () => {
   const unauthorized = () => Promise.reject(Object.assign(new Error('expired'), { status: 401 }))
+
+  it.each([null, 7, 9])('ignores a late 401 from a previous identity (%s), including a new login to the same account', async (id) => {
+    user.value = id === null ? null : { id }
+    const client = useTrpcClient()
+    const outcome = client.call(unauthorized())
+    login_generation ++
+    user.value = { id: 7 }
+    await expect(outcome).rejects.toMatchObject({ status: 401 })
+    expect(mocks.logout).not.toHaveBeenCalled()
+  })
+
+  it('ignores a late 401 after a second login even when the displayed account is unchanged', async () => {
+    const client = useTrpcClient()
+    const outcome = client.call(unauthorized())
+    login_generation ++
+    await expect(outcome).rejects.toMatchObject({ status: 401 })
+    expect(mocks.logout).not.toHaveBeenCalled()
+  })
+
+  it('still expires the same login after a profile refresh', async () => {
+    const outcome = useTrpcClient().call(unauthorized())
+    user.value = { id: 7 }
+    await expect(outcome).rejects.toMatchObject({ status: 401 })
+    expect(mocks.logout).toHaveBeenCalledOnce()
+  })
+
+  it.each(['query', 'upload'])('ignores a late %s failure from an unmounted component after another component logs in', async (path) => {
+    const account = { id: 7, username: 'reader', phone: '13800000000', avatar_file: null, avatar_version: null, is_verified: false, is_admin: false }
+    const reload = vi.fn()
+    active_app = { vueApp: { onUnmount: vi.fn() } }
+    vi.stubGlobal('useAuth', useAuth)
+    vi.stubGlobal('useDataSync', useDataSync)
+    vi.stubGlobal('useRuntimeConfig', () => ({ public: { mqtt: { web: { wsUrl: 'ws://broker/' } } } }))
+    vi.stubGlobal('useCookie', () => ref({ ... account }))
+    vi.stubGlobal('useMyToast', () => ({ dead: vi.fn() }))
+    vi.stubGlobal('reloadNuxtApp', reload)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.stubGlobal('ref', ref)
+    vi.stubGlobal('computed', computed)
+    vi.stubGlobal('readonly', readonly)
+    mocks.response = { error: { message: 'expired', data: { httpStatus: 401 } } }
+    const page = effectScope()
+    const outcome = page.run(() => {
+      const client = useTrpcClient()
+      return path === 'upload' ? client.upload('profile.uploadAvatar', new FormData()) : client.call(unauthorized())
+    })!
+    page.stop()
+    const current = useAuth()
+    current.apply_auth({ user: account })
+    await expect(outcome).rejects.toMatchObject({ status: 401 })
+    expect(current.user.value?.id).toBe(7)
+    expect(reload).not.toHaveBeenCalled()
+  })
 
   it('isolates concurrent 401 handling between Nuxt application instances', async () => {
     let finish_first!: () => void
@@ -87,21 +152,41 @@ describe('tRPC application error transport', () => {
     expect(mocks.logout).toHaveBeenCalledTimes(2)
   })
 
+  it('handles a new login independently while the previous expiration is finishing', async () => {
+    let finish!: () => void
+    mocks.logout.mockImplementationOnce(() => new Promise<void>(resolve => finish = resolve))
+    const client = useTrpcClient()
+    const first = client.call(unauthorized()).catch(error => error)
+    await Promise.resolve()
+    await Promise.resolve()
+    login_generation ++
+    const second = client.call(unauthorized()).catch(error => error)
+    await Promise.resolve()
+    await Promise.resolve()
+    finish()
+    await Promise.all([first, second])
+    expect(mocks.logout).toHaveBeenCalledTimes(2)
+  })
+
   it('starts a small pagehide release as keepalive, while ordinary mutations remain normal requests', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ result: { data: null } }))
     vi.stubGlobal('fetch', fetch)
     const { client, call } = useTrpcClient()
     const command = {
       id: 'a'.repeat(32),
-      lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(32), epoch: 1 },
+      lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(64), epoch: 1 },
       seq: 1,
-      source_format: 'archive-html' as const,
-      base_namespace_revision: 1,
-      base_title_revision: 1,
-    }
+      source_format: story_draft_format,
+      source: '未保存正文',
+    } as const
     await call(client.content.commandDraft.mutate({ ... command, kind: 'release' }))
     expect(fetch).toHaveBeenLastCalledWith('/api/trpc/content.commandDraft', expect.objectContaining({ keepalive: true, credentials: 'include' }))
     await call(client.content.commandDraft.mutate({ ... command, kind: 'sync' }))
+    expect(fetch.mock.calls.at(- 1)?.[1]).not.toHaveProperty('keepalive')
+    const policy = { key: 'terms', page_id: crypto.randomUUID(), token: crypto.randomUUID() }
+    await call(client.admin.policies.editLease.mutate({ ... policy, release: true }))
+    expect(fetch).toHaveBeenLastCalledWith('/api/trpc/admin.policies.editLease', expect.objectContaining({ keepalive: true, credentials: 'include' }))
+    await call(client.admin.policies.editLease.mutate({ ... policy, release: false }))
     expect(fetch.mock.calls.at(- 1)?.[1]).not.toHaveProperty('keepalive')
   })
 
@@ -112,6 +197,26 @@ describe('tRPC application error transport', () => {
     expect(error).toBeInstanceOf(TrpcApiError)
     expect(error.status).toBeUndefined()
     expect(error_message(error)).toBe('《我们仍未知道那天所发生の网络错误の名字》')
+  })
+
+  it('sends each editor lookup in a separate POST body and keeps unrelated queries batched', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+      const result = { result: { data: { ids: [], names: [] } } }
+      const paths = String(url).split('?')[0]!.split(',')
+      return Response.json(String(url).includes('batch=1') ? paths.map(() => result) : result)
+    })
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('useTrpcClient', useTrpcClient)
+    const { content } = useApi()
+    const ids = Array.from({ length: 256 }, (_, i) => ({ scheme: 'story' as const, id: String(1000 + i) }))
+    const names = Array.from({ length: 128 }, (_, i) => ({ scheme: 'att' as const, name: `目录/${'文'.repeat(75)}${i}.pdf` }))
+    const request = { scope: '7', kind: 'story' as const, ids, names }
+    await Promise.all([content.reference_targets(request), content.reference_targets({ ... request, names: [] }), content.list_stories()])
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const lookups = fetch.mock.calls.filter(([url]) => url === '/api/trpc/content.referenceTargets')
+    expect(lookups.map(([, init]) => init?.method)).toEqual(['POST', 'POST'])
+    expect(lookups.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([request, { ... request, names: [] }])
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/content.listStories?batch=1'), expect.objectContaining({ method: 'GET' }))
   })
 
   it('keeps an intentionally aborted read out of the error toast', async () => {
