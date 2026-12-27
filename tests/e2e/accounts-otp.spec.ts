@@ -1,8 +1,14 @@
 import { expect } from '@playwright/test'
 import { otp_login_account, password_setup_account } from '../support/e2e-accounts'
 import { login, logout, ready, test } from '../support/e2e-browser'
+import { policy_choices } from '../support/policies'
 
 test('phone login enforces code rules and allows a passwordless user to skip setup', async ({ page }) => {
+  const challenges: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('prepareSecurity'))
+      challenges.push(request.url())
+  })
   await page.goto('/')
   await ready(page)
   await page.getByRole('button', { name: '登录 / 注册', exact: true }).click()
@@ -15,6 +21,7 @@ test('phone login enforces code rules and allows a passwordless user to skip set
   const form = page.locator('#login-phone-form')
   await form.locator('input[name="phone"]').fill(otp_login_account.phone)
   await form.locator('input[name="phone"]').press('Tab')
+  expect(challenges).toEqual([])
   const sent = page.waitForResponse(response => response.url().includes('auth.sendOtp') && response.request().method() === 'POST')
   await form.getByRole('button', { name: '发送', exact: true }).click()
   expect((await sent).ok()).toBe(true)
@@ -66,10 +73,19 @@ test('lets an SMS-authenticated user set a password and log in with it', async (
   const setup = page.getByRole('dialog', { name: '设置密码' })
   await expect(setup).toBeVisible()
   const new_password = `${'春风夏雨秋月冬雪'.repeat(3)}山`
-  await setup.getByLabel('新密码', { exact: true }).fill(new_password)
+  const first_password = setup.getByLabel('新密码', { exact: true })
+  await first_password.click()
+  await first_password.fill(new_password)
+  await expect(first_password).toHaveValue(new_password)
   await setup.getByLabel('确认新密码', { exact: true }).fill(new_password)
   await setup.getByRole('button', { name: '设置密码', exact: true }).click()
   await expect(setup).toBeHidden()
+  // 仅从询问进入的具体版本阅读页免弹窗，密码流程不替测试账号作答。
+  const { items } = await policy_choices(page)
+  const pending = items.find(item => item.pending)
+  await page.goto(pending ? `/legal/${pending.key}/${pending.version}?from=policy-prompt` : '/legal')
+  await ready(page)
+  await expect(page.getByRole('dialog', { name: '隐私与协议' })).toBeHidden()
   await logout(page)
   await login(page, password_setup_account.username, new_password)
 })

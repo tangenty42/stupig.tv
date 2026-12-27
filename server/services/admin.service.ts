@@ -7,9 +7,10 @@ import { runtime_config } from '@config/loader'
 import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { publish_refresh, sync_resource } from '@server/lib/sync'
+import { with_admin_target } from '@server/services/account-transaction'
 import { format_profile_row, select_profile_row_sql } from '@server/services/profile.service'
 import { logout_all_user_sessions } from '@server/services/session.service'
-import { normalize_permission_grants } from '@shared/permissions'
+import { has_permission, normalize_permission_grants } from '@shared/permissions'
 import { compile_admin_filter } from './admin-filter'
 
 const config = runtime_config()
@@ -18,50 +19,39 @@ interface CountRow extends RowDataPacket {
   total: number
 }
 
-interface UserAdminRow extends RowDataPacket {
-  is_admin: number
-}
-
-async function require_target_user(target_id: number) {
-  const [rows] = await db.execute<UserAdminRow[]>(
-    'SELECT is_admin FROM users WHERE id = ?',
-    [target_id],
-  )
-  if (! rows[0]) {
-    throw new ApiError(404, '用户不存在', { code: 'ADMIN_TARGET_REJECTED' })
-  }
-  return rows[0]
-}
-
 function publish_user_refresh(id: number) {
   publish_refresh({ resource: sync_resource('profile', id) })
   publish_refresh({ resource: sync_resource('auth_user', id) })
 }
 
-export async function force_logout_user(target_id: number) {
-  await logout_all_user_sessions(target_id)
+export async function force_logout_user(actor: AuthUser, target_id: number) {
+  await with_admin_target(actor, target_id, connection => logout_all_user_sessions(connection, target_id))
   publish_refresh({ resource: sync_resource('auth_user', target_id) })
   publish_refresh({ resource: sync_resource('profile_sessions', target_id) })
 }
 
-export async function ban_user(actor_id: number, target_id: number) {
-  if (actor_id === target_id) {
+export async function ban_user(actor: AuthUser, target_id: number) {
+  if (actor.id === target_id) {
     throw new ApiError(400, '不能封禁自己', { code: 'ADMIN_TARGET_REJECTED' })
   }
-  await db.execute(
-    'UPDATE users SET is_banned = 1 WHERE id = ?',
-    [target_id],
-  )
-  await logout_all_user_sessions(target_id)
+  await with_admin_target(actor, target_id, async (connection) => {
+    await connection.execute(
+      'UPDATE users SET is_banned = 1 WHERE id = ?',
+      [target_id],
+    )
+    await logout_all_user_sessions(connection, target_id)
+  })
   publish_refresh({ resource: sync_resource('profile_sessions', target_id) })
   publish_user_refresh(target_id)
 }
 
-export async function unban_user(target_id: number) {
-  await db.execute(
-    'UPDATE users SET is_banned = 0 WHERE id = ?',
-    [target_id],
-  )
+export async function unban_user(actor: AuthUser, target_id: number) {
+  await with_admin_target(actor, target_id, async (connection) => {
+    await connection.execute(
+      'UPDATE users SET is_banned = 0 WHERE id = ?',
+      [target_id],
+    )
+  })
   publish_user_refresh(target_id)
 }
 
@@ -92,6 +82,7 @@ export async function list_users(
     total,
     users: user_rows.map((user) => {
       const profile = format_profile_row(viewer, user, user.id)
+      const activity = viewer.id === user.id || has_permission(viewer, 'admin_access', 'full')
       return {
         id: profile.id,
         username: profile.username,
@@ -102,9 +93,9 @@ export async function list_users(
         is_admin: profile.is_admin,
         is_banned: Boolean(user.is_banned),
         created_at: profile.created_at,
-        last_login_at: user.last_login_at ?? null,
-        last_online_at: user.last_seen_at ?? null,
-        is_online: profile.is_online,
+        last_login_at: activity ? user.last_login_at ?? null : null,
+        last_online_at: activity ? user.last_seen_at ?? null : null,
+        is_online: activity ? Boolean(user.is_online) : null,
         verified_note: profile.verified_note,
         permissions: profile.permissions,
       }
@@ -112,40 +103,44 @@ export async function list_users(
   }
 }
 
-export async function set_user_admin_role(actor_id: number, target_id: number, is_admin: boolean) {
-  if (! is_admin && actor_id === target_id) {
+export async function set_user_admin_role(actor: AuthUser, target_id: number, is_admin: boolean) {
+  if (! is_admin && actor.id === target_id) {
     throw new ApiError(400, '不能移除自己的管理员身份', { code: 'ADMIN_TARGET_REJECTED' })
   }
-  await require_target_user(target_id)
-  await db.execute(
+  await with_admin_target(actor, target_id, async (connection, target) => {
     // 提升为管理员时清空权限列表：is_admin 等价于全部权限
-    'UPDATE users SET is_admin = ?, permissions = IF(?, NULL, permissions) WHERE id = ?',
-    [is_admin ? 1 : 0, is_admin ? 1 : 0, target_id],
-  )
+    // 撤销时一并清掉旧数据中可能残留的授权。对普通用户重复撤销则保留其现有授权。
+    await connection.execute(
+      'UPDATE users SET is_admin = ?, permissions = IF(?, NULL, permissions) WHERE id = ?',
+      [is_admin ? 1 : 0, is_admin || target.is_admin ? 1 : 0, target_id],
+    )
+  })
   publish_user_refresh(target_id)
 }
 
-export async function set_user_permissions(target_id: number, grants: PermissionGrant[]) {
-  const target = await require_target_user(target_id)
-  if (target.is_admin) {
-    throw new ApiError(400, '管理员拥有全部权限，无需编辑权限', { code: 'ADMIN_TARGET_REJECTED' })
-  }
+export async function set_user_permissions(actor: AuthUser, target_id: number, grants: PermissionGrant[]) {
   const normalized = normalize_permission_grants(grants)
-  await db.execute(
-    'UPDATE users SET permissions = ? WHERE id = ?',
-    [normalized.length ? JSON.stringify(normalized) : null, target_id],
-  )
+  await with_admin_target(actor, target_id, async (connection, target) => {
+    if (target.is_admin)
+      throw new ApiError(400, '管理员拥有全部权限，无需编辑权限', { code: 'ADMIN_TARGET_REJECTED' })
+    await connection.execute(
+      'UPDATE users SET permissions = ? WHERE id = ?',
+      [normalized.length ? JSON.stringify(normalized) : null, target_id],
+    )
+  })
   publish_user_refresh(target_id)
 }
 
-export async function set_profile_verification(target_id: number, is_verified: boolean, verified_note?: string | null) {
+export async function set_profile_verification(actor: AuthUser, target_id: number, is_verified: boolean, verified_note?: string | null) {
   const note = is_verified ? verified_note?.trim() ?? null : null
   if (is_verified && ! note) {
     throw new ApiError(400, '请填写认证说明', { code: 'ADMIN_TARGET_REJECTED' })
   }
-  await db.execute(
-    'UPDATE users SET is_verified = ?, verified_note = ? WHERE id = ?',
-    [is_verified ? 1 : 0, note, target_id],
-  )
+  await with_admin_target(actor, target_id, async (connection) => {
+    await connection.execute(
+      'UPDATE users SET is_verified = ?, verified_note = ? WHERE id = ?',
+      [is_verified ? 1 : 0, note, target_id],
+    )
+  })
   publish_user_refresh(target_id)
 }

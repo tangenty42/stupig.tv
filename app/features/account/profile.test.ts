@@ -161,7 +161,7 @@ describe('account profile operations', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('subscribes to readable account sessions and switches the target with the viewed account', async () => {
+  it('subscribes only to the owner sessions and reads another account only on demand', async () => {
     const profile = ref(profile_value)
     const viewing_other = ref(true)
     const user = ref({ id: 1, is_admin: true })
@@ -183,31 +183,37 @@ describe('account profile operations', () => {
       return Promise.resolve({ refresh: vi.fn() })
     })
 
+    vi.stubGlobal('onUnmounted', vi.fn())
     const account_sessions = useAccountSessions(profile, viewing_other)
-    expect((query[0] as ReturnType<typeof computed>).value).toBe('profile_sessions:7')
-    await (query[1] as () => Promise<unknown>)()
+    expect(query).toEqual([])
+    expect(api.get_user_sessions).not.toHaveBeenCalled()
+    await account_sessions.refresh()
     expect(api.get_user_sessions).toHaveBeenCalledWith(7)
     await account_sessions.force_logout(12)
     expect(api.force_logout_user_session).toHaveBeenCalledWith(7, 12)
 
-    // A console reader may read another account's sessions without being able to edit it.
+    // A console reader may still see a phone number, never the login records.
     profile.value = { ... profile_value, editable: false }
-    expect((query[0] as ReturnType<typeof computed>).value).toBe('profile_sessions:7')
+    expect(account_sessions.active.value).toBe(false)
+    await account_sessions.refresh()
+    expect(api.get_user_sessions).toHaveBeenCalledOnce()
     expect(await account_sessions.force_logout(14)).toBe(false)
     expect(api.force_logout_user_session).toHaveBeenCalledOnce()
 
     user.value = { id: 7, is_admin: false }
     viewing_other.value = false
     profile.value = profile_value
+    const owner = useAccountSessions(profile, viewing_other)
+    expect((query[0] as ReturnType<typeof computed>).value).toBe('profile_sessions:7')
     await (query[1] as () => Promise<unknown>)()
     expect(api.get_my_sessions).toHaveBeenCalledOnce()
-    await account_sessions.force_logout(13)
+    await owner.force_logout(13)
     expect(api.force_logout_session).toHaveBeenCalledWith(13)
-    expect(account_sessions.pending_id.value).toBeNull()
+    expect(owner.pending_id.value).toBeNull()
 
     profile.value = { ... profile_value, editable: false, sensitive_readable: false }
     expect((query[0] as ReturnType<typeof computed>).value).toBeNull()
-    await account_sessions.ready
+    await owner.ready
   })
 })
 
@@ -243,10 +249,29 @@ describe('login records query', () => {
   afterEach(() => unmounts.splice(0).forEach(unmount => unmount()))
 
   function login_records(id: number): SessionOverview {
-    return { records: [{ id, identity_token: null, is_logged_out: false, is_expired: false, is_online: true,
-      login_at: '2026-01-01T00:00:00.000Z', last_seen_at: '2026-01-01T00:00:00.000Z', logout_at: null,
-      expires_at: '2027-01-01T00:00:00.000Z', login_ip: '192.0.2.1', last_seen_ip: null, user_agent: null, is_current: false }] }
+    return { records: [{ id, is_logged_out: false, is_expired: false, is_online: true,
+      login_at: '2026-01-01T00:00:00.000Z', last_seen_at: '2026-01-01T00:00:00.000Z',
+      ip: '192.0.2.1', device: '未知设备', is_current: false }] }
   }
+
+  it('withdraws only for the current account and distinguishes pending erasure', async () => {
+    const user = ref({ id: 7, is_admin: false })
+    const info = vi.fn()
+    const other = ref(false)
+    const withdraw_device_observations = vi.fn().mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ pending: false })
+    vi.stubGlobal('useAuth', () => ({ user }))
+    vi.stubGlobal('useMyToast', () => ({ ... toast, info }))
+    vi.stubGlobal('useApi', () => ({ auth: { withdraw_device_observations }, profile: { get_my_sessions: async () => login_records(7) } }))
+    const overview = useAccountSessions(ref(profile_value), other)
+    await overview.ready
+    await overview.withdraw_observations()
+    expect(info).toHaveBeenCalledOnce()
+    await overview.withdraw_observations()
+    expect(toast.ok).toHaveBeenCalledOnce()
+    other.value = true
+    await overview.withdraw_observations()
+    expect(withdraw_device_observations).toHaveBeenCalledTimes(2)
+  })
 
   it('sets failure and retry states without treating them as success or discarding a loaded list', async () => {
     const user = ref({ id: 7, is_admin: false })
@@ -290,6 +315,34 @@ describe('login records query', () => {
     expect(toast.error).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps managed reads manual, avoids duplicate reads and reflects a forced logout locally', async () => {
+    const user = ref({ id: 1, is_admin: true })
+    const result = Promise.withResolvers<SessionOverview>()
+    const get_user_sessions = vi.fn(() => result.promise)
+    const force_logout_user_session = vi.fn()
+    vi.stubGlobal('useAuth', () => ({ user }))
+    vi.stubGlobal('useApi', () => ({ profile: { get_user_sessions, force_logout_user_session } }))
+    const overview = useAccountSessions(ref(profile_value), ref(true))
+    await overview.ready
+    expect(listeners.size).toBe(0)
+    expect(get_user_sessions).not.toHaveBeenCalled()
+    const first = overview.refresh()
+    expect(overview.loading.value).toBe(true)
+    await overview.refresh()
+    result.resolve(login_records(44))
+    await first
+    expect(overview.loading.value).toBe(false)
+    await overview.force_logout(44)
+    expect(force_logout_user_session).toHaveBeenCalledWith(7, 44)
+    expect(overview.sessions.value?.records[0]).toMatchObject({ is_logged_out: true, is_online: false })
+    expect(get_user_sessions).toHaveBeenCalledOnce()
+    get_user_sessions.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 }))
+    await overview.refresh()
+    expect(overview.sessions.value).toBeNull()
+    expect(overview.load_failed.value).toBe(true)
+    expect(get_user_sessions).toHaveBeenCalledTimes(2)
+  })
+
   it('clears loaded sessions on target or viewer change and ignores the old response', async () => {
     const user = ref<{ id: number, is_admin: boolean } | null>({ id: 1, is_admin: true })
     const profile = ref(profile_value)
@@ -297,12 +350,13 @@ describe('login records query', () => {
     vi.stubGlobal('useAuth', () => ({ user }))
     vi.stubGlobal('useApi', () => ({ profile: { get_user_sessions } }))
     const overview = useAccountSessions(profile, ref(true))
-    const { refresh } = await overview.ready
+    await overview.ready
+    await overview.refresh()
     expect(overview.sessions.value).toEqual(login_records(7))
 
     const older = Promise.withResolvers<SessionOverview>()
     get_user_sessions.mockReturnValueOnce(older.promise)
-    const old_refresh = refresh()
+    const old_refresh = overview.refresh()
     profile.value = { ... profile_value, id: 8 }
     expect(overview.sessions.value).toBeNull()
     await overview.refresh()
@@ -329,6 +383,7 @@ describe('login records query', () => {
     vi.stubGlobal('useApi', () => ({ profile: { get_user_sessions } }))
     const original = useAccountSessions(profile, ref(true))
     await original.ready
+    await original.refresh()
     expect(original.sessions.value).toEqual(login_records(7))
 
     profile.value = { ... profile_value, id: 8 }
@@ -345,9 +400,11 @@ describe('login records query', () => {
     const remounted = useAccountSessions(ref(profile_value), ref(true))
     expect(remounted.sessions.value).toBeNull()
     expect(remounted.load_failed.value).toBe(false)
+    expect(remounted.loading.value).toBe(false)
+    const loading = remounted.refresh()
     expect(remounted.loading.value).toBe(true)
     response.resolve(login_records(7))
-    await remounted.ready
+    await loading
     expect(remounted.sessions.value).toEqual(login_records(7))
   })
 })

@@ -1,9 +1,10 @@
 <template>
   <MyHeightSection tag="section">
     <div class="w-full flex flex-wrap justify-between gap-y-6">
-      <OverlayBadge :severity="avatar_badge_severity" :value="avatar_badge_label" class="avatar-online-badge">
+      <OverlayBadge v-if="profile.is_online !== null || profile.is_banned" :severity="avatar_badge_severity" :value="avatar_badge_label" class="avatar-online-badge">
         <MyAvatar :user="profile" size="xlarge" previewable />
       </OverlayBadge>
+      <MyAvatar v-else :user="profile" size="xlarge" previewable />
       <div class="flex flex-col gap-2">
         <Button
           v-if="profile.editable"
@@ -131,7 +132,7 @@
 
   <MyDialog v-model:visible="birthday_editor_visible" header="更新生日" :pending="birthday_pending">
     <Form id="birthday-form" :resolver="birthday_resolver" :initial-values="birthday_form_default" :validate-on-value-update="true" :validate-on-blur="true" @submit="submit_birthday">
-      <MyFormField name="birthday" label="生日" as="DatePicker" autocomplete="bday" />
+      <MyFormField name="birthday" label="本机时间" as="DatePicker" autocomplete="bday" />
     </Form>
 
     <template #footer>
@@ -217,7 +218,6 @@ const profile_meta_items = computed(() => [
         type: 'date',
         value: profile.value.last_seen_at,
         value_date: localize_date(profile.value.last_seen_at, false, time_context.value.timezone),
-        date_template: ['{formated}前', '刚刚'],
         icon: 'lucide:person-standing',
       }]
     : []),
@@ -241,12 +241,14 @@ const profile_meta_items = computed(() => [
 ] as ProfileMetaItem[])
 
 function build_date_budget_text(item: ProfileMetaItem) {
+  if (item.key === 'last_seen_at')
+    return relative_time_format(item.value_date!, time_context.value, { expected: 'past' })
   const normal = item.value_date!.isBefore(reactive_date_now.value)
   if (item.key === 'birthday' && ! normal) {
     return duration_build_string([item.value_date!, reactive_date_now.value], '还有{formated}重生🪽', { just_now: '几十秒', timezone: time_context.value.timezone })
   }
   if (item.date_template) {
-    return duration_build_string([item.value_date!, reactive_date_now.value], item.date_template, { timezone: time_context.value.timezone })
+    return duration_build_string(normal ? [item.value_date!, reactive_date_now.value] : 0, item.date_template, { timezone: time_context.value.timezone })
   }
   return null
 }

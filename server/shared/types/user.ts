@@ -21,13 +21,13 @@ export interface Profile {
   birthday: string | null
   created_at: string
   last_seen_at: string | null
-  is_online: boolean
+  is_online: boolean | null
   is_verified: boolean
   is_admin: boolean
   is_banned: boolean
   verified_note: string | null
   editable: boolean
-  /** 访问者可读手机号与登录记录：本人，或拥有『控制台』任一级别。 */
+  /** 访问者可读手机号：本人，或拥有『控制台』任一级别。 */
   sensitive_readable: boolean
   permissions: PermissionGrant[]
 }
@@ -44,7 +44,7 @@ export interface AdminUser {
   created_at: string
   last_login_at: string | null
   last_online_at: string | null
-  is_online: boolean
+  is_online: boolean | null
   verified_note: string | null
   permissions: PermissionGrant[]
 }
