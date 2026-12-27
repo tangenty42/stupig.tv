@@ -12,3 +12,7 @@ export class ApiError extends Error {
     this.public_data = parse_public_api_error(public_data)
   }
 }
+
+export class SmsUnconfirmed extends ApiError {
+  constructor() { super(502, '短信发送失败') }
+}

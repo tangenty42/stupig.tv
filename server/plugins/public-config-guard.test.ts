@@ -11,7 +11,7 @@ const config_env = {
   APP_PORT: '3042',
   MYSQL_PASSWORD: 'placeholder',
   JWT_SECRET: 'y'.repeat(40),
-  IDENTITY_SECRET: 'i'.repeat(40),
+  ACTION_SUBJECT_SECRET: 'k'.repeat(40), IDENTITY_SECRET: 'i'.repeat(40),
   ALIYUN_DYPNS_ACCESS_KEY_ID: 'placeholder',
   ALIYUN_DYPNS_ACCESS_KEY_SECRET: 'placeholder',
   TURNSTILE_SITE_KEY: 'test-site',
@@ -98,6 +98,7 @@ describe('public 配置的运行期注入守卫', () => {
     const event = run_guard()
     const request_config = useRuntimeConfig(event)
     expect(request_config.public).toEqual({
+      thirdsword: null,
       site: { url: 'https://www.stupig.tv', indexable: true },
       oss: { buckets: { public: { publicBaseUrl: 'https://stupig-static.oss.tangenty.cn' } } },
       mqtt: { web: { wsUrl: injected_url } },

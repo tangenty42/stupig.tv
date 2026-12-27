@@ -3,13 +3,14 @@ export interface BackgroundAdapter {
   intervalSeconds: number
   /** Per-process concurrent sweep slots, not HTTP request or cluster limits. */
   resources: Record<string, number>
-  sweep: (signal: AbortSignal) => Promise<void>
+  sweep: (signal: AbortSignal) => Promise<void | { retryAfterSeconds: number }>
 }
 
 interface Entry {
   adapter: BackgroundAdapter
   controller: AbortController
   timer: ReturnType<typeof setInterval>
+  retry?: ReturnType<typeof setTimeout>
   phase: 'idle' | 'queued' | 'running'
   started: number | null
   finished: number | null
@@ -47,14 +48,20 @@ export function create_background_runner(options: { shutdownTimeoutMs: number, r
       }
       queue.splice(index, 1)
       resources.forEach(([key, weight]) => used[key]! += weight)
+      clearTimeout(entry.retry)
       entry.phase = 'running'
       entry.started = Date.now()
       entry.runs ++
       // Keep slots until the actual promise settles, including after shutdown
       // times out. Releasing them early would hide still-running work.
       entry.active = Promise.resolve().then(async () => {
-        if (! entry.controller.signal.aborted)
-          await entry.adapter.sweep(entry.controller.signal)
+        if (! entry.controller.signal.aborted) {
+          const result = await entry.adapter.sweep(entry.controller.signal)
+          if (! closed && result && result.retryAfterSeconds > 0 && result.retryAfterSeconds < entry.adapter.intervalSeconds) {
+            entry.retry = setTimeout(wake, result.retryAfterSeconds * 1000, entry.adapter.id)
+            entry.retry.unref()
+          }
+        }
         entry.error = null
       }).catch(() => {
         entry.failures ++
@@ -123,6 +130,7 @@ export function create_background_runner(options: { shutdownTimeoutMs: number, r
     closed = true
     for (const entry of entries.values()) {
       clearInterval(entry.timer)
+      clearTimeout(entry.retry)
       entry.controller.abort()
       entry.wake_pending = false
       if (entry.phase === 'queued')

@@ -51,7 +51,8 @@ function load_turnstile() {
 }
 
 // Only client-side calls create a request. Late callbacks cannot settle a newer one.
-let pending: { mount: (el: HTMLElement) => void, cancel: () => void } | undefined
+type WidgetCleanup = (remove: () => void) => void
+let pending: { mount: (el: HTMLElement, cleanup?: WidgetCleanup) => void, cancel: () => void } | undefined
 
 export function useCaptcha() {
   const config = useRuntimeConfig().public
@@ -85,7 +86,7 @@ export function useCaptcha() {
           resolve(result)
         remove?.()
       }
-      async function mount(el: HTMLElement) {
+      async function mount(el: HTMLElement, cleanup?: WidgetCleanup) {
         if (mounted)
           return
         mounted = true
@@ -108,9 +109,11 @@ export function useCaptcha() {
             'timeout-callback': expired,
             'unsupported-callback': failed,
           })
-          remove = () => sdk.remove(id)
+          const dispose = () => sdk.remove(id)
           if (pending?.cancel !== cancel)
-            remove()
+            dispose()
+          else
+            remove = cleanup ? () => cleanup(dispose) : dispose
         }
         catch {
           finish(new Error('人机验证加载失败，请检查网络后重试'))
@@ -122,9 +125,9 @@ export function useCaptcha() {
     })
   }
 
-  function mount_widget(el: unknown) {
+  function mount_widget(el: unknown, cleanup?: WidgetCleanup) {
     if (el instanceof HTMLElement)
-      pending?.mount(el)
+      pending?.mount(el, cleanup)
   }
 
   return { verify, showing, mount_widget, cancel: () => pending?.cancel() }

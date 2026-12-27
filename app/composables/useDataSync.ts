@@ -6,8 +6,8 @@ import mqtt from 'mqtt'
 
 type BroadcastMessage
   = | { type: 'sync_event', payload: DataSyncEvent }
-    | { type: 'login' }
-    | { type: 'logout' }
+    | { type: 'login', timestamp: number }
+    | { type: 'logout', user_id: number, timestamp: number }
     | { type: 'request_resources', id: string }
     | { type: 'report_resources', request_id?: string, tab_id: string, resources: string[] }
     | { type: 'release_resources', tab_id: string }
@@ -66,6 +66,10 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
   let mqtt_client: MqttClient | null = null
   const status = ref<SyncStatus>('closed')
   let connection_generation = 0
+  // A component's own cookie ref stops tracking changes when it unmounts.
+  // This transport lives as long as its Nuxt app, including across page changes.
+  let login_generation = 0
+  let last_login_at = 0
   let current_client_id: string | null = null
   let broadcast_channel: BroadcastChannel | null = null
   let collected_resources = new Set<string>()
@@ -174,20 +178,22 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
     }
   }
 
-  function broadcast_logout() {
+  function broadcast_logout(user_id: number) {
     const channel = get_broadcast_channel()
     if (! channel) {
       return
     }
 
     try {
-      channel.postMessage({ type: 'logout' })
+      channel.postMessage({ type: 'logout', user_id, timestamp: Date.now() })
     }
     catch {
     }
   }
 
   function broadcast_login(user_id: number) {
+    login_generation ++
+    last_login_at = Date.now()
     const channel = get_broadcast_channel()
     if (! channel) {
       return
@@ -197,11 +203,11 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
       id: next_event_id(),
       type: 'refresh',
       resource: sync_resource('auth_user', user_id),
-      timestamp: Date.now(),
+      timestamp: last_login_at,
     }
 
     try {
-      channel.postMessage({ type: 'login' })
+      channel.postMessage({ type: 'login', timestamp: last_login_at })
     }
     catch {
     }
@@ -607,7 +613,7 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
   }
 
   let stop_identity_watch: (() => void) | null = null
-  let handle_remote_logout = () => {}
+  let handle_remote_logout: (user_id: number) => void = () => {}
   let identity_changed = () => {}
 
   function refresh_identity() {
@@ -623,13 +629,17 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
     const data = event.data as BroadcastMessage
 
     if (data.type === 'login') {
+      login_generation ++
+      last_login_at = Math.max(last_login_at, data.timestamp)
       refresh_identity()
       return
     }
 
     if (data.type === 'logout') {
+      if (data.timestamp < last_login_at)
+        return
       refresh_identity()
-      handle_remote_logout()
+      handle_remote_logout(data.user_id)
       return
     }
 
@@ -688,8 +698,8 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
   }
 
   function start(options: {
-    user: Ref<unknown>
-    handle_remote_logout: () => void
+    user: Ref<{ id: number } | null>
+    handle_remote_logout: (user_id: number) => void
     identity_changed: () => void
     /** Supplied by the plugin so the transport never depends on the API client. */
     fetch_private_credentials?: () => Promise<PrivateSyncCredentials>
@@ -714,7 +724,9 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
       // Watches the user cookie rather than the auth token: the token cookie is
       // now httpOnly and unreadable here, and login/logout move the user cookie in
       // lockstep, which is all this signal needs.
-      stop_identity_watch = watch(options.user, () => {
+      stop_identity_watch = watch(options.user, (current, previous) => {
+        if (current?.id !== previous?.id)
+          login_generation ++
         refresh_identity()
         if (! initial_gather_done) {
           return
@@ -764,6 +776,7 @@ export function create_data_sync_transport(broker_url: string, private_mode = fa
     dispose,
     broadcast_login,
     broadcast_logout,
+    login_generation: () => login_generation,
     status: readonly(status),
     reconnecting: readonly(reconnecting),
     subscribe(

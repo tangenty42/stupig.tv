@@ -47,9 +47,9 @@ export function wire_resource(resource: string) {
 }
 
 /** Channels a cooldown subscriber should watch: per typed phone and per device identity. */
-export function otp_cooldown_channels(phone: string | undefined, identity_token: string) {
+export function otp_cooldown_channels(phone: string | undefined, device_id: string) {
   return {
     phone: phone ? wire_resource(`otp_cooldown:${phone}`) : null,
-    identity: wire_resource(`otp_cooldown_by_identity:${identity_token}`),
+    identity: wire_resource(`otp_cooldown_by_identity:${device_id}`),
   }
 }

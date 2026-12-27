@@ -1,8 +1,10 @@
 import type { H3Event } from 'h3'
+import type { PoolConnection } from 'mysql2/promise'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   config: {
+    thirdsword: null as { appId: string } | null,
     app: {
       auth: {
         jwt: { secret: 'unit-test-secret-with-at-least-32-characters', expiresInDays: 30 },
@@ -31,12 +33,17 @@ interface FakeDbOptions {
   /** Session row the device already has, if any. */
   reusable_session_id?: number | null
   is_reusable?: boolean
+  refreshed?: boolean
   tokens?: FakeToken[]
+  account?: { is_banned?: number, phone?: string, password_hash?: string | null } | null
+  inactive?: boolean
+  expired_while_waiting?: 'token' | 'session'
   /** SQL fragment that should be treated as a storage failure. */
   fail_on?: string
 }
 
 const NEW_SESSION_ID = 555
+const proof = { phone: '13800138000', password_hash: 'current-hash' }
 
 function create_fake_db(options: FakeDbOptions = {}) {
   const calls: Array<{ sql: string, params: unknown[] }> = []
@@ -56,6 +63,23 @@ function create_fake_db(options: FakeDbOptions = {}) {
     if (options.fail_on && sql.includes(options.fail_on)) {
       throw new Error(`injected failure: ${options.fail_on}`)
     }
+
+    if (sql.includes('FROM users WHERE id = ? FOR UPDATE')) {
+      return [options.account === null ? [] : [{ id: 7, is_banned: 0, ... proof, ... options.account }]]
+    }
+
+    if (sql.includes('UPDATE user_login_sessions') && sql.includes('is_logged_out = 0 AND expires_at > NOW()'))
+      return [{ affectedRows: options.inactive ? 0 : 1 }]
+
+    if (sql.includes('UPDATE user_login_sessions') && sql.includes('AND (is_logged_out = 1 OR expires_at <= NOW())'))
+      return [{ affectedRows: options.refreshed ? 0 : 1 }]
+
+    if (sql.includes('FROM user_login_sessions WHERE id = ? FOR UPDATE'))
+      return [[{ user_id: 7, is_logged_out: options.inactive, expires_ms: options.expired_while_waiting === 'session' ? 10 : 20 }]]
+    if (sql.includes('FROM user_login_session_tokens WHERE id = ? FOR SHARE'))
+      return [tokens.filter(token => token.id === params[0]).map(token => ({ ... token, expires_ms: options.expired_while_waiting === 'token' ? 10 : 20 }))]
+    if (sql.includes(' AS now_ms'))
+      return [[{ now_ms: 10 }]]
 
     if (sql.includes('AS is_reusable')) {
       return [options.reusable_session_id
@@ -152,7 +176,7 @@ function create_fake_db(options: FakeDbOptions = {}) {
 const get_header = vi.fn()
 vi.stubGlobal('getHeader', get_header)
 
-const { create_login_session, get_login_sessions, get_request_device_context, logout_all_user_sessions, logout_session, refresh_login_session } = await import('@server/services/session.service')
+const { create_login_session, get_login_sessions, get_request_device_context, logout_all_user_sessions, logout_current_session, logout_session, refresh_login_session } = await import('@server/services/session.service')
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -179,8 +203,12 @@ describe('create_login_session', () => {
     const fake = await use_fake_db()
     const now = Date.now()
 
-    await create_login_session(7, { hash: 'hash-1', exp: 1_800_000_000 }, 'device-a', device)
+    const account = await create_login_session(7, { hash: 'hash-1', exp: 1_800_000_000 }, 'device-a', device, proof)
 
+    expect(account).toMatchObject({ id: 7, phone: proof.phone, needs_password_setup: false })
+    expect(account).not.toHaveProperty('password_hash')
+    expect(fake.calls[0]).toEqual({ sql: expect.stringContaining('FROM users WHERE id = ? FOR UPDATE'), params: [7] })
+    expect(fake.calls[1]).toEqual({ sql: expect.stringContaining('ORDER BY id DESC LIMIT 1'), params: [7, 'device-a'] })
     expect(fake.find('INSERT INTO user_login_sessions')).toHaveLength(1)
     expect(fake.last('INSERT INTO user_login_sessions')!.params).toEqual([
       7,
@@ -203,7 +231,7 @@ describe('create_login_session', () => {
   it('revives the latest inactive session for the device and drops its old generations', async () => {
     const fake = await use_fake_db({ reusable_session_id: 321, is_reusable: true, tokens: [{ id: 1, session_id: 321 }] })
 
-    await create_login_session(7, { hash: 'hash-2', exp: 1_800_000_000 }, 'device-a', device)
+    await create_login_session(7, { hash: 'hash-2', exp: 1_800_000_000 }, 'device-a', device, proof)
 
     expect(fake.find('INSERT INTO user_login_sessions')).toHaveLength(0)
 
@@ -221,17 +249,25 @@ describe('create_login_session', () => {
   it('starts a fresh session when the device already has a live one', async () => {
     const fake = await use_fake_db({ reusable_session_id: 321, is_reusable: false })
 
-    await create_login_session(7, { hash: 'hash-3', exp: 1_800_000_000 }, 'device-a', device)
+    await create_login_session(7, { hash: 'hash-3', exp: 1_800_000_000 }, 'device-a', device, proof)
 
     expect(fake.find('INSERT INTO user_login_sessions')).toHaveLength(1)
     expect(fake.find('DELETE FROM user_login_session_tokens')).toHaveLength(0)
     expect(fake.last('INSERT INTO user_login_session_tokens')!.params[0]).toBe(NEW_SESSION_ID)
   })
 
+  it('preserves every token of a session renewed while waiting to reuse it', async () => {
+    const token = { id: 10, session_id: 321 }
+    const fake = await use_fake_db({ reusable_session_id: 321, is_reusable: true, refreshed: true, tokens: [token] })
+    await create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device, proof)
+    expect(fake.find('DELETE FROM user_login_session_tokens')).toHaveLength(0)
+    expect(fake.tokens).toEqual([token, { id: 11, session_id: NEW_SESSION_ID }])
+  })
+
   it('rolls back and releases the connection when the session write fails', async () => {
     const fake = await use_fake_db({ fail_on: 'INSERT INTO user_login_sessions' })
 
-    await expect(create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device)).rejects.toThrow('injected failure')
+    await expect(create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device, proof)).rejects.toThrow('injected failure')
 
     expect(fake.state).toMatchObject({ committed: 0, rolled_back: 1, released: 1 })
   })
@@ -239,14 +275,61 @@ describe('create_login_session', () => {
   it('rolls back and releases the connection when the token write fails', async () => {
     const fake = await use_fake_db({ fail_on: 'INSERT INTO user_login_session_tokens' })
 
-    await expect(create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device)).rejects.toThrow('injected failure')
+    await expect(create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device, proof)).rejects.toThrow('injected failure')
 
     expect(fake.state).toMatchObject({ committed: 0, rolled_back: 1, released: 1 })
+  })
+
+  it.each([
+    { account: null, verified: proof },
+    { account: { is_banned: 1 }, verified: proof },
+    { account: { is_banned: 1 }, verified: { phone: proof.phone } },
+    { account: { password_hash: 'changed' }, verified: proof },
+    { account: { password_hash: null }, verified: proof },
+    { account: { phone: '13900139000' }, verified: { phone: proof.phone } },
+    { account: { phone: '13900139000' }, verified: proof },
+  ])('rejects a stale login before creating or reviving a session ($account, $verified)', async ({ account, verified }) => {
+    const fake = await use_fake_db({ account, reusable_session_id: 123, is_reusable: true })
+    await expect(create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device, verified))
+      .rejects.toMatchObject({ statusCode: 401 })
+    expect(fake.calls).toHaveLength(1)
+    expect(fake.tokens).toEqual([])
+    expect(fake.state).toEqual({ committed: 0, rolled_back: 1, released: 1 })
+  })
+
+  it.each([null, 'new-hash'])('uses the current password state for a verified phone login (%s)', async (password_hash) => {
+    await use_fake_db({ account: { password_hash } })
+    const user = await create_login_session(7, { hash: 'hash', exp: 1_800_000_000 }, 'device-a', device, { phone: proof.phone })
+    expect(user.needs_password_setup).toBe(password_hash === null)
   })
 })
 
 describe('refresh_login_session', () => {
   const next = { hash: 'new-hash', exp: 1_800_000_000 }
+
+  it.each([
+    { inactive: true, tokens: [{ id: 10, session_id: 5 }] },
+    { inactive: false, tokens: [{ id: 11, session_id: 5 }] },
+    { inactive: false, tokens: [{ id: 10, session_id: 6 }] },
+  ])('rejects a revoked session or a revoked generation after a re-login ($tokens)', async (options) => {
+    const fake = await use_fake_db(options)
+    await expect(refresh_login_session({ session_id: 5, presented_generation_id: 10, next, last_seen_ip: null }))
+      .rejects.toMatchObject({ statusCode: 401 })
+    expect(fake.find('INSERT INTO user_login_session_tokens')).toHaveLength(0)
+    expect(fake.find('DELETE FROM user_login_session_tokens')).toHaveLength(0)
+    expect(fake.state).toEqual({ committed: 0, rolled_back: 1, released: 1 })
+  })
+
+  it.each(['token', 'session'] as const)('does not renew a %s that expired while waiting for a lock', async (expired_while_waiting) => {
+    const fake = await use_fake_db({ tokens: [{ id: 10, session_id: 5 }], expired_while_waiting })
+    await expect(refresh_login_session({ session_id: 5, presented_generation_id: 10, next, last_seen_ip: null })).rejects.toMatchObject({ statusCode: 401 })
+    expect(fake.calls[0]!.sql).toContain('FROM user_login_sessions WHERE id = ? FOR UPDATE')
+    expect(fake.calls[1]!.sql).toContain('FROM user_login_session_tokens WHERE id = ? FOR SHARE')
+    expect(fake.calls[2]!.sql).toContain(' AS now_ms')
+    expect(fake.find('UPDATE user_login_sessions')).toHaveLength(0)
+    expect(fake.find('INSERT INTO user_login_session_tokens')).toHaveLength(0)
+    expect(fake.state).toMatchObject({ committed: 0, rolled_back: 1 })
+  })
 
   it('slides the idle window without appending when no renewal is due', async () => {
     const fake = await use_fake_db({ tokens: [{ id: 10, session_id: 5 }] })
@@ -358,7 +441,7 @@ describe('refresh_login_session', () => {
   })
 
   it('rolls back and releases the connection when the trim fails', async () => {
-    const fake = await use_fake_db({ fail_on: 'expires_at <= NOW()' })
+    const fake = await use_fake_db({ fail_on: 'expires_at <= NOW()', tokens: [{ id: 10, session_id: 5 }] })
 
     await expect(refresh_login_session({ session_id: 5, presented_generation_id: 10, next, last_seen_ip: null })).rejects.toThrow('injected failure')
 
@@ -372,7 +455,7 @@ describe('get_login_sessions', () => {
     return {
       id: 11,
       user_id: 7,
-      identity_token: 'device-a',
+      device_id: 'device-a',
       is_logged_out: 0,
       is_expired: 0,
       is_online: 1,
@@ -393,6 +476,22 @@ describe('get_login_sessions', () => {
     db_holder.db.execute = execute as unknown as typeof db_holder.db.execute
     return execute
   }
+
+  it('only offers withdrawal for the owner with an active legacy receipt', async () => {
+    mocks.config.thirdsword = { appId: 'site' }
+    try {
+      const execute = use_rows([session_row()])
+      expect(await get_login_sessions(7, null)).not.toHaveProperty('legacy_observation')
+      expect(execute).toHaveBeenCalledOnce()
+      expect(await get_login_sessions(7, 11)).toHaveProperty('legacy_observation', true)
+      expect(execute).toHaveBeenLastCalledWith(expect.stringContaining('withdrawn_at IS NULL'), [7, 'site'])
+      use_rows([])
+      expect(await get_login_sessions(7, 11)).not.toHaveProperty('legacy_observation')
+    }
+    finally {
+      mocks.config.thirdsword = null
+    }
+  })
 
   it('converts the tinyint flags the client renders', async () => {
     use_rows([session_row({ is_logged_out: 1, is_expired: 0, is_online: 0, is_current: 0 })])
@@ -434,11 +533,30 @@ describe('get_login_sessions', () => {
 
     const { records } = await get_login_sessions(7, 11)
 
-    expect(records[0]).not.toHaveProperty('token_hash')
+    for (const key of ['device_id', 'token_hash', 'user_id', 'user_agent'])
+      expect(records[0]).not.toHaveProperty(key)
+    expect(records[0]).toMatchObject({ ip: '203.0.113.1', device: expect.any(String) })
   })
 })
 
 describe('logout_session', () => {
+  it('accepts an older, still valid generation when logging out the same session', async () => {
+    const fake = await use_fake_db({ tokens: [{ id: 10, session_id: 5 }, { id: 11, session_id: 5 }] })
+    await logout_current_session(5, 10)
+    expect(fake.calls[0]!.params).toEqual([5])
+    expect(fake.calls[1]!.params).toEqual([10])
+    expect(fake.calls[2]!.sql).toContain(' AS now_ms')
+    expect(fake.calls[3]!.sql).toContain('UPDATE user_login_sessions SET is_logged_out = 1')
+    expect(fake.state).toEqual({ committed: 1, rolled_back: 0, released: 1 })
+  })
+
+  it('rolls back an old logout if a newer login has reused the session row', async () => {
+    const fake = await use_fake_db({ tokens: [{ id: 11, session_id: 5 }] })
+    await expect(logout_current_session(5, 10)).rejects.toMatchObject({ statusCode: 401 })
+    expect(fake.state).toEqual({ committed: 0, rolled_back: 1, released: 1 })
+    expect(fake.tokens).toEqual([{ id: 11, session_id: 5 }])
+  })
+
   it('marks only the presented session as logged out', async () => {
     const fake = await use_fake_db()
 
@@ -451,7 +569,7 @@ describe('logout_session', () => {
   it('can log out every session of a user at once', async () => {
     const fake = await use_fake_db()
 
-    await logout_all_user_sessions(7)
+    await logout_all_user_sessions(fake.connection as unknown as PoolConnection, 7)
 
     const logout = fake.last('WHERE user_id = ?')!
     expect(logout.sql).toContain('is_logged_out = 1')

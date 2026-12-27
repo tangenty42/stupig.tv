@@ -21,6 +21,7 @@ export interface AuthUser {
 }
 
 export interface AuthRegisterInput {
+  terms: import('zod').infer<typeof import('@shared/policies').registration_terms>
   username: string
   phone: string
   password: string
@@ -39,11 +40,10 @@ export interface AuthLoginWithPhoneInput {
 
 export interface AuthSendOtpInput {
   phone: string
-  purpose: string
+  purpose: 'register' | 'login' | 'change_password' | 'verify_old_phone' | 'change_phone'
 }
 
 export interface AuthOtpCooldownInput {
-  identity_token: string
-  legacy_otp_identity?: { uuid: string, issued: number }
+  device_id: string
   phone?: string
 }

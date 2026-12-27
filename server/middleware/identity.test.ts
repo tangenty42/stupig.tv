@@ -21,8 +21,7 @@ afterAll(() => vi.unstubAllGlobals())
 const app = createApp()
 app.use(middleware)
 app.use(defineEventHandler(event => ({
-  uuid: event.context.identity_token,
-  hint: event.context.legacy_otp_identity?.uuid,
+  uuid: event.context.device_id,
   auth: event.context.auth_user,
 })))
 const request = toWebHandler(app)
@@ -44,7 +43,7 @@ async function visit(cookie = '') {
   const response = await request(new Request('https://example.test/', { headers: { cookie } }))
   const headers = response.headers.getSetCookie()
   const cookies = headers.map(line => line.split(';')[0]).join('; ')
-  const data = await response.json() as { uuid: string, hint?: string, auth?: unknown }
+  const data = await response.json() as { uuid: string, auth?: unknown }
   expect(data.auth).toBeUndefined()
   return { ... data, headers, cookies }
 }
@@ -67,7 +66,6 @@ it('rejects expired, future, altered and malformed values without treating them 
   ]) {
     const result = await visit(`test_device_id=${value}`)
     expect(result.uuid).not.toBe(uuid)
-    expect(result.hint).toBeUndefined()
     expect(result.headers).toHaveLength(1)
   }
 })
@@ -90,21 +88,14 @@ it('retains a legacy UUID only with a valid JWT and a matching live session', as
   execute.mockResolvedValueOnce([[{ found: 1 }]])
   const migrated = await visit(cookie)
   expect(migrated.cookies).toBe(`test_device_id=${signed}`)
-  expect(migrated.hint).toBeUndefined()
   vi.setSystemTime(new Date('2027-01-14T00:00:00Z'))
   expect((await visit(`test_device_id=${uuid}; auth=${sign_auth_token(7).token}`)).uuid).not.toBe(uuid)
   expect(execute).toHaveBeenCalledTimes(2)
 })
 
-it('binds the temporary OTP restriction to the new UUID and retires it automatically', async () => {
+it('never carries an unsigned UUID into a second cookie', async () => {
   const first = await visit(`test_device_id=${uuid}`)
   expect(first.uuid).not.toBe(uuid)
-  expect(first.hint).toBe(uuid)
-  expect((await visit(first.cookies)).hint).toBe(uuid)
-  const other = await visit()
-  expect((await visit(`${other.cookies}; ${first.cookies.split('; ')[1]}`)).hint).toBeUndefined()
-  vi.advanceTimersByTime(86400000)
-  expect((await visit(first.cookies)).hint).toBeUndefined()
-  vi.setSystemTime(new Date('2026-12-16T00:00:00Z'))
-  expect((await visit(`test_device_id=${uuid}`)).hint).toBeUndefined()
+  expect(first.headers).toHaveLength(1)
+  expect((await visit(first.cookies)).uuid).toBe(first.uuid)
 })

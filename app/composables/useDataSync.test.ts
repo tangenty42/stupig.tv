@@ -74,7 +74,7 @@ describe('data sync transport', () => {
     transports.push(transport)
     for (const resource of resources)
       transport.subscribe(resource, vi.fn())
-    const user = ref<unknown>(null)
+    const user = ref<{ id: number, username?: string } | null>(null)
     const identity_changed = vi.fn()
     const handle_remote_logout = vi.fn()
     transport.start({ user, identity_changed, handle_remote_logout, fetch_private_credentials })
@@ -420,6 +420,27 @@ describe('data sync transport', () => {
     expect(mocks.connect).toHaveBeenCalledOnce()
   })
 
+  it('tracks local and remote logins even for the same user and discards earlier logout messages', async () => {
+    const { transport, channel, user, handle_remote_logout } = await start()
+    user.value = { id: 1 }
+    const first = transport.login_generation()
+    user.value = { id: 1, username: 'renamed' }
+    expect(transport.login_generation()).toBe(first)
+    transport.broadcast_login(1)
+    const second = transport.login_generation()
+    expect(second).not.toBe(first)
+    transport.broadcast_logout(1)
+    const logout = channel.postMessage.mock.calls.at(- 1)![0]
+    await vi.advanceTimersByTimeAsync(1)
+    channel.receive({ type: 'login', timestamp: Date.now() })
+    expect(transport.login_generation()).not.toBe(second)
+    channel.receive(logout)
+    expect(handle_remote_logout).not.toHaveBeenCalled()
+    const next = transport.login_generation()
+    user.value = { id: 2 }
+    expect(transport.login_generation()).not.toBe(next)
+  })
+
   it('owns auth watching until app disposal and notifies raw and unsignalled consumers', async () => {
     const { transport, user, identity_changed, handle_remote_logout, channel } = await start()
     const listener = vi.fn()
@@ -427,12 +448,12 @@ describe('data sync transport', () => {
     user.value = { id: 1 }
     expect(identity_changed).toHaveBeenCalledOnce()
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ sync_all: true }))
-    channel.receive({ type: 'logout' })
-    expect(handle_remote_logout).toHaveBeenCalledOnce()
+    channel.receive({ type: 'logout', user_id: 1, timestamp: Date.now() })
+    expect(handle_remote_logout).toHaveBeenCalledExactlyOnceWith(1)
     transport.dispose()
     user.value = null
     expect(identity_changed).toHaveBeenCalledTimes(2)
-    channel.receive({ type: 'logout' })
+    channel.receive({ type: 'logout', user_id: 1, timestamp: Date.now() })
     expect(handle_remote_logout).toHaveBeenCalledOnce()
   })
 
