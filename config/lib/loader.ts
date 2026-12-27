@@ -2,6 +2,7 @@ import type * as z from 'zod'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parse as parse_yaml } from 'yaml'
+import { validate_actions } from './actions'
 import { load_environment } from './environment.mjs'
 import { aliyun_oss_config_schema, database_config_schema, deployment_config_schema, oss_bucket_config_schema, public_config_schema, settings_schema } from './schema'
 
@@ -126,16 +127,6 @@ export function load_aliyun_oss_config(env = environment()) {
   return parse_config(aliyun_oss_config_schema.nullable(), interpolate_config(oss, env, 'aliyun.oss'), 'aliyun.oss')
 }
 
-// Dev reset compares bucket names without loading production authentication secrets.
-export function load_storage_config(env: NodeJS.ProcessEnv) {
-  const merged = read_yaml_config(node_env_of(env))
-  const oss = is_config_object(merged) ? merged.oss : undefined
-  return {
-    aliyun: { oss: load_aliyun_oss_config(env) },
-    oss: parse_config(deployment_config_schema.shape.oss, interpolate_config(oss, env, 'oss'), 'oss'),
-  }
-}
-
 export function load_migration_source_config(bucket: 'public' | 'private', env = environment()) {
   const merged = read_yaml_config(node_env_of(env))
   const oss = is_config_object(merged) && is_config_object(merged.oss) ? merged.oss : undefined
@@ -195,6 +186,22 @@ export function load_config(env = environment()) {
   const { secret, previousSecret } = value.app.identity
   if (new Set([secret, previousSecret, value.app.auth.jwt.secret.trim()]).size !== 3)
     throw new Error('Invalid configuration: device and JWT signing keys must be distinct')
+  validate_actions(settings.app.actions, value.app.actionRetention)
+  const { current, versions } = value.app.actionKeys
+  const independent = [secret, previousSecret, value.app.auth.jwt.secret.trim(), value.thirdsword?.proofKey, value.thirdsword?.secret].filter(Boolean)
+  if (! versions.some(key => key.version === current) || new Set(versions.map(key => key.version)).size !== versions.length
+    || new Set(versions.map(key => key.secret.toLowerCase())).size !== versions.length
+    || versions.some(key => independent.some(other => other?.toLowerCase() === key.secret.toLowerCase()))) {
+    throw new Error('Invalid configuration: actionKeys must be independent and versioned')
+  }
+  if (value.thirdsword && value.app.actionRetention.mode !== 'enforce')
+    throw new Error('ThirdSword requires actionRetention enforce')
+  if (value.thirdsword) {
+    const { proofKey, secret: api_secret } = value.thirdsword
+    const keys = [secret, previousSecret, value.app.auth.jwt.secret.trim(), proofKey, api_secret].map(key => key.toLowerCase())
+    if (new Set(keys).size !== keys.length || Buffer.from(api_secret, 'base64url').equals(Buffer.from(proofKey, 'hex')))
+      throw new Error('Invalid configuration: thirdsword keys must be independent')
+  }
   for (const kind of ['otp', 'captcha'] as const) {
     if (node_env !== 'development' && value.app[kind].debug) {
       throw new Error(`Invalid configuration: app.${kind}.debug: debug mode is only allowed in development`)

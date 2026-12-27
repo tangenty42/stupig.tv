@@ -1,19 +1,20 @@
 import * as z from 'zod'
+import { actions_schema, retention_schema } from './actions'
 
 const positive_integer = z.number().int().positive()
 const identifier = z.string().min(1).refine(value => ! value.includes('${'), 'Environment interpolation is not allowed in app settings')
-const otp_tier = z.strictObject({ dailyLimit: positive_integer, cooldownMs: positive_integer })
 
 export const settings_schema = z.strictObject({
   app: z.strictObject({
     api: z.strictObject({ base: identifier }),
     auth: z.strictObject({
       jwt: z.strictObject({ expiresInDays: positive_integer, renewBeforeDays: positive_integer }),
-      session: z.strictObject({ maxAgeDays: positive_integer, maxTokenGenerations: positive_integer }),
+      session: z.strictObject({ maxAgeDays: positive_integer, maxTokenGenerations: positive_integer.min(2) }),
       cookie: z.strictObject({ maxAgeDays: positive_integer, tokenName: identifier, userName: identifier }),
       syncPollIntervalSeconds: positive_integer,
     }),
-    otp: z.strictObject({ expiresMinutes: positive_integer, tier1: otp_tier, tier2: otp_tier }),
+    actions: actions_schema,
+    otp: z.strictObject({ expiresMinutes: positive_integer }),
     identity: z.strictObject({ cookieName: identifier, cookieMaxAgeDays: positive_integer }),
     client: z.strictObject({
       colorMode: z.strictObject({ fallback: z.enum(['light', 'dark']), cookieName: identifier }),
@@ -33,46 +34,53 @@ export const settings_schema = z.strictObject({
     admin: z.strictObject({ pollIntervalSeconds: positive_integer, statusPollIntervalSeconds: positive_integer }),
     avatar: z.strictObject({ maxSizeMb: positive_integer }),
     content: z.strictObject({
-      story: z.strictObject({
-        titleMaxLength: positive_integer.max(120),
-        labelMaxBytes: positive_integer.max(255),
-        descMaxBytes: positive_integer.max(500),
-        coverMaxBytes: positive_integer.max(255),
-        markdownMaxBytes: positive_integer.max(16777215),
-        visitorPollIntervalSeconds: positive_integer,
-        anonymousVisits: z.strictObject({
-          shortWindowSeconds: positive_integer.max(2147483),
-          longWindowSeconds: positive_integer.max(2147483),
-          shortStoryLimit: positive_integer,
-          shortSiteLimit: positive_integer,
-          longStoryLimit: positive_integer,
-          maxEntries: positive_integer,
-        }).refine(value => value.longWindowSeconds >= value.shortWindowSeconds),
+      kinds: z.strictObject({
+        story: z.strictObject({
+          titleMaxLength: positive_integer.max(120),
+          labelMaxBytes: positive_integer.max(255),
+          descMaxBytes: positive_integer.max(500),
+          coverMaxBytes: positive_integer.max(255),
+          sourceMaxBytes: positive_integer.max(16777215),
+          visitorPollIntervalSeconds: positive_integer,
+        }),
+        legal: z.strictObject({
+          titleMaxLength: positive_integer.max(120),
+          summaryMaxLength: positive_integer.max(2000),
+          sourceMaxLength: positive_integer.min(99, '完整协议模板至少需要 99 个字符').max(120000),
+          changeSummaryMaxLength: positive_integer.max(1000),
+          scope: z.strictObject({
+            audienceMaxLength: positive_integer.max(400),
+            fieldsMaxLength: positive_integer.max(800),
+            purposeMaxLength: positive_integer.max(800),
+            retentionMaxLength: positive_integer.max(400),
+          }),
+        }),
       }),
-      link: z.strictObject({ fileNameMaxBytes: positive_integer.max(255) }),
       draft: z.strictObject({
         saveThrottleMs: positive_integer.max(60_000), keepaliveIntervalMs: positive_integer.max(120_000),
         requestTimeoutMs: positive_integer.max(120_000), leaseMarginMs: positive_integer.max(60_000),
         notificationCredentialSeconds: positive_integer.max(300),
       }).refine(value => value.saveThrottleMs < value.keepaliveIntervalMs, '草稿保存间隔必须小于保活间隔'),
-      reference: z.strictObject({ journalBatchLimit: positive_integer }),
-      workspace: z.strictObject({ batchLimit: positive_integer, suffixAttempts: positive_integer, receiptHours: positive_integer, sessionHours: positive_integer, leaseSeconds: positive_integer, heartbeatSeconds: positive_integer, parallelUploads: positive_integer }),
-      name: z.strictObject({ suffixSeparator: z.literal('_') }),
-      upload: z.strictObject({
-        requestTimeoutSeconds: positive_integer,
-        handleStorageName: identifier,
-        partSizeMb: positive_integer.min(5),
-        signBatchSize: positive_integer.max(1000),
-        urlTtlSeconds: positive_integer,
-        maxSizeMb: positive_integer,
-      }),
-      download: z.strictObject({ urlTtlSeconds: positive_integer }),
-      read: z.strictObject({ urlTtlSeconds: positive_integer }),
-      redact: z.strictObject({ maxDimension: positive_integer }),
-      imageEditor: z.strictObject({ maxPixels: positive_integer, maxActions: positive_integer, maxStrokePoints: positive_integer }),
-      image: z.strictObject({
-        lqipMaxBytes: positive_integer.max(8192), uploadMaxBytes: positive_integer.max(20971520),
-        uploadMaxDimension: positive_integer.max(8192), uploadMaxPixels: positive_integer.max(24_000_000),
+      attachment: z.strictObject({
+        pathMaxBytes: positive_integer.max(255),
+        suffixSeparator: z.literal('_'),
+        workspace: z.strictObject({ batchLimit: positive_integer, suffixAttempts: positive_integer, receiptHours: positive_integer, sessionHours: positive_integer, leaseSeconds: positive_integer, heartbeatSeconds: positive_integer, parallelUploads: positive_integer }),
+        upload: z.strictObject({
+          requestTimeoutSeconds: positive_integer,
+          handleStorageName: identifier,
+          partSizeMb: positive_integer.min(5),
+          signBatchSize: positive_integer.max(1000),
+          urlTtlSeconds: positive_integer,
+          maxSizeMb: positive_integer,
+        }),
+        download: z.strictObject({ urlTtlSeconds: positive_integer }),
+        read: z.strictObject({ urlTtlSeconds: positive_integer }),
+        redact: z.strictObject({ maxDimension: positive_integer }),
+        imageEditor: z.strictObject({ maxPixels: positive_integer, maxActions: positive_integer, maxStrokePoints: positive_integer }),
+        image: z.strictObject({
+          lqipMaxBytes: positive_integer.max(8192), uploadMaxBytes: positive_integer.max(20971520),
+          uploadMaxDimension: positive_integer.max(8192), uploadMaxPixels: positive_integer.max(24_000_000),
+        }),
       }),
     }),
   }),
@@ -86,8 +94,8 @@ export const settings_schema = z.strictObject({
     [auth.jwt.renewBeforeDays < auth.jwt.expiresInDays, ['app', 'auth', 'jwt', 'renewBeforeDays']],
     [auth.cookie.maxAgeDays >= auth.jwt.expiresInDays, ['app', 'auth', 'cookie', 'maxAgeDays']],
     [auth.session.maxAgeDays > auth.jwt.renewBeforeDays, ['app', 'auth', 'session', 'maxAgeDays']],
-    [content.workspace.heartbeatSeconds < content.workspace.leaseSeconds, ['app', 'content', 'workspace', 'heartbeatSeconds']],
-    [content.upload.maxSizeMb <= content.upload.partSizeMb * 10000, ['app', 'content', 'upload', 'maxSizeMb']],
+    [content.attachment.workspace.heartbeatSeconds < content.attachment.workspace.leaseSeconds, ['app', 'content', 'attachment', 'workspace', 'heartbeatSeconds']],
+    [content.attachment.upload.maxSizeMb <= content.attachment.upload.partSizeMb * 10000, ['app', 'content', 'attachment', 'upload', 'maxSizeMb']],
   ] as const
   for (const [valid, path] of checks) {
     if (! valid) {
@@ -234,7 +242,22 @@ const content_images_config_schema = z.object({
   cloud: z.object({ enabled: boolean_value, profileVersion: positive_integer, profile: webp_processing_options_schema }),
 }).refine(value => value.heartbeatSeconds < value.leaseSeconds, 'Image heartbeat must be shorter than its lease')
 
+const observation_origin = z.url({ protocol: /^https$/ }).refine((value) => {
+  const url = new URL(value)
+  return value === url.origin && ! url.hostname.includes('*') && value.length <= 255
+}, 'Use an HTTPS origin without credentials, path or query')
+
+const thirdsword_schema = z.strictObject({
+  appId: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  collectOrigin: observation_origin,
+  apiOrigin: observation_origin,
+  keyId: z.string().regex(/^ts_[a-f0-9]{32}$/),
+  secret: z.string().regex(/^[\w-]{42}[AEIMQUYcgkosw048]$/),
+  proofKey: z.string().regex(/^[\da-f]{64}$/i),
+})
+
 export const deployment_config_schema = z.object({
+  thirdsword: thirdsword_schema.nullable().default(null),
   db: database_config_schema,
   mqtt: mqtt_config_schema,
   oss: z.object({
@@ -256,6 +279,11 @@ export const deployment_config_schema = z.object({
   turnstile: turnstile_schema,
   site: site_config_schema,
   app: z.object({
+    actionRetention: retention_schema,
+    actionKeys: z.strictObject({
+      current: positive_integer.max(65535),
+      versions: z.array(z.strictObject({ version: positive_integer.max(65535), secret: z.string().trim().min(32) })).min(1).max(4),
+    }),
     storageAudit: storage_audit_config_schema,
     contentMigration: z.object({ partSizeMb: positive_integer.min(5).max(5120) }).default({ partSizeMb: 8 }),
     contentReceipts: z.object({ enabled: boolean_value, sweepIntervalSeconds: positive_integer, scanLimit: positive_integer.max(100) }),
@@ -281,6 +309,7 @@ export const deployment_config_schema = z.object({
 
 // The browser-visible subset; parsing a full config strips every field not listed here.
 export const public_config_schema = z.object({
+  thirdsword: z.object({ appId: thirdsword_schema.shape.appId, collectOrigin: observation_origin }).nullable(),
   site: site_config_schema,
   oss: z.object({ buckets: z.object({ public: public_bucket_config_schema.pick({ publicBaseUrl: true }) }) }),
   mqtt: z.object({ web: mqtt_web_config_schema }),
@@ -290,6 +319,7 @@ export const public_config_schema = z.object({
 
 // Build-time shape only; Nitro fills the real values at startup.
 export const public_config_defaults = {
+  thirdsword: { appId: '', collectOrigin: '' },
   site: { url: '', indexable: false },
   oss: { buckets: { public: { publicBaseUrl: '' } } },
   mqtt: { web: { wsUrl: '', draftWsUrl: '' } },

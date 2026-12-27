@@ -1,11 +1,11 @@
-import type { ContentStoryAttachment, ContentStorySummary } from './types/content'
+import type { ContentAttachment, ContentStorySummary } from './types/content'
 import { parseArchive } from '@stupig/stml'
 import { describe, expect, it } from 'vitest'
 import { projectAuthoredContentHtml, projectContentHtml } from './content-html-view'
 
-function attachment(file_name: string, id: number, extra: Partial<ContentStoryAttachment> = {}): ContentStoryAttachment {
+function attachment(file_name: string, id: number, extra: Partial<ContentAttachment> = {}): ContentAttachment {
   return {
-    file_name, id, url: `/api/links/attachments/${id}?version=file-${id}`, version: `file-${id}`,
+    file_name, id, url: `/api/links/attachments/${id}?version=file-${id}`,
     mime_type: 'image/png', is_image: true, file_size: 30, ... extra,
   }
 }
@@ -18,6 +18,13 @@ const deniedFile = attachment('vault.good/photo.png', 5, {
 })
 
 describe('pure HTML viewer projection', () => {
+  it('projects the description field', () => {
+    const document = parseArchive(`---\ntitle: 档案\ndescription: 说明\n---\n<p>正文</p>`)
+    const view = projectContentHtml(document, { canReadPrivate: false })
+    expect(view?.meta.description).toBe('说明')
+    expect(view?.meta).not.toHaveProperty('desc')
+  })
+
   it('preserves authored quote attributes and body paragraphs in the public projection', () => {
     const source = title + [
       '<blockquote class="markdown-alert markdown-alert-caution"><p><strong>原样 &lt;文字&gt;</strong></p><p>正文</p></blockquote>',
@@ -67,7 +74,7 @@ labels:
 </section>`
     const author = parseArchive(source)
     const reader = parseArchive(source, { lintFormatting: false })
-    expect(author.diagnostics.map(issue => issue.code)).toEqual(expect.arrayContaining(['W03', 'W13', 'W15', 'W29']))
+    expect(author.diagnostics.map(issue => issue.code)).toEqual(expect.arrayContaining(['SW02', 'W13', 'W15', 'W29']))
     expect(author.diagnostics.some(issue => issue.source === 'format')).toBe(true)
     expect(reader.diagnostics).toEqual([])
     expect(reader.nodes).toEqual(author.nodes)
@@ -185,6 +192,18 @@ labels:
     expect(JSON.stringify(projectContentHtml(parseArchive(source), { canReadPrivate: false, attachments: [deniedFile] }))).not.toContain('version=supplied')
   })
 
+  it.each(['att-id://6', 'att://photo.png'])('reads historical %s using only server-provided attachment parameters and the fragment', (address) => {
+    const file = attachment('photo.png', 6, { url: '/api/links/attachments/6?version=file-6&policy_version=27' })
+    const src = `${address}?download=1&amp;role=original&amp;version=old&amp;policy_version=5#section`
+    const source = `${title}<link-card src="${src}">查看</link-card>`
+    expect(parseArchive(source).diagnostics).toContainEqual(expect.objectContaining({ code: 'E42', severity: 'error' }))
+    const document = parseArchive(source, { historicalReferences: true })
+    const view = projectContentHtml(document, { canReadPrivate: true, attachments: [file] })
+    expect(view?.nodes[0]).toMatchObject({
+      resource: { status: 'ready', url: `${file.url}#section`, attachmentUrl: file.url },
+    })
+  })
+
   it('selects the redacted URL and image metadata and only uses original versions for authorized body views', () => {
     const twin = attachment('photo.png', 6, {
       is_private: false,
@@ -195,19 +214,19 @@ labels:
       is_private: true, redacted_url: twin.url, redacted_image: twin.image, image: deniedFile.image,
     })
     const source = '---\ntitle: 档案\ncover: att://photo.png.good\n---\n<image-card src="att://photo.png.good?version=source#crop"></image-card>\n<file-card src="att://photo.png" />'
-    const document = parseArchive(source)
+    const document = parseArchive(source, { historicalReferences: true })
     const attachments = [original, twin]
     const visible = projectContentHtml(document, { canReadPrivate: false, attachments })
     const full = projectContentHtml(document, { canReadPrivate: true, attachments })
     const representation = { status: 'ready', privacy: 'redacted', url: twin.url, image: twin.image }
     expect(visible?.meta.cover).toMatchObject(representation)
     expect(full?.meta.cover).toMatchObject(representation)
-    expect(visible?.nodes[0]).toMatchObject({ resource: representation })
+    expect(visible?.nodes[0]).toMatchObject({ resource: { ... representation, url: `${twin.url}#crop`, attachmentUrl: twin.url } })
     expect(visible?.nodes[2]).toMatchObject({ resource: representation })
     expect(full?.nodes[0]).toMatchObject({ resource: { status: 'ready', privacy: 'private', url: `${original.url}#crop`, image: original.image } })
     expect(JSON.stringify(visible)).not.toMatch(/photo\.png\.good|private-pixels|file-7|version=source/)
     const cached = projectContentHtml(document, { canReadPrivate: false, attachments: [original] })
-    expect(cached?.nodes[0]).toMatchObject({ resource: { ... representation, title: 'photo.png' } })
+    expect(cached?.nodes[0]).toMatchObject({ resource: { ... representation, title: 'photo.png', url: `${twin.url}#crop`, attachmentUrl: twin.url } })
   })
 
   it('keeps legacy relative attachment links inert and still hides denied labels', () => {
@@ -222,30 +241,57 @@ labels:
     }
   })
 
+  it.each(['', '?view=all#intro'])('resolves unversioned story IDs with suffix "%s" and rejects version selectors', (suffix) => {
+    const source = `${title}<link-card src="story-id://123/latest${suffix}">无效</link-card><link-card src="story-id://123${suffix}">档案</link-card><link-card src="story-id://123/2${suffix}">无效</link-card>`
+    const result = projectContentHtml(parseArchive(source), {
+      canReadPrivate: false,
+      entryTargets: new Map([['story/123/', { id: '123', key: null, title: '档案' }]]),
+    })
+    expect(result?.nodes[0]).toMatchObject({ resource: { status: 'invalid' } })
+    expect(result?.nodes[1]).toMatchObject({ resource: { status: 'ready', url: `/story/123${suffix}` } })
+    expect(result?.nodes[2]).toMatchObject({ resource: { status: 'invalid' } })
+  })
+
+  it('shows the resolved policy edition while keeping /latest as the destination in previews and published pages', () => {
+    const source = `${title}<content-card src="legal-id://6/latest" /><link-card src="legal-id://6/latest">协议</link-card><content-card src="legal-id://6/2" />`
+    const document = parseArchive(source, { kind: 'legal' })
+    const policy = { current: true, version: 4, effective_at: '2026-12-01T00:00:00Z' }
+    const entryTargets = new Map([
+      ['legal/6/', { id: '6', key: 'terms', title: '新版', policy }],
+      ['legal/6/2', { id: '6', key: 'terms', title: '旧版', policy: { ... policy, current: false, version: 2 } }],
+    ])
+    const options = { canReadPrivate: false, entryTargets }
+    for (const view of [projectAuthoredContentHtml(document, source, options), projectContentHtml(document, options)]) {
+      expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest', title: '新版', legal: { key: 'terms', version: 4 } } })
+      expect(view?.nodes[1]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest', title: '新版' } })
+      expect(view?.nodes[2]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/2', title: '旧版', legal: { key: 'terms', version: 2 } } })
+    }
+  })
+
   it('retains native attributes, resolves story cards and distinguishes invalid references', () => {
     const story: ContentStorySummary = {
       id: 8, title: '空 格', labels: [], event_precision: 'day', event_dates: [],
-      created_at: '', updated_at: '', desc: null, cover: 'unchecked-cover.good', cover_url: null, cover_label: 'unchecked-alt', cover_version: null,
+      created_at: '', updated_at: '', desc: null, cover: 'unchecked-cover.good', cover_url: null, cover_version: null,
     }
     const source = `${title}<table><tr><td colspan="2" class="text-right">公开</td></tr></table>
-<link-card src="content://空 格"></link-card>
-<story-card src="content://空 格#章节"><p>作者写的图注</p></story-card>
-<story-card src="content://找不到的档案" />
+<link-card src="story://空 格"></link-card>
+<content-card src="story://空 格#章节"><p>作者写的图注</p></content-card>
+<content-card src="story://找不到的档案" />
 <image-card src="att://broken.png">仍可公开的说明</image-card>
 <iframe-card src="https://player.bilibili.com/player.html?bvid=BV1">说明</iframe-card>`
     const result = projectContentHtml(parseArchive(source), { canReadPrivate: false, stories: [story] })
     const elements = result?.nodes.filter(node => node.type === 'element')
     expect(elements).toMatchObject([
       { tag: 'table', children: [{ tag: 'tr', children: [{ tag: 'td', attrs: { colspan: '2', class: 'text-right' } }] }] },
-      { tag: 'link-card', sourceKind: 'link', resource: { status: 'ready', url: '/content/8', story: undefined } },
+      { tag: 'link-card', sourceKind: 'link', resource: { status: 'ready', url: '/story/8', story: undefined } },
       {
-        tag: 'story-card',
+        tag: 'content-card',
         sourceKind: 'story',
         block: true,
-        resource: { status: 'ready', url: '/content/8#%E7%AB%A0%E8%8A%82', story: { id: 8, title: '空 格', cover: { status: 'invalid' } } },
+        resource: { status: 'ready', url: '/story/8#%E7%AB%A0%E8%8A%82', story: { id: 8, title: '空 格', cover: { status: 'invalid' } } },
         children: [{ tag: 'p', children: [{ text: '作者写的图注' }] }],
       },
-      { tag: 'story-card', sourceKind: 'story', resource: { status: 'invalid' } },
+      { tag: 'content-card', sourceKind: 'story', resource: { status: 'invalid' } },
       { tag: 'image-card', resource: { status: 'invalid' }, children: [{ text: '仍可公开的说明' }] },
       { tag: 'iframe-card', resource: { status: 'ready', url: 'https://player.bilibili.com/player.html?bvid=BV1' } },
     ])
@@ -255,21 +301,21 @@ labels:
   it('applies attachment checks to authored fixed links used as a related story cover', () => {
     const story: ContentStorySummary = {
       id: 8, title: '另一篇', labels: [], event_precision: 'day', event_dates: [],
-      created_at: '', updated_at: '', desc: null, cover: deniedFile.url, cover_url: null, cover_label: 'unchecked-alt', cover_version: null,
+      created_at: '', updated_at: '', desc: null, cover: deniedFile.url, cover_url: null, cover_version: null,
     }
-    const document = parseArchive(`${title}<story-card src="content://另一篇" />`)
+    const document = parseArchive(`${title}<content-card src="story://另一篇" />`)
     const view = projectContentHtml(document, { canReadPrivate: false, stories: [story], attachments: [deniedFile] })
-    expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', story: { cover: { status: 'denied' } } } })
-    expect(JSON.stringify(view)).not.toMatch(/private-version|unchecked-alt/)
+    expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', story: { cover: { status: 'denied' }, coverAlt: undefined } } })
+    expect(JSON.stringify(view)).not.toContain('private-version')
   })
 
   it('uses the displayed cover file name for a related story card', () => {
     const story: ContentStorySummary = {
       id: 8, title: '另一篇', labels: [], event_precision: 'day', event_dates: [],
       created_at: '', updated_at: '', desc: null, cover: 'https://example.test/album/cover.png',
-      cover_url: null, cover_label: '旧封面说明', cover_version: null,
+      cover_url: null, cover_version: null,
     }
-    const document = parseArchive(`${title}<story-card src="content://另一篇" />`)
+    const document = parseArchive(`${title}<content-card src="story://另一篇" />`)
     const view = projectContentHtml(document, { canReadPrivate: false, stories: [story] })
     expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', story: { coverAlt: 'cover.png', cover: { status: 'ready', url: story.cover } } } })
   })
@@ -315,8 +361,8 @@ labels:
     expect(JSON.stringify(projectContentHtml(document, { canReadPrivate: true, source }))).not.toMatch(/"line"|"endLine"/)
   })
 
-  it('returns no public representation for malformed privacy boundaries or HTML with blocking errors', () => {
-    const options = { canReadPrivate: false }
+  it.each([true, false])('returns no representation for malformed privacy boundaries or HTML with blocking errors (private: %s)', (canReadPrivate) => {
+    const options = { canReadPrivate }
     expect(projectContentHtml(parseArchive(`${title}<good><p>机密未闭合</p>`), options)).toBeNull()
     expect(projectContentHtml(parseArchive(`${title}<p>亮点</p><script>javascript</script>`), options)).toBeNull()
   })

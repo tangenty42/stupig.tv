@@ -1,8 +1,7 @@
 export type { AuthResult } from './auth'
 export type {
+  ContentAttachment,
   ContentEventPrecision,
-  ContentStoryAttachment,
-  ContentStoryCreated,
   ContentStorySummary,
 } from './content'
 export type { OtpCooldownResult } from './otp'

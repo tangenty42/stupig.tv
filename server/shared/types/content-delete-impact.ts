@@ -1,3 +1,5 @@
+import type { ReferenceOccurrence } from '@stupig/stml/reference-occurrences'
+
 export interface ContentDeleteTarget {
   path: string
   kind: 'file' | 'folder' | 'story'
@@ -8,6 +10,7 @@ export interface ContentDeleteTarget {
 export interface ContentDeleteReference {
   target: string
   line: number
+  context: ReferenceOccurrence['context']
   effect: 'missing' | 'contents'
 }
 
@@ -21,4 +24,5 @@ export interface ContentDeleteImpact {
   targets: ContentDeleteTarget[]
   sources: ContentDeleteSource[]
   cloud_draft_references?: boolean
+  frozen_policy_versions?: number
 }
