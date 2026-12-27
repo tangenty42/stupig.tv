@@ -2,7 +2,7 @@ import type { Completion, CompletionResult } from '@codemirror/autocomplete'
 import type { Extension, Transaction } from '@codemirror/state'
 import type { ViewUpdate } from '@codemirror/view'
 import type { Input, PartialParse, SyntaxNode, TreeFragment } from '@lezer/common'
-import type { ArchiveDiagnostic, ArchiveDocument, FrontMatter, FrontMatterField, SourceRange } from './core.ts'
+import type { ArchiveDiagnostic, ArchiveDocument, ArchiveKind, FrontMatter, FrontMatterField, SourceRange } from './core.ts'
 import type { ArchiveReferenceCheck } from './references.ts'
 import { acceptCompletion, autocompletion, closeCompletion, CompletionContext, completionStatus, insertCompletionText, moveCompletionSelection, pickedCompletion, startCompletion } from '@codemirror/autocomplete'
 import { cursorCharLeft, cursorCharRight, indentWithTab, insertNewline, insertNewlineAndIndent, insertNewlineKeepIndent, isolateHistory, toggleComment } from '@codemirror/commands'
@@ -16,26 +16,30 @@ import { isScalar, parseDocument, stringify } from 'yaml'
 import { blockCompletion, indentedBlock } from './block-completion.ts'
 import { isCompactBlockChild } from './block-spacing-lint.ts'
 import { compactCardSlot } from './card-slot.ts'
-import { archiveCardTags, archiveHtmlParser, archiveTags, canContainParagraph, scanFrontMatter, splitFrontMatter } from './core.ts'
+import { archiveCardTags, archiveHtmlParser, archiveTags, canContainParagraph, isLegalTag, legalAddressAttribute, scanFrontMatter, splitFrontMatter } from './core.ts'
 import { parseArchiveForEditor } from './editor-archive.ts'
 import { planArchiveFormat } from './format-fixes.ts'
-import { yamlComments } from './front-matter.ts'
+import { frontMatterKeys, yamlComments } from './front-matter.ts'
+import { allowsReferenceKind, parseIdReference, referenceProtocol } from './id-references.ts'
 import { archiveSpecialLabels } from './labels.ts'
 import { archiveLintMessage, archiveLintRules } from './lint-codes.ts'
 import { isArchiveWarningSuppressed, suppressionPrefix } from './lint-suppressions.ts'
 import { archiveQuoteVariants } from './quote-variants.ts'
-import { canonicalArchiveReference, parseArchiveReference } from './references.ts'
+import { attachmentCardMarkup, attachmentGroupMarkup, canonicalArchiveReference, parseArchiveReference } from './references.ts'
+import { opaqueElements, resourceQuery, resourceSlotScope } from './resource-query.ts'
 import { archiveIndentUnit, sourceIndentation } from './source-indent.ts'
 import { yamlHighlightRanges, yamlHighlightTags } from './yaml-highlights.ts'
 
 type CompletionMenu = Pick<NonNullable<Parameters<typeof autocompletion>[0]>, 'icons' | 'tooltipClass' | 'optionClass' | 'addToOptions' | 'compareCompletions'>
 
-export type StoryHtmlResourceOption = Omit<Completion, 'apply'> & {
+export type StmlResourceOption = Omit<Completion, 'apply'> & {
   /** The logical address before HTML attribute escaping. */
   src: string
-  kind?: 'file' | 'image' | 'link' | 'story'
+  kind?: 'file' | 'image' | 'link' | 'story' | 'legal'
   /** Opens the child level from the completed address. */
   directory?: boolean
+  /** Remember the selected entry while displaying a readable path to its versions. */
+  entryId?: string
   caption?: string
 }
 
@@ -46,6 +50,9 @@ export interface ResourceCompletionContext {
   to: number
   tag?: string
   mode: 'insert' | 'src' | 'cover'
+  /** Full attribute/scalar, including the part to the right of the cursor. */
+  fullValue?: string
+  entryId?: string
 }
 
 export interface LabelCompletionContext {
@@ -55,7 +62,8 @@ export interface LabelCompletionContext {
   to: number
 }
 
-export interface StoryHtmlEditorOptions {
+export interface StmlEditorOptions {
+  kind: ArchiveKind
   checkReference?: ArchiveReferenceCheck
   lint?: false
   save?: {
@@ -63,7 +71,7 @@ export interface StoryHtmlEditorOptions {
     onInvalid?: () => void
   }
   completion?: {
-    resources?: (context: ResourceCompletionContext) => readonly StoryHtmlResourceOption[] | Promise<readonly StoryHtmlResourceOption[]>
+    resources?: (context: ResourceCompletionContext) => readonly StmlResourceOption[] | Promise<readonly StmlResourceOption[]>
     labels?: (context: LabelCompletionContext) => readonly Completion[] | Promise<readonly Completion[]>
     /** Supplies the host editor's diagnostics when it adds checks beyond the archive parser. */
     diagnostics?: (state: EditorState) => readonly Pick<ArchiveDiagnostic, 'code' | 'severity' | 'from' | 'suppressionFrom'>[]
@@ -125,32 +133,42 @@ class ArchiveEditorParser extends Parser {
   }
 }
 
-const storyHtmlLanguage = new Language(languageData, new ArchiveEditorParser(), [], 'story-html')
+const stmlLanguage = new Language(languageData, new ArchiveEditorParser(), [], 'stml')
+const archiveKind = Facet.define<ArchiveKind, ArchiveKind | undefined>({ combine: kinds => kinds[0] })
 const referenceCheck = Facet.define<ArchiveReferenceCheck, ArchiveReferenceCheck | undefined>({ combine: checks => checks[0] })
-const saveConfig = Facet.define<NonNullable<StoryHtmlEditorOptions['save']>, StoryHtmlEditorOptions['save']>({ combine: configs => configs[0] })
-const documents = new WeakMap<EditorState['doc'], { checkReference?: ArchiveReferenceCheck, archive: ArchiveDocument }>()
-const headers = new WeakMap<EditorState['doc'], { to: number, frontMatter: FrontMatter }>()
+export function editorKind(state: EditorState) {
+  const kind = state.facet(archiveKind)
+  if (! kind)
+    throw new TypeError('STML editor requires an explicit archive kind')
+  return kind
+}
+const saveConfig = Facet.define<NonNullable<StmlEditorOptions['save']>, StmlEditorOptions['save']>({ combine: configs => configs[0] })
+const documents = new WeakMap<EditorState['doc'], { kind: ArchiveKind, checkReference?: ArchiveReferenceCheck, archive: ArchiveDocument }>()
+const headers = new WeakMap<EditorState['doc'], { to: number, kind: ArchiveKind, frontMatter: FrontMatter }>()
 const headerBoundaries = new WeakMap<EditorState['doc'], ReturnType<typeof readHeader>>()
 
 export function readArchive(state: EditorState): ArchiveDocument | undefined {
   if (! syntaxTreeAvailable(state))
     return undefined
   const checkReference = state.facet(referenceCheck)
+  const kind = editorKind(state)
   const cached = documents.get(state.doc)
-  if (cached && cached.checkReference === checkReference)
+  if (cached && cached.kind === kind && cached.checkReference === checkReference)
     return cached.archive
   const tree = syntaxTree(state).topNode.getChild('Document')?.tree ?? undefined
-  const archive = parseArchiveForEditor(state.doc.toString(), { tree, checkReference })
-  documents.set(state.doc, { checkReference, archive })
+  const archive = parseArchiveForEditor(state.doc.toString(), { tree, checkReference, kind })
+  documents.set(state.doc, { kind, checkReference, archive })
   return archive
 }
 
-export function formatStoryHtmlForSave(view: EditorView) {
+export function formatStmlForSave(view: EditorView) {
   const { state } = view
   if (state.readOnly || view.compositionStarted)
     return null
 
-  const plan = planArchiveFormat(state.doc.toString(), readArchive(state))
+  const plan = planArchiveFormat(state.doc.toString(), readArchive(state), {
+    kind: editorKind(state), checkReference: state.facet(referenceCheck),
+  })
   if (! plan.valid)
     return null
   let changes = ChangeSet.empty(state.doc.length)
@@ -166,11 +184,11 @@ export function formatStoryHtmlForSave(view: EditorView) {
   return { source: view.state.sliceDoc(), fixes: plan.fixes }
 }
 
-export function saveStoryHtml(view: EditorView): boolean {
+export function saveStml(view: EditorView): boolean {
   const save = view.state.facet(saveConfig)
   if (! save || view.state.readOnly || view.compositionStarted)
     return false
-  const result = formatStoryHtmlForSave(view)
+  const result = formatStmlForSave(view)
   if (result)
     save.write(result.source, result.fixes)
   else
@@ -195,7 +213,6 @@ function ancestors(state: EditorState, pos: number) {
   return nodes.sort((a, b) => a.to - a.from - (b.to - b.from))
 }
 
-const opaqueElements = new Set(['code', 'pre', 'script', 'style', 'textarea'])
 const literalNodes = new Set(['Comment', 'ProcessingInst', 'DoctypeDecl', 'EntityReference', 'CharacterReference', 'InvalidEntity'])
 const tagNodes = new Set(['OpenTag', 'CloseTag', 'SelfClosingTag', 'MismatchedCloseTag', 'IncompleteTag', 'IncompleteCloseTag'])
 const htmlComment = { open: '<!--', close: '-->' }
@@ -213,6 +230,8 @@ function textContext(state: EditorState, pos: number) {
 
   let parent: string | undefined
   let paragraphAllowed = true
+  let carousel = false
+  let cardsAllowed = true
   for (const node of ancestors(state, pos)) {
     if (tagNodes.has(node.name) || literalNodes.has(node.name)) {
       if (inside(node, pos) || (node.to === pos && (node.type.isError || node.lastChild?.type.isError)))
@@ -228,10 +247,29 @@ function textContext(state: EditorState, pos: number) {
         return { allowed: false }
       if (name && ! canContainParagraph(name) && (/^(?:p|dt|summary|h[1-6])$/u.test(name) || archiveTags[name]?.block === false))
         paragraphAllowed = false
+      const scope = name && resourceSlotScope(name, editorKind(state))
+      if (! scope || (! parent && scope !== 'direct'))
+        cardsAllowed = false
+      carousel ||= name === 'carousel'
       parent ??= name
     }
   }
-  return { allowed: true, paragraphAllowed: paragraphAllowed && canContainParagraph(parent) }
+  return { allowed: true, paragraphAllowed: paragraphAllowed && canContainParagraph(parent), carousel, cardsAllowed }
+}
+
+/** Both drop and @ require a position that can contain a card as a direct child. */
+export function stmlResourceSlot(state: EditorState, pos: number) {
+  if (pos < 0 || pos > state.doc.length)
+    return
+  const context = textContext(state, pos)
+  if (context.cardsAllowed)
+    return { carousel: context.carousel }
+}
+
+export function stmlSlotChange(state: EditorState, from: number, to: number, items: readonly string[], carousel = false) {
+  const slot = stmlResourceSlot(state, from)
+  if (slot && items.length)
+    return { from, to, insert: attachmentGroupMarkup(items, carousel && ! slot.carousel) }
 }
 
 function escapeText(value: string) {
@@ -244,8 +282,6 @@ function escapeAttribute(value: string, quote: AttributeQuote = '"') {
   return escapeText(value).replaceAll(quote, quote === '"' ? '&quot;' : '&#39;')
 }
 
-const fields = ['title', 'labels', 'time', 'desc', 'cover'] as const
-
 function headerAt(state: EditorState, pos: number) {
   const header = syntaxTree(state).topNode.getChild('FrontMatter')
   if (! header || pos > header.to)
@@ -257,15 +293,17 @@ function headerAt(state: EditorState, pos: number) {
     return header
 }
 
-function readEditorHeader(state: EditorState, to: number): FrontMatter {
-  const ready = documents.get(state.doc)?.archive.frontMatter
-  if (ready)
-    return ready
+/** Read YAML independently of the body's incremental syntax tree. */
+export function readEditorHeader(state: EditorState, to = readHeaderBoundary(state).bodyFrom): FrontMatter {
+  const kind = editorKind(state)
+  const ready = documents.get(state.doc)
+  if (ready?.kind === kind)
+    return ready.archive.frontMatter
   const cached = headers.get(state.doc)
-  if (cached?.to === to)
+  if (cached?.to === to && cached.kind === kind)
     return cached.frontMatter
-  const frontMatter = splitFrontMatter(state.doc.sliceString(0, to))
-  headers.set(state.doc, { to, frontMatter })
+  const frontMatter = splitFrontMatter(state.doc.sliceString(0, to), true, kind)
+  headers.set(state.doc, { to, kind, frontMatter })
   return frontMatter
 }
 
@@ -398,7 +436,7 @@ function headerContext(context: CompletionContext) {
   if (pos < frontMatter.yamlFrom || pos > frontMatter.yamlTo || (frontMatter.status === 'complete' && line.from === frontMatter.yamlTo))
     return { mode: 'none' as const }
   const field = fieldAtLine(frontMatter.fields, line.to)
-  if (field?.name === 'cover' && field.nameTo >= line.from) {
+  if (editorKind(state) !== 'legal' && field?.name === 'cover' && field.nameTo >= line.from) {
     const assignment = /^[\t ]*:/u.exec(state.doc.sliceString(field.nameTo, line.to))
     if (assignment && pos >= field.nameTo + assignment[0].length) {
       const scalar = field.style
@@ -408,10 +446,10 @@ function headerContext(context: CompletionContext) {
           }
         : undefined
       const cover = yamlLineValue(context, field.nameTo + assignment[0].length, scalar)
-      return cover ? { mode: 'cover' as const, ... cover } : { mode: 'none' as const }
+      return cover ? { mode: 'cover' as const, ... cover, fullValue: scalar?.value } : { mode: 'none' as const }
     }
   }
-  if (field?.name === 'labels' && field.nameTo < line.from && openLabelsField(state, field)) {
+  if (editorKind(state) !== 'legal' && field?.name === 'labels' && field.nameTo < line.from && openLabelsField(state, field)) {
     const marker = labelMarker(line.text)
     if (marker) {
       const scalar = field.items?.find(item => item.from >= line.from && item.from <= line.to)
@@ -425,6 +463,25 @@ function headerContext(context: CompletionContext) {
   }
   return { mode: 'none' as const }
 }
+
+// Keep the policy ID while the selected key and its trailing slash remain intact.
+const pendingEntry = StateField.define<{ id: string, from: number, to: number } | undefined>({
+  create: () => undefined,
+  update(entry, tr) {
+    const choice = tr.annotation(pickedCompletion) as StmlResourceOption | undefined
+    if (choice?.entryId) {
+      const to = tr.newSelection.main.head
+      const from = to - choice.src.length
+      return from >= 0 && tr.newDoc.sliceString(from, to) === choice.src ? { id: choice.entryId, from, to } : undefined
+    }
+    if (! entry || ! tr.docChanged)
+      return entry
+    const from = tr.changes.mapPos(entry.from, 1)
+    const to = tr.changes.mapPos(entry.to, - 1)
+    if (to > from && tr.startState.sliceDoc(entry.from, entry.to) === tr.newDoc.sliceString(from, to))
+      return { ... entry, from, to }
+  },
+})
 
 type ResourceTarget = ResourceCompletionContext & {
   attribute?: { from: number, to: number, quote?: AttributeQuote }
@@ -455,6 +512,7 @@ function srcContext(context: CompletionContext): ResourceTarget | undefined {
     tag,
     context,
     query: decodeHTMLAttribute(state.sliceDoc(from, pos)),
+    fullValue: decodeHTMLAttribute(state.sliceDoc(from, to)),
     from,
     to,
     attribute: { from: value?.from ?? from, to: value?.to ?? to, quote },
@@ -472,6 +530,15 @@ const resourceTrigger = StateField.define<number | undefined>({
       return undefined
     if (! tr.docChanged)
       return selection.eq(tr.startState.selection) ? trigger : undefined
+    const picked = tr.annotation(pickedCompletion) as StmlResourceOption | undefined
+    if (picked?.directory) {
+      let start: number | undefined
+      tr.changes.iterChanges((_from, _to, from, to, inserted) => {
+        if (to === selection.main.head && inserted.sliceString(0, 1) === '@')
+          start = from
+      })
+      return start
+    }
     if (tr.isUserEvent('input.complete') || (! tr.isUserEvent('input') && ! tr.isUserEvent('delete')))
       return undefined
 
@@ -487,42 +554,43 @@ const resourceTrigger = StateField.define<number | undefined>({
     })
     if (continues && trigger !== undefined && pos > trigger && resourceQueryText.test(tr.newDoc.sliceString(trigger + 1, pos)))
       return trigger
-    return typedAt !== undefined && textContext(tr.startState, previous.from).allowed ? typedAt : undefined
+    return typedAt !== undefined && stmlResourceSlot(tr.startState, previous.from) ? typedAt : undefined
   },
 })
 
 function bodyResourceContext(context: CompletionContext): ResourceTarget | undefined {
   const src = srcContext(context)
   if (src)
-    return src
+    return src.query.startsWith('@') ? undefined : src
   const { state, pos } = context
-  if (! textContext(state, pos).allowed)
+  if (! stmlResourceSlot(state, pos))
     return undefined
   const trigger = state.field(resourceTrigger)
   if (trigger !== undefined && trigger < pos)
     return { mode: 'insert', context, query: state.sliceDoc(trigger + 1, pos), from: trigger, to: pos }
-  const match = context.matchBefore(/@[^@\s<>"]*/u)
+  const match = context.matchBefore(resourceQuery)
   if (! match)
     return undefined
-  const tail = state.sliceDoc(pos, state.doc.lineAt(pos).to).match(/^[^@\s<>"]*/u)?.[0].length ?? 0
-  return { mode: 'insert', context, query: match.text.slice(1), from: match.from, to: pos + tail }
+  return { mode: 'insert', context, query: match.text.slice(1), from: match.from, to: pos }
 }
 
-export function storyHtmlReferenceCompletionContext(state: EditorState) {
+export function stmlReferenceCompletionContext(state: EditorState) {
   const context = new CompletionContext(state, state.selection.main.head, true)
   const header = headerContext(context)
   if (header)
-    return header.mode === 'label' || header.mode === 'cover' ? header : undefined
+    return header.mode === 'label' || (header.mode === 'cover' && ! header.query.startsWith('@')) ? header : undefined
   return bodyResourceContext(context)
 }
 
-function cardMarkup(option: StoryHtmlResourceOption, src: string) {
+function cardMarkup(option: StmlResourceOption, src: string, kind: ArchiveKind) {
+  if ((option.kind === 'image' || option.kind === 'file') && ! option.caption)
+    return attachmentCardMarkup(src, option.kind === 'image')
   if (option.kind === 'image')
     return `<image-card src="${src}">${escapeText(option.caption ?? '')}</image-card>`
+  if (option.kind === kind)
+    return `<content-card src="${src}">${escapeText(option.caption ?? '')}</content-card>`
   if (option.kind === 'link')
     return `<link-card src="${src}">${escapeText(option.caption ?? option.label)}</link-card>`
-  if (option.kind === 'story')
-    return `<story-card src="${src}">${escapeText(option.caption ?? '')}</story-card>`
   return `<file-card src="${src}">${escapeText(option.caption ?? '')}</file-card>`
 }
 
@@ -546,7 +614,7 @@ function assetTagNameChanges(state: EditorState, from: number, to: number, name:
     : []
 }
 
-function replaceSrcCompletion(state: EditorState, from: number, to: number, insert: string, targetTag: string | undefined, directory: boolean | undefined, name?: string) {
+function replaceSrcCompletion(state: EditorState, from: number, to: number, insert: string, caret: number, targetTag: string | undefined, directory: boolean | undefined, name?: string) {
   const { main } = state.selection
   const previous = state.sliceDoc(from, to)
   const text = state.toText(insert)
@@ -555,7 +623,7 @@ function replaceSrcCompletion(state: EditorState, from: number, to: number, inse
     const end = to + range.from - main.from
     if (range !== main) {
       const tag = srcContext(new CompletionContext(state, range.head, true))?.tag
-      if (! tag || directory || state.sliceDoc(start, end) !== previous || (tag === 'story-card') !== (targetTag === 'story-card'))
+      if (! tag || directory || state.sliceDoc(start, end) !== previous || (tag === 'content-card') !== (targetTag === 'content-card'))
         return { range }
     }
     const [opener, closer] = name ? assetTagNameChanges(state, start, end, name) : []
@@ -567,18 +635,31 @@ function replaceSrcCompletion(state: EditorState, from: number, to: number, inse
       changes.push(closer)
     return {
       changes,
-      range: EditorSelection.cursor(start + offset + text.length - 1),
+      range: EditorSelection.cursor(start + offset + caret),
     }
   })
 }
 
-async function resourceOptions(target: ResourceTarget, options: StoryHtmlEditorOptions['completion']): Promise<CompletionResult | null> {
+async function resourceOptions(target: ResourceTarget, options: StmlEditorOptions['completion']): Promise<CompletionResult | null> {
   if (! options?.resources)
     return null
-  const available = await options.resources(target)
-  const choices = target.tag === 'story-card'
-    ? available.filter(choice => parseArchiveReference(choice.src)?.scheme === 'content')
-    : available
+  if (target.mode !== 'insert' && target.query.startsWith('@'))
+    return null
+  // The cursor can be before the query string or fragment while completing a path.
+  const { query: typed, fullValue = typed } = target
+  const query = typed.split(/[?#]/u, 1)[0]!
+  const suffix = /^(?:story|att)(?:-id)?:\/\/[^?#]*([?#].*)$/iu.exec(fullValue)?.[1] ?? ''
+  const entry = target.context.state.field(pendingEntry)
+  const pathFrom = target.from + (target.mode === 'insert' ? 1 : 0)
+  const entryId = entry && entry.from === pathFrom && target.context.pos >= entry.to ? entry.id : undefined
+  const available = await options.resources({ ... target, query, entryId })
+  const kind = editorKind(target.context.state)
+  const choices = available.filter((choice) => {
+    const scheme = referenceProtocol(choice.src)
+    if (target.tag === 'content-card')
+      return choice.directory ? scheme === kind : (parseIdReference(choice.src) ?? parseArchiveReference(choice.src))?.scheme === kind
+    return ! scheme || allowsReferenceKind(kind, scheme)
+  })
   if (! choices.length || target.context.aborted)
     return null
   return {
@@ -588,40 +669,53 @@ async function resourceOptions(target: ResourceTarget, options: StoryHtmlEditorO
     options: choices.map((choice) => {
       const archiveSrc = canonicalArchiveReference(choice.src)
       const address = archiveSrc ?? choice.src
-      const src = choice.directory && ! address.endsWith('/') ? `${address}/` : address
+      const scheme = referenceProtocol(address)
+      const base = choice.directory && ! address.endsWith('/') ? `${address}/` : address
+      const src = scheme === 'legal' ? base : base + suffix
       let insert = src
       let caret: number | undefined
       if (target.mode === 'insert') {
-        const escaped = escapeAttribute(src)
-        insert = cardMarkup(choice, escaped)
-        caret = insert.indexOf('"') + 1 + escaped.length
+        // Until the last level, keep the entire query editable as plain text.
+        if (choice.directory) {
+          insert = `@${src}`
+          caret = insert.length
+        }
+        else {
+          const escaped = escapeAttribute(src)
+          insert = cardMarkup(choice, escaped, kind)
+          caret = insert.indexOf('"') + 1 + escaped.length
+        }
       }
       if (target.yaml) {
         insert = yamlScalarText(src, target.yaml)
         if (choice.directory) {
-          const valueEnd = insert.length - target.yaml.suffix.length
-          caret = valueEnd - (/['"]/u.test(insert[valueEnd - 1] ?? '') ? 1 : 0)
+          const prefix = yamlScalarText(base, target.yaml)
+          const valueEnd = prefix.length - target.yaml.suffix.length
+          caret = valueEnd - (/['"]/u.test(prefix[valueEnd - 1] ?? '') ? 1 : 0)
         }
       }
       if (target.mode === 'src') {
         const quote = archiveSrc ? '"' : target.attribute?.quote ?? '"'
         insert = `${quote}${escapeAttribute(src, quote)}${quote}`
-        caret = insert.length - 1
+        caret = choice.directory ? 1 + escapeAttribute(base, quote).length : insert.length - 1
       }
       if (caret === undefined)
         return { ... choice, apply: insert }
       const offset = caret
       const attachmentCard = target.tag === 'file-card' || target.tag === 'image-card'
-      const assetTag = attachmentCard && archiveSrc?.startsWith('att://') && (choice.kind === 'image' || choice.kind === 'file')
+      const assetTag = attachmentCard && scheme === 'att' && (choice.kind === 'image' || choice.kind === 'file')
         ? `${choice.kind}-card`
         : undefined
       return {
         ... choice,
         apply(view, completion, from, to) {
+          const change = target.mode === 'insert' ? stmlSlotChange(view.state, from, to, [insert]) : { from, to, insert }
+          if (! change)
+            return
           view.dispatch({
             ... (target.mode === 'src'
-              ? replaceSrcCompletion(view.state, from, to, insert, target.tag, choice.directory, assetTag)
-              : { changes: { from, to, insert }, selection: { anchor: from + offset } }),
+              ? replaceSrcCompletion(view.state, from, to, insert, offset, target.tag, choice.directory, assetTag)
+              : { changes: change, selection: { anchor: from + offset } }),
             annotations: target.mode === 'src' && ! choice.directory && (! assetTag || assetTag === target.tag)
               ? pickedCompletion.of(completion)
               : [pickedCompletion.of(completion), isolateHistory.of('full')],
@@ -718,7 +812,7 @@ function htmlOptions(context: CompletionContext): CompletionResult | null {
         : Object.keys(archiveTags)
     return {
       from,
-      options: elementNames.map(label => ({
+      options: elementNames.filter(label => editorKind(state) !== 'legal' || isLegalTag(label)).map(label => ({
         label,
         type: 'tag',
         apply(view, completion, from, to) {
@@ -733,7 +827,10 @@ function htmlOptions(context: CompletionContext): CompletionResult | null {
   if (! tag || ! ['OpenTag', 'SelfClosingTag'].includes(tag.name))
     return null
   const name = tagName(state, tag)
-  const allowed = name && Object.hasOwn(archiveTags, name) ? archiveTags[name]?.attrs : undefined
+  const address = name && legalAddressAttribute(name)
+  const allowed = editorKind(state) === 'legal'
+    ? address ? [address] : undefined
+    : name && Object.hasOwn(archiveTags, name) ? archiveTags[name]?.attrs : undefined
   const nameNode = tag.getChild('TagName')
   if (! allowed?.length || ! nameNode || pos <= nameNode.to || ! /\s/u.test(state.sliceDoc(nameNode.to, nameNode.to + 1)))
     return null
@@ -831,12 +928,12 @@ function suppressionTarget(context: CompletionContext) {
   const from = pos - prefix.length
   const to = pos + suffix.length
   const otherCodes = [state.sliceDoc(directiveEnd, from).trim(), after.slice(suffix.length).trim()].join(' ').trim()
-  if (! /^(?:[EW]\d{2}(?:\s+[EW]\d{2})*)?$/u.test(otherCodes))
+  if (! /^(?:[SL]?[EW]\d{2}(?:\s+[SL]?[EW]\d{2})*)?$/u.test(otherCodes))
     return undefined
   return { from, to, directiveEnd, query: prefix.toUpperCase(), existing: otherCodes.split(/\s+/u), insertBeforeCode: from === directiveEnd ? ' ' : '' }
 }
 
-function suppressionOptions(context: CompletionContext, options: StoryHtmlEditorOptions['completion']): CompletionResult | null {
+function suppressionOptions(context: CompletionContext, options: StmlEditorOptions['completion']): CompletionResult | null {
   const target = suppressionTarget(context)
   if (! target)
     return null
@@ -849,7 +946,7 @@ function suppressionOptions(context: CompletionContext, options: StoryHtmlEditor
   const line = state.doc.lineAt(directiveEnd)
   const candidates: Completion[] = []
   for (const { code, severity, from: issueFrom, suppressionFrom = issueFrom } of options?.diagnostics?.(state) ?? archive?.diagnostics ?? []) {
-    if (severity !== 'warning' || ! code?.startsWith('W') || ! code.startsWith(query) || excluded.has(code)
+    if (severity !== 'warning' || ! code || ! code.startsWith(query) || excluded.has(code)
       || suppressionFrom < line.from || suppressionFrom > line.to) {
       continue
     }
@@ -867,7 +964,7 @@ function suppressionOptions(context: CompletionContext, options: StoryHtmlEditor
   return candidates.length ? { from, to, options: candidates, filter: false } : null
 }
 
-function completionSource(context: CompletionContext, options: StoryHtmlEditorOptions['completion']) {
+function completionSource(context: CompletionContext, options: StmlEditorOptions['completion']) {
   const suppressions = suppressionOptions(context, options)
   if (suppressions)
     return suppressions
@@ -902,7 +999,7 @@ function completionSource(context: CompletionContext, options: StoryHtmlEditorOp
     return {
       from: header.from,
       to: header.to,
-      options: fields.map(label => ({
+      options: [... frontMatterKeys[editorKind(context.state)]].map(label => ({
         label,
         type: 'property',
         apply: header.hasColon ? label : label === 'labels' ? `labels:${context.state.lineBreak}  - ` : `${label}: `,
@@ -1537,7 +1634,8 @@ function insertOnBlankRun(tr: Transaction) {
 
   const indent = structuralIndent(layout, line.from, line.text)
   const opening = `${indent}<${tag}>`
-  const changes = [{ from: line.from, to: line.to, insert: `${opening}</${tag}>` }]
+  const trailingBreak = number === doc.lines ? state.lineBreak : ''
+  const changes = [{ from: line.from, to: line.to, insert: `${opening}</${tag}>${trailingBreak}` }]
   const clearCaretIndent = caret.number !== number && isBlank(caret.number) && caret.text.length > 0
   if (clearCaretIndent)
     changes.push({ from: caret.from, to: caret.to, insert: '' })
@@ -1681,16 +1779,18 @@ const highlightTheme = EditorView.baseTheme({
   '&dark .cm-story-html-metadata-key, &dark .cm-story-html-metadata-fence, &dark .cm-story-html-metadata-sequence': { color: '#a2bfd5' },
 })
 
-export const storyHtmlCompletionShortcut = 'Alt + /'
+export const stmlCompletionShortcut = 'Alt + /'
 
-export function storyHtmlEditor(options: StoryHtmlEditorOptions = {}): Extension {
+export function stmlEditor(options: StmlEditorOptions): Extension {
   return [
-    storyHtmlLanguage,
+    stmlLanguage,
+    archiveKind.of(options.kind),
     indentUnit.of(archiveIndentUnit),
     EditorState.tabSize.of(2),
     emphasisState,
     paragraphState,
     resourceTrigger,
+    pendingEntry,
     highlights,
     highlightTheme,
     EditorState.languageData.of((state, pos) => commentLanguageData[commentRegion(readHeaderBoundary(state), state.doc.lineAt(pos).from)]),
@@ -1722,7 +1822,7 @@ export function storyHtmlEditor(options: StoryHtmlEditorOptions = {}): Extension
     autocompletion({ ... options.completion?.menu, defaultKeymap: false, override: [context => completionSource(context, options.completion)] }),
     Prec.highest(keymap.of([
       { key: 'Alt-/', run: startCompletion, preventDefault: true },
-      ... (options.save ? [{ key: 'Mod-s', run: saveStoryHtml, preventDefault: true }] : []),
+      ... (options.save ? [{ key: 'Mod-s', run: saveStml, preventDefault: true }] : []),
       { key: 'Escape', run: closeCompletion },
       { key: 'ArrowDown', run: moveCompletionSelection(true) },
       { key: 'ArrowUp', run: moveCompletionSelection(false) },

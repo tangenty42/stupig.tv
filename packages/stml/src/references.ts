@@ -1,15 +1,18 @@
-export interface ArchiveReference {
-  scheme: 'att' | 'content'
+interface ArchiveReferenceTarget {
   target: string
   key: string
   suffix: string
 }
 
+export type ArchiveReference = ArchiveReferenceTarget & (
+  { scheme: 'att' | 'story' } | { scheme: 'legal', policyKey: string, version?: number }
+)
+
 export type ArchiveReferenceCheck = (reference: ArchiveReference, context: { tag: string, attribute: string }) => boolean | undefined
 
 export function archiveProtocol(value: string): ArchiveReference['scheme'] | undefined {
-  const scheme = /^(att|content):/i.exec(value)?.[1]?.toLowerCase()
-  if (scheme === 'att' || scheme === 'content')
+  const scheme = /^(att|story|legal):/i.exec(value)?.[1]?.toLowerCase()
+  if (scheme === 'att' || scheme === 'story' || scheme === 'legal')
     return scheme
 }
 
@@ -31,16 +34,20 @@ function attachmentSegments(target: string) {
   return target.replace(/\/$/u, '').split('/')
 }
 
+const legalTarget = /^([a-z][a-z0-9_]{1,47})(?:\/(?:latest|([1-9]\d{0,9})))?$/u
+
 export function formatArchiveReference(scheme: ArchiveReference['scheme'], target: string): string | null {
-  if (scheme === 'content')
-    return validArchiveTitle(target) ? `content://${target}` : null
+  if (scheme === 'story')
+    return validArchiveTitle(target) ? `story://${target}` : null
+  if (scheme === 'legal')
+    return parseArchiveReference(`legal://${target}`)?.target === target ? `legal://${target}` : null
   const segments = attachmentSegments(target)
   return segments.every(validArchiveAttachmentSegment) ? `att://${segments.join('/')}` : null
 }
 
 export function parseArchiveReference(value: string): ArchiveReference | null {
   const scheme = archiveProtocol(value)
-  if (scheme !== 'att' && scheme !== 'content')
+  if (! scheme)
     return null
   if (value.slice(scheme.length, scheme.length + 3) !== '://')
     return null
@@ -51,6 +58,14 @@ export function parseArchiveReference(value: string): ArchiveReference | null {
   const suffix = suffixAt < 0 ? '' : payload.slice(suffixAt)
   if (/[\s\p{Cc}\\<>]/u.test(suffix))
     return null
+
+  if (scheme === 'legal') {
+    const match = legalTarget.exec(encoded)
+    const version = match?.[2] === undefined ? undefined : Number(match[2])
+    if (! match || suffix || (version !== undefined && version > 4_294_967_295))
+      return null
+    return { scheme, target: encoded, key: `legal://${encoded}`, suffix, policyKey: match[1]!, version }
+  }
 
   let target: string
   try {
@@ -71,6 +86,16 @@ export function parseArchiveReference(value: string): ArchiveReference | null {
     return null
   }
   return { scheme, target, key: `${scheme}://${target.normalize('NFC').toLowerCase()}`, suffix }
+}
+
+/** The address is already escaped for use in a double-quoted attribute. */
+export function attachmentCardMarkup(src: string, image: boolean) {
+  return `<${image ? 'image' : 'file'}-card src="${src}" />`
+}
+
+export function attachmentGroupMarkup(items: readonly string[], carousel: boolean) {
+  const cards = items.join('')
+  return carousel && items.length > 1 ? `<carousel>${cards}</carousel>` : cards
 }
 
 export function canonicalArchiveReference(value: string): string | null {

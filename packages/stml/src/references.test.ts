@@ -9,9 +9,9 @@ test('normalizes archive targets without treating path segments as URL hosts', (
     scheme: 'att', target: '相册/Cafe\u0301.png', key: 'att://相册/café.png', suffix: '?view=#章',
   })
   assert.deepEqual(parseArchiveReference('att://相册/'), { scheme: 'att', target: '相册', key: 'att://相册', suffix: '' })
-  assert.deepEqual(parseArchiveReference('content://比赛规则#开局'), { scheme: 'content', target: '比赛规则', key: 'content://比赛规则', suffix: '#开局' })
+  assert.deepEqual(parseArchiveReference('story://比赛规则#开局'), { scheme: 'story', target: '比赛规则', key: 'story://比赛规则', suffix: '#开局' })
   assert.equal(archiveProtocol('iframe://player.bilibili.com/player.html'), undefined)
-  for (const value of ['att://', 'att:///闯入', 'att://../规则.txt', 'att://相册/%2520.png', 'att://坏/%E7', 'content://目录/标题', 'content:标题'])
+  for (const value of ['att://', 'att:///闯入', 'att://../规则.txt', 'att://相册/%2520.png', 'att://坏/%E7', 'story://目录/标题', 'story:标题'])
     assert.equal(parseArchiveReference(value), null, value)
 })
 
@@ -19,11 +19,18 @@ test('writes safe names literally and preserves reference suffixes exactly', () 
   const attachment = '相册 [新版]/Alice\'s @稿 (定稿)=`A` 👩‍🔧.png'
   const title = 'Alice\'s: [草稿]*| @队 =`A` 🎉'
   assert.equal(formatArchiveReference('att', attachment), `att://${attachment}`)
-  assert.equal(formatArchiveReference('content', title), `content://${title}`)
+  assert.equal(formatArchiveReference('story', title), `story://${title}`)
   assert.equal(parseArchiveReference(`att://${attachment}`)?.target, attachment)
-  assert.equal(parseArchiveReference(`content://${title}`)?.target, title)
+  assert.equal(parseArchiveReference(`story://${title}`)?.target, title)
   assert.equal(canonicalArchiveReference('ATT://相册%20%5B新版%5D/Alice%27s%20%40稿.png?view=%2F&sort=A#页?B'), 'att://相册 [新版]/Alice\'s @稿.png?view=%2F&sort=A#页?B')
-  assert.equal(canonicalArchiveReference('CoNtEnT://前线%20%3A%2A%7C#第%201页'), 'content://前线 :*|#第%201页')
+  assert.equal(canonicalArchiveReference('StOrY://前线%20%3A%2A%7C#第%201页'), 'story://前线 :*|#第%201页')
+})
+
+test('distinguishes current and fixed legal references and keeps them out of native links', () => {
+  assert.deepEqual(parseArchiveReference('legal://privacy'), { scheme: 'legal', target: 'privacy', key: 'legal://privacy', suffix: '', policyKey: 'privacy', version: undefined })
+  assert.equal(parseArchiveReference('legal://terms/4294967295')?.key, 'legal://terms/4294967295')
+  for (const value of ['legal://Terms', 'legal://terms/0', 'legal://terms/01', 'legal://terms/4294967296', 'legal://terms%2f1', 'legal://terms/1#top', 'content://历史档案'])
+    assert.equal(parseArchiveReference(value), null, value)
 })
 
 test('rejects names that cannot be written safely as a literal attribute or attachment path', () => {
@@ -41,22 +48,22 @@ test('rejects names that cannot be written safely as a literal attribute or atta
     assert.equal(validArchiveAttachmentSegment(segment), false, segment)
     assert.equal(formatArchiveReference('att', `相册/${segment}`), null, segment)
   }
-  for (const value of ['att://相册%2F规则.txt', 'att://相册/规则%5C稿.txt', 'att://规则%252Etxt', 'content://规%26则', 'content://规%23则', 'content://规则%20', 'content://规则?view=1 2']) {
+  for (const value of ['att://相册%2F规则.txt', 'att://相册/规则%5C稿.txt', 'att://规则%252Etxt', 'story://规%26则', 'story://规%23则', 'story://规则%20', 'story://规则?view=1 2']) {
     assert.equal(canonicalArchiveReference(value), null, value)
   }
 })
 
 test('known missing targets produce range-accurate warnings without blocking public projection', () => {
-  const source = '---\ntitle: 规则\ncover: att://不存在.png\n---\n<p><link-card src="content://规则&#x4E66;">规则书</link-card> <file-card src="att://示例.txt" /></p>'
+  const source = '---\ntitle: 规则\ncover: att://不存在.png\n---\n<p><link-card src="story://规则&#x4E66;">规则书</link-card> <file-card src="att://示例.txt" /></p>'
   const document = parseArchive(source, {
     checkReference(reference, { tag }) {
-      return tag === 'front-matter' || reference.scheme === 'content' ? false : undefined
+      return tag === 'front-matter' || reference.scheme === 'story' ? false : undefined
     },
   })
   const references = document.diagnostics.filter(issue => issue.source === 'reference')
   assert.deepEqual(references.map(issue => [source.slice(issue.from, issue.to), issue.severity]), [
     ['att://不存在.png', 'warning'],
-    ['content://规则&#x4E66;', 'warning'],
+    ['story://规则&#x4E66;', 'warning'],
   ])
   assert.ok(publicArchive(document))
 })

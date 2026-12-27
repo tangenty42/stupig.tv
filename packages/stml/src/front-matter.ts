@@ -3,6 +3,7 @@ import type { ArchiveDiagnostic, SourceRange } from './core.ts'
 import type { ArchiveDiagnosticCode } from './lint-codes.ts'
 import { CST, isAlias, isMap, isScalar, isSeq, Lexer, parseDocument } from 'yaml'
 import { isRetiredArchiveLabel } from './labels.ts'
+import { archiveLintSeverity } from './lint-codes.ts'
 
 export interface FrontMatterBoundary {
   status: 'complete' | 'missing' | 'unclosed'
@@ -18,6 +19,7 @@ type ScalarStyle = 'plain' | 'single' | 'double' | 'block'
 export interface FrontMatterScalar extends SourceRange {
   value: string
   style: ScalarStyle
+  blockContent?: SourceRange
 }
 
 export interface FrontMatterField extends SourceRange {
@@ -30,6 +32,14 @@ export interface FrontMatterField extends SourceRange {
   style?: ScalarStyle
   blockContent?: SourceRange
   items?: readonly FrontMatterScalar[]
+  entries?: readonly (FrontMatterScalar & { name: string, nameFrom: number, nameTo: number })[]
+}
+
+export type ArchiveKind = 'story' | 'legal'
+
+export const frontMatterKeys = {
+  story: new Set(['title', 'labels', 'time', 'description', 'cover']),
+  legal: new Set(['title', 'description', 'summary', 'scope']),
 }
 
 export interface FrontMatter extends FrontMatterBoundary {
@@ -103,7 +113,15 @@ export function frontMatterValueRange(field: FrontMatterField): SourceRange {
   return field.blockContent ?? { from: field.valueFrom, to: field.valueTo }
 }
 
-export function splitFrontMatter(source: string, lintFormatting = true): FrontMatter {
+/** Highlight the address inside YAML quotes. Replacements still need the entire scalar. */
+export function frontMatterAddressRange(field: FrontMatterField): SourceRange {
+  const range = frontMatterValueRange(field)
+  return (field.style === 'single' || field.style === 'double') && range.to - range.from >= 2
+    ? { from: range.from + 1, to: range.to - 1 }
+    : range
+}
+
+export function splitFrontMatter(source: string, lintFormatting = true, kind: ArchiveKind = 'story'): FrontMatter {
   const boundary = scanFrontMatter(source)
   const { status, headerFrom, yamlFrom, yamlTo } = boundary
   const fields: FrontMatterField[] = []
@@ -112,7 +130,7 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
   const result = { ... boundary, fields, diagnostics, literalRanges }
 
   function report(range: SourceRange, code: ArchiveDiagnosticCode, message: string, fix?: ArchiveDiagnostic['fix']) {
-    const severity = code.startsWith('W') ? 'warning' : 'error'
+    const severity = archiveLintSeverity(code)
     const diagnostic: ArchiveDiagnostic = { from: range.from, to: range.to, source: 'front-matter', code, message, severity }
     if (fix)
       diagnostic.fix = fix
@@ -120,7 +138,7 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
   }
 
   if (status === 'missing') {
-    report({ from: 0, to: lineAt(source, 0).to }, 'E02', '档案开头需要由 --- 包住的 Front Matter')
+    report({ from: 0, to: lineAt(source, 0).to }, 'E02', '文档开头需要由 --- 包住的 Front Matter')
     return result
   }
   if (status === 'unclosed')
@@ -187,10 +205,28 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
       report(range, code, message)
       return
     }
+    // YAML can decode a lone surrogate escape that MySQL cannot store in JSON metadata.
+    if (/\p{Cs}/u.test(node.value)) {
+      report(range, 'E06', 'YAML 字符串中的 Unicode 代理项必须成对出现')
+      return
+    }
     const style = styleOf(node)
     if (style === 'block' || /[\r\n]/u.test(source.slice(range.from, range.to)))
       literalRanges.push(range)
-    return { ... range, value: node.value, style }
+    const scalar: FrontMatterScalar = { ... range, value: node.value, style }
+    if (style === 'block' && node.srcToken?.type === 'block-scalar') {
+      const block = node.srcToken
+      const newline = block.props.find((token): token is CST.SourceToken => token.type === 'newline')
+      const trimmedStart = block.source.trimStart()
+      if (newline && trimmedStart) {
+        const start = yamlFrom + newline.offset + newline.source.length
+        scalar.blockContent = {
+          from: start + block.source.length - trimmedStart.length,
+          to: start + block.source.trimEnd().length,
+        }
+      }
+    }
+    return scalar
   }
 
   unsupported(contents, rangeOf(contents.range))
@@ -212,11 +248,24 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
     }
     fields.push(field)
 
-    if (name.value === 'labels') {
+    if (kind === 'legal' && name.value === 'scope') {
+      if (value && unsupported(value, valueRange, srcToken?.sep))
+        continue
+      if (! isMap(value)) {
+        report(valueRange, 'LE02', 'scope 需填写 YAML 字段映射')
+        continue
+      }
+      field.entries = value.items.flatMap((entry) => {
+        const name = readString(entry.key, entry.key ? rangeOf(entry.key.range) : valueRange, 'E11', '范围字段名必须是字符串', entry.srcToken?.start)
+        const text = readString(entry.value, entry.value ? rangeOf(entry.value.range) : name ?? valueRange, 'LE02', '范围字段需填写 YAML 字符串', entry.srcToken?.sep)
+        return name && text ? [{ ... text, name: name.value, nameFrom: name.from, nameTo: name.to }] : []
+      })
+    }
+    else if (kind === 'story' && name.value === 'labels') {
       if (value && unsupported(value, valueRange, srcToken?.sep))
         continue
       if (! isSeq(value) || (value.flow && value.items.length > 0)) {
-        report(valueRange, 'E12', 'labels 需用 YAML 列表逐行填写标签')
+        report(valueRange, 'SE02', 'labels 需用 YAML 列表逐行填写标签')
         continue
       }
 
@@ -231,23 +280,23 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
         if (lintFormatting && marker && marker.indent !== indent)
           indentationIssues.push(rangeOf([marker.offset - marker.indent, marker.offset + 1]))
         const itemRange = range.from === range.to && marker ? rangeOf([marker.offset, marker.offset + 1]) : range
-        const label = readString(item, itemRange, 'E13', '标签必须是非空字符串', tokens[index]?.start)
+        const label = readString(item, itemRange, 'SE03', '标签必须是非空字符串', tokens[index]?.start)
         if (! label)
           continue
         items.push(label)
         const from = marker ? yamlFrom + marker.offset : range.from
         if (label.style === 'block' || /[\r\n]/u.test(source.slice(from, range.to)) || /[\p{Cc}\u2028\u2029]/u.test(label.value)) {
-          report(range, 'E14', '每个标签必须写在一行内')
+          report(range, 'SE04', '每个标签必须写在一行内')
           continue
         }
         if (! label.value || label.value !== label.value.trim()) {
-          report(range, 'E15', '标签不能为空，首尾不能有空白')
+          report(range, 'SE05', '标签不能为空，首尾不能有空白')
           continue
         }
         if (isRetiredArchiveLabel(label.value))
-          report(range, 'E16', '特殊标签格式无效')
+          report(range, 'SE06', '特殊标签格式无效')
         if (seen.has(label.value))
-          report(range, 'W02', '标签有重复项')
+          report(range, 'SW01', '标签有重复项')
         seen.add(label.value)
       }
       // YAML requires the whole sequence to keep the same indentation.
@@ -255,26 +304,16 @@ export function splitFrontMatter(source: string, lintFormatting = true): FrontMa
         ? indentationIssues.map(({ from, to }) => ({ from, to: to - 1, insert: ' '.repeat(indent) }))
         : undefined
       for (const [index, range] of indentationIssues.entries())
-        report(range, 'W03', '标签列表项应缩进两个空格', index === 0 ? fix : undefined)
+        report(range, 'SW02', '标签列表项应缩进两个空格', index === 0 ? fix : undefined)
       field.items = items
       field.value = items.map(item => item.value)
     }
-    else if (['title', 'time', 'desc', 'cover'].includes(name.value)) {
+    else if (frontMatterKeys[kind].has(field.name)) {
       const scalar = readString(value, valueRange, 'E17', `${name.value} 需填写 YAML 字符串`, srcToken?.sep)
       field.value = scalar?.value
       field.style = scalar?.style
-      if (scalar?.style === 'block' && value?.srcToken?.type === 'block-scalar') {
-        const block = value.srcToken
-        const newline = block.props.find((token): token is CST.SourceToken => token.type === 'newline')
-        const trimmedStart = block.source.trimStart()
-        if (newline && trimmedStart) {
-          const start = yamlFrom + newline.offset + newline.source.length
-          field.blockContent = {
-            from: start + block.source.length - trimmedStart.length,
-            to: start + block.source.trimEnd().length,
-          }
-        }
-      }
+      if (scalar?.blockContent)
+        field.blockContent = scalar.blockContent
     }
   }
 

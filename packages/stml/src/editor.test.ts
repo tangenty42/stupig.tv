@@ -1,33 +1,38 @@
 import type { EditorView as EditorViewType } from '@codemirror/view'
-import type { StoryHtmlEditorOptions } from './editor.ts'
+import type { StmlEditorOptions } from './editor.ts'
 import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test -- The standalone package runs these tests with Node.
 import { test } from 'node:test'
 import { history, undo } from '@codemirror/commands'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { publicArchive } from './core.ts'
-import { readArchive, saveStoryHtml, storyHtmlEditor } from './editor.ts'
+import { readArchive, saveStml, stmlEditor } from './editor.ts'
 
 const header = '---\ntitle: 测试档案\n---\n\n'
 
-function readParsedArchive(state: EditorState) {
-  // A state-only test has no editor view to resume an interrupted parse.
-  assert.ok(ensureSyntaxTree(state, state.doc.length, 500))
-  return readArchive(state)
+function parsedState(state: EditorState) {
+  // There is no EditorView to resume a time-sliced parse or publish its tree.
+  const tree = ensureSyntaxTree(state, state.doc.length, 500)
+  assert.ok(tree)
+  return tree === syntaxTree(state) ? state : state.update({}).state
 }
 
-function editor(body: string, from = body.length, to = from, options?: StoryHtmlEditorOptions) {
-  let state = EditorState.create({
+function createTestState(config: Parameters<typeof EditorState.create>[0]) {
+  return parsedState(EditorState.create(config))
+}
+
+function editor(body: string, from = body.length, to = from, options?: Omit<StmlEditorOptions, 'kind'>) {
+  let state = createTestState({
     doc: header + body,
     selection: EditorSelection.range(header.length + from, header.length + to),
-    extensions: [storyHtmlEditor(options), history()],
+    extensions: [stmlEditor({ kind: 'story', ... options }), history()],
   })
   const view = {
     get state() { return state },
     dispatch(tr: Transaction | Parameters<EditorState['update']>[0]) {
-      state = tr instanceof Transaction ? tr.state : state.update(tr).state
+      state = parsedState(tr instanceof Transaction ? tr.state : state.update(tr).state)
     },
   } as EditorViewType
   return {
@@ -89,7 +94,7 @@ test('save writes the formatted source once and separates the fix from previous 
   const caret = body.indexOf('终')
   const e = editor(body, caret, caret, { save: { write: (source, fixes) => saves.push({ source, fixes }) } })
   e.type('始')
-  const eof = readParsedArchive(e.view.state)?.diagnostics.find(issue => issue.code === 'W46')
+  const eof = readArchive(e.view.state)?.diagnostics.find(issue => issue.code === 'W46')
   assert.equal(eof?.from, e.view.state.doc.length)
   assert.equal(e.key('Mod-s'), true)
   const formatted = '<p>甲 乙</p>\n\n<p>开 <strong>始终</strong> 尾</p>\n\n<p><span>one</span> two</p>\n'
@@ -110,9 +115,9 @@ test('save stops at structural errors and leaves clean saves outside undo histor
   const save = { save: {
     write: (source, fixes) => saves.push({ source, fixes }),
     onInvalid: () => { invalid ++ },
-  } } satisfies StoryHtmlEditorOptions
+  } } satisfies Omit<StmlEditorOptions, 'kind'>
   const broken = editor('<good>机密内容  ', undefined, undefined, save)
-  assert.equal(saveStoryHtml(broken.view), true)
+  assert.equal(saveStml(broken.view), true)
   assert.equal(broken.text(), '<good>机密内容  ')
   assert.deepEqual(saves, [])
   assert.equal(invalid, 1)
@@ -120,7 +125,7 @@ test('save stops at structural errors and leaves clean saves outside undo histor
 
   const body = '<p>完整。</p>\n'
   const clean = editor(body, undefined, undefined, save)
-  assert.equal(saveStoryHtml(clean.view), true)
+  assert.equal(saveStml(clean.view), true)
   assert.deepEqual(saves, [{ source: header + body, fixes: 0 }])
   assert.equal(undo(clean.view), false)
 })
@@ -138,7 +143,7 @@ test('save writes paragraph repairs in one undo step and still accepts unresolve
   const view = editor(body, 1, 1, { save: { write: source => saved.push(source) } })
   assert.equal(view.key('Mod-s'), true)
   assert.deepEqual(saved, [`${header}<p>甲 <em>乙</em></p>\n\n<p>丙</p>\n\n<p>${cards}</p>\n\n<div class="whitespace-pre"><p>正文</p></div>\n\n${formattedCarousel}\n\n${privateCarousel}\n`])
-  assert.deepEqual(readParsedArchive(view.view.state)?.diagnostics.map(issue => issue.code), ['W47', 'W47', 'W47'])
+  assert.deepEqual(readArchive(view.view.state)?.diagnostics.map(issue => issue.code), ['SW05', 'SW05', 'SW05'])
   assert.equal(undo(view.view), true)
   assert.equal(view.text(), body)
 })
@@ -160,16 +165,16 @@ test('save normalizes either code-block layout in one undoable change', () => {
 
 test('save maps edits to CodeMirror document offsets and retains the configured CRLF separator', () => {
   const values: string[] = []
-  let state = EditorState.create({
+  let state = createTestState({
     doc: `${header}<p>甲</p>  \n<p>乙 <file-card src="att://记录.txt"/> 丙</p>\n\n`.replaceAll('\n', '\r\n'),
-    extensions: [EditorState.lineSeparator.of('\r\n'), storyHtmlEditor({ save: { write: source => values.push(source) } }), history()],
+    extensions: [EditorState.lineSeparator.of('\r\n'), stmlEditor({ kind: 'story', save: { write: source => values.push(source) } }), history()],
   })
   const original = state.sliceDoc()
   const view = {
     get state() { return state },
-    dispatch(transaction: Transaction) { state = transaction.state },
+    dispatch(transaction: Transaction) { state = parsedState(transaction.state) },
   } as EditorViewType
-  const diagnostics = readParsedArchive(state)?.diagnostics ?? []
+  const diagnostics = readArchive(state)?.diagnostics ?? []
   const [issue] = diagnostics
   assert.ok(issue)
   assert.equal(state.doc.sliceString(issue.from, issue.to), '  ')
@@ -177,7 +182,7 @@ test('save maps edits to CodeMirror document offsets and retains the configured 
   assert.ok(extra)
   assert.equal(state.doc.lineAt(extra.from).number, 8)
   assert.equal(extra.to, extra.from)
-  assert.equal(saveStoryHtml(view), true)
+  assert.equal(saveStml(view), true)
   const expected = `${header}<p>甲</p>\n\n<p>乙 <file-card src="att://记录.txt" /> 丙</p>\n`.replaceAll('\n', '\r\n')
   assert.deepEqual(values, [expected])
   assert.equal(state.sliceDoc(), expected)
@@ -209,8 +214,8 @@ test('Tab and Shift-Tab indent the current or selected source lines by two space
 
 test('parsed editor diagnostics are cached separately for different reference checks on the same document', () => {
   const doc = Text.of(`${header}<p><file-card src="att://计分表.txt" /></p>\n`.split('\n'))
-  const missing = EditorState.create({ doc, extensions: storyHtmlEditor({ checkReference: () => false }) })
-  const present = EditorState.create({ doc, extensions: storyHtmlEditor({ checkReference: () => true }) })
+  const missing = createTestState({ doc, extensions: stmlEditor({ kind: 'story', checkReference: () => false }) })
+  const present = createTestState({ doc, extensions: stmlEditor({ kind: 'story', checkReference: () => true }) })
   assert.equal(missing.doc, present.doc)
   assert.equal(readArchive(missing)?.diagnostics.filter(issue => issue.source === 'reference' && issue.severity === 'warning').length, 1)
   assert.deepEqual(readArchive(present)?.diagnostics, [])
@@ -590,7 +595,7 @@ test('comment completion leaves YAML, attributes, existing comments and literal 
   }
 
   const yaml = editor('')
-  const left = '---\ntitle: 测试档案\ndesc: <!-'
+  const left = '---\ntitle: 测试档案\ndescription: <!-'
   const right = '\n---\n正文'
   yaml.view.dispatch({ changes: { from: 0, to: header.length, insert: left + right }, selection: { anchor: left.length } })
   yaml.type('-')
@@ -602,12 +607,13 @@ test('second Enter inserts on a new line and undo leaves the first Enter', () =>
   assert.equal(e.key('Enter'), true)
   assert.equal(e.text(), '<p>上一段</p>\n')
   assert.equal(e.key('Enter'), true)
-  assert.equal(e.text(), '<p>上一段</p>\n\n<p></p>')
+  assert.equal(e.text(), '<p>上一段</p>\n\n<p></p>\n')
   assert.deepEqual(e.selection(), [15, 15])
   assert.equal(undo(e.view), true)
   assert.equal(e.text(), '<p>上一段</p>\n')
   assert.equal(e.key('Enter'), true)
-  assert.equal(e.text(), '<p>上一段</p>\n\n<p></p>')
+  assert.equal(e.text(), '<p>上一段</p>\n\n<p></p>\n')
+  checkStructuredEnter('<p><image-card src="" /></p>\n|', '<p><image-card src="" /></p>\n\n<p>|</p>\n')
 })
 
 test('two blank lines wait before a same-level sibling and the third fills the middle', () => {
@@ -846,7 +852,7 @@ test('splits the nearest paragraph within a list item and uses plain Enter insid
 test('Enter counts pre-existing blanks and uses ordinary newline in phrasing contexts', () => {
   const existing = editor('<p>上一段</p>\n')
   existing.key('Enter')
-  assert.equal(existing.text(), '<p>上一段</p>\n\n<p></p>')
+  assert.equal(existing.text(), '<p>上一段</p>\n\n<p></p>\n')
   const body = '<p><good>机密\n</good></p>'
   const enclosed = editor(body, body.indexOf('\n'))
   enclosed.key('Enter')
@@ -873,27 +879,27 @@ test('linked editing uses exact pairs and pauses when the full body is mismatche
 })
 
 test('front matter is parsed apart from the HTML body and diagnostics keep document offsets', () => {
-  const state = EditorState.create({
-    doc: '---\ntitle: 测试档案\n# <good>\ndesc: |-\n  练习记录\n  ---\nlabels:\n  - /置顶\n  - 夜间记录\n---\n<p>正文</p>',
-    extensions: storyHtmlEditor(),
+  const state = createTestState({
+    doc: '---\ntitle: 测试档案\n# <good>\ndescription: |-\n  练习记录\n  ---\nlabels:\n  - /置顶\n  - 夜间记录\n---\n<p>正文</p>',
+    extensions: stmlEditor({ kind: 'story' }),
   })
   const archive = readArchive(state)
   assert.equal(archive?.structureValid, true)
   assert.deepEqual(archive?.meta?.labels, ['/置顶', '夜间记录'])
-  assert.equal(archive?.meta?.desc, '练习记录\n---')
+  assert.equal(archive?.meta?.description, '练习记录\n---')
   assert.equal(archive?.nodes.length, 1)
   assert.equal(archive?.nodes[0]?.from, state.sliceDoc().indexOf('<p>'))
 })
 
 function commentEditor(source: string, selection: EditorSelection) {
-  let state = EditorState.create({
+  let state = createTestState({
     doc: source,
     selection,
-    extensions: [storyHtmlEditor(), EditorState.allowMultipleSelections.of(true)],
+    extensions: [stmlEditor({ kind: 'story' }), EditorState.allowMultipleSelections.of(true)],
   })
   const view = {
     get state() { return state },
-    dispatch(transaction: Transaction) { state = transaction.state },
+    dispatch(transaction: Transaction) { state = parsedState(transaction.state) },
   } as EditorViewType
   return {
     text: () => state.sliceDoc(),
@@ -941,7 +947,7 @@ test('retired Alt-Shift-A binding does not comment selected HTML', () => {
 })
 
 test('YAML commenting treats a multiline scalar field as a unit', () => {
-  for (const field of ['desc: |-\n  练习记录\n  后续安排', 'desc: "练习记录\n  后续安排"']) {
+  for (const field of ['description: |-\n  练习记录\n  后续安排', 'description: "练习记录\n  后续安排"']) {
     const source = `---\ntitle: 测试档案\n${field}\n---\n<p>正文</p>`
     const start = source.indexOf(field)
     const lastLine = start + field.lastIndexOf('\n') + 1
@@ -969,10 +975,10 @@ test('Enter continues the YAML labels list without applying HTML structure edits
   const source = '---\ntitle: 测试档案\nlabels:\n  - /置顶 # 保留评论\n---\n<p>正文</p>'
   for (const line of ['labels:', '  - /置顶 # 保留评论']) {
     const pos = source.indexOf(line) + line.length
-    let state = EditorState.create({ doc: source, selection: { anchor: pos }, extensions: storyHtmlEditor() })
+    let state = createTestState({ doc: source, selection: { anchor: pos }, extensions: stmlEditor({ kind: 'story' }) })
     const view = {
       get state() { return state },
-      dispatch(transaction: Parameters<EditorState['update']>[0]) { state = state.update(transaction).state },
+      dispatch(transaction: Parameters<EditorState['update']>[0]) { state = parsedState(state.update(transaction).state) },
     } as EditorViewType
     assert.ok(state.facet(keymap).flat().some(binding => binding.key === 'Enter' && binding.run?.(view)))
     assert.equal(state.sliceDoc(), `${source.slice(0, pos)}\n  - ${source.slice(pos)}`)

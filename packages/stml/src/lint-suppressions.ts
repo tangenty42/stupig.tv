@@ -4,11 +4,15 @@ import type { FrontMatterBoundary } from './front-matter.ts'
 import type { ArchiveDiagnosticCode } from './lint-codes.ts'
 import { archiveHtmlParser } from './core.ts'
 import { yamlComments } from './front-matter.ts'
-import { archiveLintRules } from './lint-codes.ts'
+import { archiveLintRules, archiveLintSeverity } from './lint-codes.ts'
 import { literalTags } from './source-format.ts'
 import { sourceLines } from './source-indent.ts'
 
-const directive = /^suppress:\s*([EW]\d{2}(?:\s+[EW]\d{2})*)$/u
+const directive = /^suppress:\s*([SL]?[EW]\d{2}(?:\s+[SL]?[EW]\d{2})*)$/u
+// Old comments remain valid without rewriting saved documents.
+const legacyWarnings = new Map<string, ArchiveDiagnosticCode>([
+  ['W02', 'SW01'], ['W03', 'SW02'], ['W04', 'SW03'], ['W09', 'SW04'], ['W47', 'SW05'],
+])
 export const suppressionPrefix = /^\s*suppress:/u
 
 /** Looks up the warning codes suppressed on the source line containing an offset. */
@@ -32,9 +36,10 @@ export function archiveSuppressions(source: string, frontMatter: FrontMatterBoun
       return
     const line = lineIndexAt(from + comment.length - comment.trimStart().length)
     const codes = byLine.get(line) ?? new Set<ArchiveDiagnosticCode>()
-    for (const code of list.split(/\s+/u)) {
-      if (code.startsWith('W') && Object.hasOwn(archiveLintRules, code))
-        codes.add(code as ArchiveDiagnosticCode)
+    for (const token of list.split(/\s+/u)) {
+      const code = legacyWarnings.get(token) ?? token as ArchiveDiagnosticCode
+      if (Object.hasOwn(archiveLintRules, code) && archiveLintSeverity(code) === 'warning')
+        codes.add(code)
     }
     if (codes.size)
       byLine.set(line, codes)

@@ -3,9 +3,12 @@ import { lintBlockSpacing } from './block-spacing-lint.ts'
 import { lintCardSlots } from './card-slot.ts'
 import { carouselFormatting } from './carousel-format.ts'
 import { archiveHtmlParser, parseArchive, scanFrontMatter } from './core.ts'
+import { parseDisplayReference, parseIdReference } from './id-references.ts'
 import { editorSpacingDiagnostics } from './inline-spacing.ts'
 import { archiveSuppressions, isArchiveWarningSuppressed } from './lint-suppressions.ts'
 import { lintBareParagraphs } from './paragraph-lint.ts'
+import { referenceOccurrences } from './reference-occurrences.ts'
+import { lintResourceQueries } from './resource-query.ts'
 import { sourceLines } from './source-indent.ts'
 import { lintTagSyntax } from './tag-syntax-lint.ts'
 
@@ -112,8 +115,19 @@ export function parseArchiveForEditor(source: string, options: Parameters<typeof
   // rule owns those same lines when they are part of the Front Matter layout.
   const coveredBlankLines = new Set(headerLayout.map(issue => issue.from))
   const removedFinalBlankLines = finalBlankLine?.code === 'W17' ? finalBlankLine.fix?.[0] : undefined
-  const ordered = [... presentation, ... headerLayout, ... (finalBlankLine ? [finalBlankLine] : [])].sort((left, right) => left.from - right.from || left.to - right.to)
-  const carouselGaps = ordered.filter(issue => issue.code === 'W47' && ! isArchiveWarningSuppressed(suppressions, issue))
+  const fixed: ArchiveDiagnostic[] = []
+  if (options.kind === 'legal' && /legal(?:-id)?:\/\//iu.test(source)) {
+    for (const { destination, value } of referenceOccurrences(source, archive)) {
+      const ref = parseIdReference(destination) ?? parseDisplayReference(destination)
+      if (ref?.scheme === 'legal' && ref.version !== undefined) {
+        fixed.push({ ... value, code: 'W48', severity: 'warning', source: 'reference',
+          message: `此链接固定指向协议第 ${ref.version} 版，请检查版号是否正确` })
+      }
+    }
+  }
+  const queries = lintResourceQueries(source, archive.nodes, options.kind)
+  const ordered = [... presentation, ... fixed, ... queries, ... headerLayout, ... (finalBlankLine ? [finalBlankLine] : [])].sort((left, right) => left.from - right.from || left.to - right.to)
+  const carouselGaps = ordered.filter(issue => issue.code === 'SW05' && ! isArchiveWarningSuppressed(suppressions, issue))
   let gapIndex = 0
   const diagnostics = ordered.filter((issue) => {
     if (issue.code === 'W17' && coveredBlankLines.has(issue.from))

@@ -15,6 +15,8 @@ interface ArchiveFormatPlan {
   valid: boolean
 }
 
+type FormatOptions = Pick<NonNullable<Parameters<typeof parseArchiveForEditor>[1]>, 'kind' | 'checkReference'>
+
 const layoutWhitespace = /^[ \t\f\r\n]*$/u
 const horizontalPadding = /^[ \t]+$/u
 const trialHeader = '---\ntitle: Format\n---\n'
@@ -96,8 +98,8 @@ function collectFixes(source: string, archive: ArchiveDocument) {
     }
     if (! issue.fix?.length)
       continue
-    // The first W03 carries the fix for every list item. YAML requires a common indentation.
-    if (issue.code === 'W03' && issue.fix.some(({ from }) => archive.suppressions?.(from)?.has('W03')))
+    // The first SW02 carries the fix for every list item. YAML requires a common indentation.
+    if (issue.code === 'SW02' && issue.fix.some(({ from }) => archive.suppressions?.(from)?.has('SW02')))
       continue
     const compactSlot = 'compactCardSlot' in issue && issue.compactCardSlot === true
     const edits = issue.fix.toSorted((a, b) => a.from - b.from || a.to - b.to)
@@ -199,7 +201,7 @@ function paragraphContents(nodes: readonly ArchiveNode[], added = new Map<number
   return result
 }
 
-function wrapBareParagraphs(source: string, archive: ArchiveDocument) {
+function wrapBareParagraphs(source: string, archive: ArchiveDocument, options: FormatOptions) {
   const candidates = nonOverlapping(archive.diagnostics.flatMap((issue) => {
     if (isArchiveWarningSuppressed(archive.suppressions, issue))
       return []
@@ -234,7 +236,7 @@ function wrapBareParagraphs(source: string, archive: ArchiveDocument) {
       edits.push(opener, closer)
     }
     const text = applyEdits(source, edits)
-    const next = parseArchiveForEditor(text)
+    const next = parseArchiveForEditor(text, options)
     if (canSave(next) && keepsSuppressions(archive, next, edits)) {
       // Only the exact paragraph ranges introduced by this pass are transparent.
       const nodes = paragraphContents(next.nodes, added)
@@ -249,7 +251,7 @@ function wrapBareParagraphs(source: string, archive: ArchiveDocument) {
   return tryWrap(candidates)
 }
 
-function independentLayoutCandidates(source: string, archive: ArchiveDocument, candidates: readonly ArchiveSourceEdit[][], includeGaps: boolean) {
+function independentLayoutCandidates(source: string, archive: ArchiveDocument, candidates: readonly ArchiveSourceEdit[][], includeGaps: boolean, options: FormatOptions) {
   const selected: ArchiveSourceEdit[][] = []
   let index = 0
   for (const node of archive.nodes) {
@@ -269,7 +271,7 @@ function independentLayoutCandidates(source: string, archive: ArchiveDocument, c
     const edits = group.flat().sort((left, right) => left.from - right.from)
       .map(({ from, to, insert }) => ({ from: from - node.from, to: to - node.from, insert }))
     const trialSource = trialHeader + applyEdits(source.slice(node.from, node.to), edits)
-    const trial = parseArchive(trialSource, { lintFormatting: false })
+    const trial = parseArchive(trialSource, { ... options, lintFormatting: false })
     if (canSave(trial) && formatLayoutKey(trial.nodes, trialSource) === formatLayoutKey([node], source))
       selected.push(... group)
   }
@@ -278,7 +280,7 @@ function independentLayoutCandidates(source: string, archive: ArchiveDocument, c
   return selected
 }
 
-function screenBlockGaps(source: string, candidates: ArchiveSourceEdit[][], contexts: ReadonlyMap<ArchiveSourceEdit[], BlockSpacingContext>) {
+function screenBlockGaps(source: string, candidates: ArchiveSourceEdit[][], contexts: ReadonlyMap<ArchiveSourceEdit[], BlockSpacingContext>, options: FormatOptions) {
   const unchangedLayout: ArchiveSourceEdit[][] = []
   // Bound the amount of text reparsed when gaps surround large or deeply nested elements.
   let remaining = source.length * 4
@@ -306,8 +308,8 @@ function screenBlockGaps(source: string, candidates: ArchiveSourceEdit[][], cont
     const localEdits = edits.map(edit => ({ ... edit, from: edit.from + shift, to: edit.to + shift }))
     const after = applyEdits(before, localEdits)
 
-    const original = parseArchive(before, { lintFormatting: false })
-    const trial = parseArchive(after, { lintFormatting: false })
+    const original = parseArchive(before, { ... options, lintFormatting: false })
+    const trial = parseArchive(after, { ... options, lintFormatting: false })
     if (! canSave(original) || ! canSave(trial))
       return true
     if (formatLayoutKey(original.nodes, before) !== formatLayoutKey(trial.nodes, after))
@@ -319,7 +321,8 @@ function screenBlockGaps(source: string, candidates: ArchiveSourceEdit[][], cont
 }
 
 /** If provided, `archive` must describe exactly `source`. Each round uses offsets in the previous result. */
-export function planArchiveFormat(source: string, archive: ArchiveDocument = parseArchiveForEditor(source)): ArchiveFormatPlan {
+export function planArchiveFormat(source: string, initial?: ArchiveDocument, options: FormatOptions = {}): ArchiveFormatPlan {
+  let archive: ArchiveDocument = initial ?? parseArchiveForEditor(source, options)
   const rounds: ArchiveSourceEdit[][] = []
   let fixes = 0
   if (! canSave(archive))
@@ -328,7 +331,7 @@ export function planArchiveFormat(source: string, archive: ArchiveDocument = par
     archive = { ... archive, suppressions: archiveSuppressions(source, archive.frontMatter) }
 
   const seen = new Set([source])
-  const paragraphs = wrapBareParagraphs(source, archive)
+  const paragraphs = wrapBareParagraphs(source, archive, options)
   if (paragraphs) {
     source = paragraphs.source
     archive = paragraphs.archive
@@ -350,7 +353,7 @@ export function planArchiveFormat(source: string, archive: ArchiveDocument = par
     const edits = warnings.flat().sort((left, right) => left.from - right.from)
     const nextSource = applyEdits(source, edits)
     if (! seen.has(nextSource)) {
-      const next = parseArchiveForEditor(nextSource)
+      const next = parseArchiveForEditor(nextSource, options)
       if (canSave(next) && keepsSuppressions(archive, next, edits) && contentKey(next, nextSource) === expectedContent
         && (expectedLayout === undefined || formatLayoutKey(next.nodes, nextSource) === expectedLayout)) {
         return { source: nextSource, archive: next, edits, fixes: warnings.length }
@@ -373,7 +376,7 @@ export function planArchiveFormat(source: string, archive: ArchiveDocument = par
       return undefined
     // Check within each element first so a sensitive layout doesn't spend the
     // full-document budget. Gaps between elements still need the global check.
-    const independent = independentLayoutCandidates(source, archive, candidates, includeGaps)
+    const independent = independentLayoutCandidates(source, archive, candidates, includeGaps, options)
     if (independent.length && independent.length < candidates.length) {
       const batch = checkBatch(independent, budget, expectedLayout)
       if (batch)
@@ -391,7 +394,7 @@ export function planArchiveFormat(source: string, archive: ArchiveDocument = par
     const batch = checkBatch(candidates, blockSpacingBudget, layout)
     if (batch || candidates.length < 2 || blockSpacingBudget.remaining <= 0)
       return batch
-    const { possible, unchangedLayout } = screenBlockGaps(source, candidates, contexts)
+    const { possible, unchangedLayout } = screenBlockGaps(source, candidates, contexts, options)
     return (possible.length < candidates.length ? checkBatch(possible, blockSpacingBudget, layout) : undefined)
       ?? (unchangedLayout.length < possible.length ? checkBatch(unchangedLayout, blockSpacingBudget, layout) : undefined)
       ?? safeLayoutSubset(candidates, blockSpacingBudget, layout, true)

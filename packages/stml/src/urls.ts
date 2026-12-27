@@ -5,10 +5,10 @@ const httpsOnly = ['https://']
 const imageSources = ['https://', 'att://']
 const authoredForms = new Map<string, readonly string[]>([
   ['a', ['https://', '#']],
-  ['link-card', ['https://', 'att://', 'content://', '#']],
+  ['link-card', ['https://', 'att://', 'story://', 'legal://', '#']],
   ['file-card', ['att://']],
   ['image-card', imageSources],
-  ['story-card', ['content://']],
+  ['content-card', ['story://', 'legal://']],
   ['cover', imageSources],
 ])
 
@@ -26,9 +26,9 @@ export function archiveUrlForms(tag: string): readonly string[] {
   return authoredForms.get(tag) ?? httpsOnly
 }
 
-/** Check the author's address before resolving it into a browser URL such as /content/42. */
+/** Check the author's address before resolving it into a browser URL such as /story/42. */
 export function authoredArchiveUrl(value: string | undefined, tag: string): string | undefined {
-  const form = value?.match(/^(https:\/\/(?=[^/])|(?:att|content):\/\/|#)/i)?.[0].toLowerCase()
+  const form = value?.match(/^(https:\/\/(?=[^/])|(?:att|story|legal)(?:-id)?:\/\/|#)/i)?.[0].toLowerCase().replace('-id:', ':')
   return form && archiveUrlForms(tag).includes(form) ? value : undefined
 }
 

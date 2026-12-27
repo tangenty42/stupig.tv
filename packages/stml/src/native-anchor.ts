@@ -10,7 +10,7 @@ type AnchorChild = { type: 'text' | 'redacted' } | {
 
 function containsAnchor(node: AnchorChild): boolean {
   return node.type === 'element' && node.resource?.status !== 'denied'
-    && (node.tag === 'a' || node.tag === 'link-card' || node.tag === 'file-card' || node.tag === 'story-card'
+    && (node.tag === 'a' || node.tag === 'link-card' || node.tag === 'file-card' || node.tag === 'content-card'
       || node.children.some(containsAnchor))
 }
 

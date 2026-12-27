@@ -10,7 +10,7 @@ const header = '---\ntitle: 保存格式\n---\n\n'
 const attachment = `<file-card src="att://O'Neil 点名 [终稿]@赛后.txt" />`
 
 test('formats other lines while preserving same-line suppressions across formatting rounds', () => {
-  const source = `---\ntitle: 保存格式\nlabels:\n- 示例 # suppress: W03\n---\n\n裸一\n裸二\n\n裸文字<!-- suppress: W30 -->\n\n<p>🚀 <strong>保留</strong> 🚀<!-- suppress: W28 --></p>  \n\n<p>🚀 <strong>修复</strong> 🚀</p>\n`
+  const source = `---\ntitle: 保存格式\nlabels:\n- 示例 # suppress: SW02\n---\n\n裸一\n裸二\n\n裸文字<!-- suppress: W30 -->\n\n<p>🚀 <strong>保留</strong> 🚀<!-- suppress: W28 --></p>  \n\n<p>🚀 <strong>修复</strong> 🚀</p>\n`
   const expected = source
     .replace('裸一\n裸二', '<p>\n  裸一\n  裸二\n</p>')
     .replace('</p>  \n', '</p>\n')
@@ -54,7 +54,7 @@ test('can separate blocks without wrapping prose whose paragraph warning is supp
 
 test('trims continuous spaces next to comments at block and document boundaries', () => {
   const cases = [
-    '<p><link-card src="content://111" /></p>   <!-- suppress: W11 -->',
+    '<p><link-card src="story://111" /></p>   <!-- suppress: W11 -->',
     '<p>甲   <!--  注释  --></p>',
     '<!--  注释  -->   <p>甲</p>',
     '<!-- 甲 -->   <!-- 乙 -->',
@@ -77,7 +77,7 @@ test('keeps comment indentation and prose separators and uses W18 for actual lin
 })
 
 test('collapses consecutive ordinary blank lines and preserves literal blank rows', () => {
-  const frontMatter = '---\n\n\ntitle: 保存格式\ndesc: |\n  甲\n\n\n  乙\n---\n\n'
+  const frontMatter = '---\n\n\ntitle: 保存格式\ndescription: |\n  甲\n\n\n  乙\n---\n\n'
   const code = '<pre><code>\n  one\n\n\n  two\n</code></pre>'
   const comment = '<!-- 甲\n\n\n乙 -->'
   const attribute = '<p title="甲\n\n\n乙">正文</p>'
@@ -136,14 +136,14 @@ test('compacts a one-line good after inserting its outer paragraph', () => {
 })
 
 test('formats YAML line tails outside multiline scalar text without changing the description', () => {
-  const source = '---\ntitle: 档案 # 摘要  \ndesc: |-\n  保留  \n  ---\n  下一行\n---\n\n<p>甲  乙</p>\n'
+  const source = '---\ntitle: 档案 # 摘要  \ndescription: |-\n  保留  \n  ---\n  下一行\n---\n\n<p>甲  乙</p>\n'
   const archive = parseArchive(source)
-  assert.equal(archive.meta?.desc, '保留  \n---\n下一行')
+  assert.equal(archive.meta?.description, '保留  \n---\n下一行')
   const trailingSpaces = archive.diagnostics.filter(issue => issue.message === '行尾有多余空白')
   assert.deepEqual(trailingSpaces.map(issue => issue.from), [source.indexOf('  \n')])
   const plan = planArchiveFormat(source, archive)
   assert.equal(plan.source, source.replace('摘要  ', '摘要').replace('甲  乙', '甲 乙'))
-  assert.equal(parseArchive(plan.source).meta?.desc, archive.meta?.desc)
+  assert.equal(parseArchive(plan.source).meta?.description, archive.meta?.description)
 })
 
 test('trims YAML inline comment gaps while preserving scalar text, indentation and suppressions', () => {
@@ -154,7 +154,7 @@ test('trims YAML inline comment gaps while preserving scalar text, indentation a
     'labels:',
     '  - "标签   # 原文" \t  # 标签说明',
     '  - /NPC   # suppress: W29',
-    'desc: |-    # 说明',
+    'description: |-    # 说明',
     '  保留   # 字面内容',
     '---',
     '',
@@ -219,7 +219,7 @@ test('formats standalone image carousel items on separate lines only where the a
     const archive = parseArchiveForEditor(source)
     const plan = planArchiveFormat(source, archive)
 
-    assert.deepEqual(archive.diagnostics.map(issue => issue.code), ['W47', 'W47', 'W47', 'W47'])
+    assert.deepEqual(archive.diagnostics.map(issue => issue.code), ['SW05', 'SW05', 'SW05', 'SW05'])
     assert.equal(plan.source, expected)
     assert.equal(formatLayoutKey(parseArchive(plan.source).nodes, plan.source), formatLayoutKey(parseArchive(source).nodes, source))
     assert.deepEqual(parseArchiveForEditor(plan.source).diagnostics, [])
@@ -290,7 +290,7 @@ test('formats a nested carousel without changing the outer carousel’s private 
 
   assert.equal(plan.source, expected)
   assert.equal(formatLayoutKey(parseArchive(plan.source).nodes, plan.source), formatLayoutKey(parseArchive(source).nodes, source))
-  assert.deepEqual(parseArchiveForEditor(plan.source).diagnostics.map(issue => issue.code), ['W47', 'W47'])
+  assert.deepEqual(parseArchiveForEditor(plan.source).diagnostics.map(issue => issue.code), ['SW05', 'SW05'])
   assert.equal(planArchiveFormat(plan.source).fixes, 0)
 })
 
@@ -376,7 +376,7 @@ test('expands a compact caption list when the card has no explicit media label',
     ['image-card', 'att://足球01.png'],
     ['iframe-card', 'https://player.bilibili.com/player.html?bvid=BV1GJ411x7h7'],
     ['file-card', 'att://规则.txt'],
-    ['story-card', 'content://足球规则'],
+    ['content-card', 'story://足球规则'],
   ]
   for (const [tag, url] of cards) {
     const source = `${header}<div><${tag} src="${url}"><ul><li>一共六人，分两队</li><li>只用 <strong>一枚硬币</strong></li><li>先得 <code>N</code> 分</li></ul></${tag}></div>\n`
@@ -528,7 +528,7 @@ test('compacts empty card slots and keeps their authored attributes', () => {
   const cards = [
     ['file-card', 'att://说明.txt', ''],
     ['link-card', 'https://example.com', ' \t'],
-    ['story-card', 'content://相关档案', ' \t'],
+    ['content-card', 'story://相关档案', ' \t'],
     ['image-card', '/图.png', '\r\n'],
     ['iframe-card', 'https://player.bilibili.com/player.html', '\f'],
   ] as const
@@ -545,7 +545,7 @@ test('compacts empty card slots and keeps their authored attributes', () => {
 })
 
 test('preserves comments, entities, private captions and literal code in paired card slots', () => {
-  const cards = ['<file-card src="att://说明.txt"><good>私人图注</good></file-card>', '<image-card src="/图.png"><!-- 保留 --></image-card>', '<link-card src="https://example.com">&nbsp;</link-card>', '<story-card src="content://相关档案"><good>私人图注</good></story-card>']
+  const cards = ['<file-card src="att://说明.txt"><good>私人图注</good></file-card>', '<image-card src="/图.png"><!-- 保留 --></image-card>', '<link-card src="https://example.com">&nbsp;</link-card>', '<content-card src="story://相关档案"><good>私人图注</good></content-card>']
   const literal = '<p><code><image-card src="/字面.png"></image-card></code></p>'
   const source = `${header + [... cards, literal].join('\n\n')}\n`
   const archive = parseArchiveForEditor(source)
@@ -562,7 +562,7 @@ test('leaves containers with block content and compact card placements unwrapped
     '<ul>\n  <li><file-card src="att://说明.txt" /></li>\n</ul>',
   ].join('\n\n')
   const source = `${header + body}\n`
-  assert.deepEqual(parseArchiveForEditor(source).diagnostics.map(issue => issue.code), ['W47', 'W47', 'W47'])
+  assert.deepEqual(parseArchiveForEditor(source).diagnostics.map(issue => issue.code), ['SW05', 'SW05', 'SW05'])
   assert.deepEqual(planArchiveFormat(source), { source, rounds: [], fixes: 0, valid: true })
 })
 
@@ -702,11 +702,11 @@ test('removes blank lines inside the header and adds the missing blank line befo
 })
 
 test('keeps literal YAML blank lines while reducing the separator to one CRLF line', () => {
-  const scalar = 'desc: |+\r\n  上段\r\n\r\n  下段\r\n\r\n'
+  const scalar = 'description: |+\r\n  上段\r\n\r\n  下段\r\n\r\n'
   const source = `---\r\ntitle: 样例\r\n\r\n${scalar}---\r\n \t\r\n\r\n\r\n<p>正文</p>\r\n`
   const plan = planArchiveFormat(source)
   assert.equal(plan.source, `---\r\ntitle: 样例\r\n${scalar}---\r\n\r\n<p>正文</p>\r\n`)
-  assert.equal(parseArchive(plan.source).meta?.desc, parseArchive(source).meta?.desc)
+  assert.equal(parseArchive(plan.source).meta?.description, parseArchive(source).meta?.description)
   assert.equal(planArchiveFormat(plan.source).fixes, 0)
 })
 

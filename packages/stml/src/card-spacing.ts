@@ -1,7 +1,7 @@
 import type { ArchiveDiagnostic, ArchiveNode, ArchiveTagSpec } from './core.ts'
 import { literalTags } from './source-format.ts'
 
-export const cardTags = new Set(['a', 'carousel', 'file-card', 'good', 'iframe', 'iframe-card', 'image-card', 'img', 'link-card', 'story-card'])
+export const cardTags = new Set(['a', 'carousel', 'file-card', 'good', 'iframe', 'iframe-card', 'image-card', 'img', 'link-card', 'content-card'])
 export const fullwidthPunctuation = /[‘’“”·—…–・～]|(?=\p{P})[\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFF01-\uFF60]/u
 export const emoji = /^\p{RGI_Emoji}$/v
 let cached_segmenter: Intl.Segmenter | undefined
