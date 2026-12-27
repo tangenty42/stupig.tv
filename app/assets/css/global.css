@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The fading indicator already occupies the incoming block's space-y margin. */
+  [class*="space-y-"] > .loading-placeholder.loading-leave-active + :not([hidden]) {
+    margin-top: 0;
+  }
+
   .site-page-enter-active {
     transition: opacity 300ms ease-out;
   }
@@ -30,7 +35,6 @@
   --content-accent-redacted: theme('colors.sky.600');
   --image-state-duration: 450ms;
   --image-state-easing: ease;
-  --image-reveal-duration: 1400ms;
   --image-breathe-duration: 2200ms;
 }
 
@@ -117,11 +121,21 @@
 }
 
 .img-frame[data-image-loaded]:not(.iframe-frame) {
-  --image-state-duration: var(--image-reveal-duration);
   --image-state-easing: ease-in-out;
 }
 
-/* Shared by list covers, story headers and Markdown story reference cards. */
+.img-frame[data-image-loaded]:not(.iframe-frame):not([data-image-slow]) {
+  --image-state-duration: 0ms;
+}
+
+/* Keep the reserved layout during hydration and fast loads. */
+.img-frame:not([data-image-slow]):not(.iframe-frame) > .image-loading-mask,
+.img-frame:not([data-image-slow]) > .image-lqip {
+  visibility: hidden;
+  transition: none;
+}
+
+/* Shared by list covers, story headers and STML story reference cards. */
 .content-cover {
   @apply relative block w-full overflow-hidden;
 }
@@ -130,15 +144,11 @@
   @apply min-h-32;
 }
 
-.content-cover-constrained[aria-busy] {
-  @apply min-w-32;
-}
-
 .content-cover > img {
   @apply h-auto w-full;
 }
 
-/* Shared image state for story covers and Markdown images. */
+/* Shared image state for story covers and STML images. */
 .img-frame > img {
   @apply relative z-[1] block;
   opacity: 0;
@@ -162,18 +172,18 @@
   animation: none;
 }
 
-/* Markdown images are buttons, so their transition must also win over the
+/* Previewable STML images are buttons, so their transition must also win over the
    global control transition without overriding the loaded opacity. */
 html .img-frame > img[role='button'] {
   transition: opacity var(--image-opacity-duration, var(--image-state-duration)) var(--image-state-easing), filter 300ms ease;
 }
 
 .content-cover-constrained {
-  @apply mx-auto w-fit max-w-full rounded-sm;
+  height: 10rem;
 }
 
 .content-cover-constrained > img {
-  @apply max-h-60 w-auto max-w-full;
+  @apply h-full object-cover;
 }
 
 /* Older engines lose the unloaded image's HTML aspect hint with auto sizes.
@@ -183,17 +193,12 @@ html .img-frame > img[role='button'] {
   min-height: 0;
 }
 
-.content-cover-constrained[data-image-sized][aria-busy],
-.content-cover-constrained[data-image-sized][data-image-error] {
-  width: min(var(--content-image-width), calc(theme('spacing.60') * var(--content-image-ratio)));
-}
-
 .img-frame[data-image-sized][aria-busy] > img {
   @apply absolute inset-0;
 }
 
-.img-frame[data-image-sized][aria-busy]::after,
-.img-frame[data-image-sized][data-image-error]::after {
+.img-frame:not(.content-cover-constrained)[data-image-sized][aria-busy]::after,
+.img-frame:not(.content-cover-constrained)[data-image-sized][data-image-error]::after {
   content: '';
   display: block;
   padding-top: calc(100% / var(--content-image-ratio));
@@ -279,7 +284,6 @@ html .img-frame > img[role='button'] {
   transition-delay: 0s, var(--image-state-duration);
 }
 
-.img-frame[data-lqip][data-image-ready] > img,
 .img-frame[data-image-loaded] > img,
 .img-frame.iframe-frame[data-image-loaded] > iframe {
   opacity: 1;
@@ -298,12 +302,12 @@ html .img-frame > img[role='button'] {
   @apply w-64 max-w-full;
 }
 
-.content-cover:not(.content-cover-constrained):not([data-image-sized]) > .image-unavailable {
+.content-cover:not([data-image-sized]) > .image-unavailable:not(.content-placeholder) {
   @apply w-full;
 }
 
 /* Without dimensions, the icon's zero-width spacer supplies a 16:9 box. */
-.img-frame:not([data-image-sized]) > .image-unavailable:not(.content-placeholder)::before {
+.img-frame:not(.content-cover-constrained):not([data-image-sized]) > .image-unavailable:not(.content-placeholder)::before {
   content: '';
   padding-top: 56.25%;
 }
@@ -318,14 +322,13 @@ html .img-frame > img[role='button'] {
   transition-delay: 0s;
 }
 
-.img-frame[data-image-error]:not([data-image-sized]) > .image-unavailable {
+.img-frame:not(.content-cover-constrained)[data-image-error]:not([data-image-sized]) > .image-unavailable {
   @apply relative inset-x-auto inset-y-auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --image-state-duration: 0ms;
-    --image-reveal-duration: 0ms;
   }
 
   .img-frame > img,
@@ -567,30 +570,5 @@ html [role='option'] {
 
   .watermark > :not(.story-watermark-image) {
     @apply relative;
-  }
-
-  /* Rating badge palette. */
-  .rating-难评 {
-    @apply bg-slate-400 dark:bg-slate-500;
-  }
-
-  .rating-拉完了 {
-    @apply bg-gray-300 dark:bg-gray-700;
-  }
-
-  .rating-NPC {
-    @apply bg-sky-500;
-  }
-
-  .rating-人上人 {
-    @apply bg-violet-500;
-  }
-
-  .rating-顶级 {
-    @apply bg-amber-500;
-  }
-
-  .rating-夯 {
-    @apply bg-rose-500;
   }
 }

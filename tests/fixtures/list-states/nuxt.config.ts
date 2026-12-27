@@ -33,7 +33,7 @@ export default defineNuxtConfig({
       name: 'draft-list-scene',
       enforce: 'pre',
       resolveId(id) {
-        if (id.replaceAll('\\', '/').endsWith('/features/content/draft-list'))
+        if (id.replaceAll('\\', '/').endsWith('/features/content/kinds/story/draft-list'))
           return resolve(import.meta.dirname, 'app/draft-scene.ts')
       },
     }],

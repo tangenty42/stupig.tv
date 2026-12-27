@@ -4,7 +4,7 @@ import { create_story, html_document, login, ready, test } from '../support/e2e-
 test('a higher-level heading covers an exiting lower-level heading', async ({ page }) => {
   await login(page)
   const { id, title } = await create_story(page)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   const paragraphs = Array.from({ length: 30 }, (_, index) => `<p>Paragraph ${index}</p>`).join('\n\n')
   const levels = ['Third', 'Fourth', 'Fifth', 'Sixth'].map((label, index) => `<h${index + 3}>${label} level</h${index + 3}>`).join('\n\n')
@@ -12,7 +12,7 @@ test('a higher-level heading covers an exiting lower-level heading', async ({ pa
   await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).fill(html_document(title, body))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   await expect(page.getByText('档案已发布', { exact: true })).toBeVisible()
-  await page.goto(`/content/${id}`)
+  await page.goto(`/story/${id}`)
   await ready(page)
   expect(await page.locator('.story-body :is(h1,h2,h3,h4,h5,h6)').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).zIndex))).toEqual(['30', '29', '28', '27', '26', '25', '29'])
 

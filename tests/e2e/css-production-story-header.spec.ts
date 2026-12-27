@@ -23,22 +23,38 @@ test('a direct list cover waits for decoding and paints blended pixels through i
     }
   })
   const cover = Promise.withResolvers<void>()
-  const png = await sharp({ create: { width: 800, height: 320, channels: 3, background: '#165bc4' } }).png().toBuffer()
+  const png = await sharp({ create: { width: 320, height: 800, channels: 3, background: '#165bc4' } }).png().toBuffer()
   await page.route('**/api/e2e-css-image?name=lqip-cover', async (route) => {
     await cover.promise
     await route.fulfill({ contentType: 'image/png', body: png })
   })
   try {
-    await page.goto('/markdown-layout?loading=1')
+    await page.goto('/stml-layout?loading=1')
     await ready(page)
     const cover_slot = page.locator('.story-card-cover')
     const frame = cover_slot.locator('.img-frame')
     const image = frame.locator('img')
-    const layer = frame.locator('.image-lqip')
     await expect(cover_slot).not.toHaveCSS('border-top-left-radius', '0px')
     await expect(cover_slot).not.toHaveCSS('border-top-right-radius', '0px')
     await expect(cover_slot).toHaveCSS('border-bottom-left-radius', '0px')
     await expect(cover_slot).toHaveCSS('border-bottom-right-radius', '0px')
+    await expect(frame).toHaveAttribute('data-image-slow', '')
+    await expect(frame).toHaveCSS('height', '256px')
+    const card = page.locator('a.story-card').filter({ has: cover_slot })
+    await expect(card.locator('button')).toHaveCount(0)
+    await expect(card.locator('.story-card-date + .story-views')).toHaveText('浏览量17')
+    await expect(frame).toHaveCSS('mask-image', /linear-gradient.*data:image\/svg/)
+    const aligned = () => card.evaluate((root) => {
+      const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+      const center = (rect: DOMRect) => rect.left + rect.width / 2
+      const title = box('.story-card-title')
+      const badge = box('.badge')
+      const date = box('.story-card-date')
+      return badge.top < box('.story-card-cover').bottom && badge.bottom < title.top
+        && title.bottom < date.top && date.bottom < box('.story-card-desc').top
+        && Math.abs(center(title) - center(root.getBoundingClientRect())) < 1
+    })
+    await expect.poll(aligned).toBe(true)
     cover.resolve()
     await page.waitForFunction(() => (window as CoverDecodeWindow).__COVER_DECODE__?.native_ready)
     const pending = await frame.evaluate(async (element) => {
@@ -57,22 +73,12 @@ test('a direct list cover waits for decoding and paints blended pixels through i
     expect(await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.completed)).toBe(false)
     const pixel = async () => [... await sharp(await frame.screenshot({ animations: 'allow' }))
       .extract({ left: 48, top: 48, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]
-    const opaque = await pixel()
-
-    await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.release())
-    await expect(image).toHaveCSS('opacity', '1')
-    await expect(layer).toHaveCSS('opacity', '1')
-    await expect(frame).toHaveAttribute('aria-busy', 'true')
-    expect(await pixel()).toEqual(opaque)
     await frame.evaluate((element) => {
       const layer = element.querySelector('.image-lqip')!
-      const breathing = layer.getAnimations({ subtree: true }).find(animation => animation instanceof CSSAnimation && animation.animationName === 'image-placeholder-breathe')!
       const observer = new MutationObserver(() => {
         if (! element.hasAttribute('data-image-loaded'))
           return
         observer.disconnect()
-        // This fixture played the breathing animation through WAAPI, overriding the CSS pause.
-        breathing.pause()
         void getComputedStyle(layer).opacity
         for (const animation of element.getAnimations({ subtree: true })) {
           if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity') {
@@ -83,12 +89,14 @@ test('a direct list cover waits for decoding and paints blended pixels through i
         element.setAttribute('data-test-fade-paused', '')
       })
       observer.observe(element, { attributes: true, attributeFilter: ['data-image-loaded'] })
-      breathing.currentTime = 2180
-      breathing.play()
     })
+    await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.release())
     await expect(frame).toHaveAttribute('data-test-fade-paused', '')
+    await expect(image).toHaveCSS('opacity', '1')
+    await expect(image).toHaveCSS('object-fit', 'cover')
+    await expect(image).toHaveCSS('height', '256px')
     const pixels: number[][] = []
-    for (const time of [0, 700, 1400]) {
+    for (const time of [0, 225, 450]) {
       await frame.evaluate((element, time) => {
         for (const animation of element.getAnimations({ subtree: true })) {
           if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity')
@@ -123,10 +131,11 @@ test('SSR list cover hydration preserves the image, LQIP layer and active breath
     await route.continue()
   })
   try {
-    await page.goto('/markdown-layout?loading=1', { waitUntil: 'commit' })
+    await page.goto('/stml-layout?loading=1', { waitUntil: 'commit' })
     const frame = page.locator('.story-card-cover .img-frame')
     await expect(frame).toHaveAttribute('aria-busy', 'true')
     await expect(frame.locator('.image-lqip')).toHaveCount(1)
+    await expect(frame.locator('.image-loading-mask')).toHaveCSS('visibility', 'hidden')
     await expect.poll(() => frame.evaluate(element => getComputedStyle(element.querySelector('.image-lqip')!, '::before').animationName)).toBe('image-placeholder-breathe')
     const ssr = await frame.evaluateHandle((element) => {
       const image = element.querySelector('img')!
@@ -188,10 +197,10 @@ test('the rated story banner stays full width from SSR through hydration and lat
     await route.fulfill({ response: await page.request.get('/api/e2e-css-image') })
   })
   try {
-    await page.goto(`/content/${id}`, { waitUntil: 'commit' })
+    await page.goto(`/story/${id}`, { waitUntil: 'commit' })
     const band = page.locator('.story-header-band')
     await expect(band.getByRole('heading', { name: title })).toBeVisible()
-    await expect(band.locator('.story-watermark-image')).toHaveCount(0)
+    await expect(band.locator('.story-header-background, .story-watermark-tiles')).toHaveCount(0)
     const finish = await band.evaluateHandle((ssr) => {
       let failure = ''
       let frame = 0
@@ -219,11 +228,41 @@ test('the rated story banner stays full width from SSR through hydration and lat
     })
     scripts.resolve()
     await ready(page)
-    await expect(band.locator('.story-watermark-tiles')).toHaveCSS('mask-image', /url\("data:image\/svg\+xml/)
+    await expect(band.locator('.story-header-background, .story-watermark-tiles')).toHaveCount(0)
     const height_before_cover = await band.evaluate(element => element.getBoundingClientRect().height)
+    const button = band.locator('.story-cover-button')
+    await expect(button).not.toHaveClass(/\bp-button\b/)
+    await expect(button).toHaveCSS('overflow', 'visible')
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    const frame = button.locator('.content-cover-constrained')
+    const banner = frame.locator('img')
+    await expect(banner).toHaveCSS('object-fit', 'cover')
+    await expect(button).toHaveCSS('height', '160px')
+    await expect(frame).toHaveCSS('mask-image', /linear-gradient/)
+    const toolbar_masked = () => frame.evaluate((element) => {
+      const encoded = getComputedStyle(element).maskImage.match(/url\("data:image\/svg\+xml,([^"]+)"\)/)?.[1]
+      if (! encoded)
+        return false
+      const svg = decodeURIComponent(encoded)
+      const patches = Array.from(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('rect'))
+      const image = element.getBoundingClientRect()
+      const buttons = document.querySelectorAll('[aria-label="档案操作"] button')
+      return buttons.length === 2 && Array.from(buttons).every((button) => {
+        const rect = button.getBoundingClientRect()
+        return patches.some(patch =>
+          Math.abs(patch.x.baseVal.value + patch.width.baseVal.value / 2 + image.left - rect.left - rect.width / 2) < 1
+          && Math.abs(patch.y.baseVal.value + patch.height.baseVal.value / 2 + image.top - rect.top - rect.height / 2) < 1)
+      })
+    })
+    await expect.poll(toolbar_masked).toBe(true)
+    const extent = () => banner.evaluate((image) => {
+      const rect = image.getBoundingClientRect()
+      const button = image.closest('button')!.getBoundingClientRect()
+      return { top: Math.round(Math.abs(rect.top + window.scrollY)), below: Math.round(rect.bottom - button.bottom) }
+    })
+    await expect.poll(extent).toEqual({ top: 0, below: 56 })
     cover.resolve()
-    await band.locator('.story-cover-button img').evaluate((image: HTMLImageElement) => image.decode())
-    await expect.poll(() => band.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(height_before_cover + 1)
+    await banner.evaluate((image: HTMLImageElement) => image.decode())
     await band.evaluate(async (element) => {
       // ResizeObserver and the ensuing height transition start after layout.
       await new Promise(requestAnimationFrame)
@@ -233,6 +272,14 @@ test('the rated story banner stays full width from SSR through hydration and lat
         .map(animation => animation.finished.catch(() => {})))
     })
     expect(await finish.evaluate(stop => stop())).toBe('')
+    expect(await band.evaluate(element => element.getBoundingClientRect().height)).toBeCloseTo(height_before_cover, 0)
+    await page.setViewportSize({ width: 360, height: 800 })
+    await expect(button).toHaveCSS('height', '160px')
+    await expect.poll(extent).toEqual({ top: 0, below: 56 })
+    await expect(banner).toHaveCSS('width', '360px')
+    await expect.poll(toolbar_masked).toBe(true)
+    await page.getByRole('button', { name: '返回', exact: true }).click({ trial: true })
+    await page.getByRole('button', { name: '编辑', exact: true }).click({ trial: true })
   }
   finally {
     scripts.resolve()

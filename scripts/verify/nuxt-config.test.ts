@@ -63,8 +63,8 @@ describe('production SSR configuration', () => {
   it('registers the sitemap source and keeps admin and editing pages out of search', () => {
     expect(config.modules).toEqual(expect.arrayContaining(['@nuxtjs/sitemap', '@nuxtjs/robots']))
     expect(config.sitemap.sources).toContain('/api/hooks/sitemap/urls')
-    expect(config.sitemap.exclude).toEqual(['/admin/**', '/content/new/**', '/content/*/edit'])
-    expect(config.robots.disallow).toEqual(['/admin', '/content/new', '/content/*/edit'])
+    expect(config.sitemap.exclude).toEqual(['/admin/**', '/story/*/edit'])
+    expect(config.robots.disallow).toEqual(['/admin', '/story/*/edit'])
   })
 
   it('bundles Pinia so Nitro replaces its Vue compile-time flags', () => {

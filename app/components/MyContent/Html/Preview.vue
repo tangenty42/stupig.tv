@@ -1,5 +1,5 @@
 <template>
-  <div ref="body" class="story-body" :data-flow-scroll="flowSpans ? '' : undefined">
+  <div ref="body" class="story-body">
     <RenderedBody />
   </div>
   <ClientOnly>
@@ -16,18 +16,19 @@
 import type { ContentHtmlNode, ContentHtmlResource, ContentHtmlView } from '@shared/content-html-view'
 import type { ArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import type { FunctionalComponent, VNodeChild } from 'vue'
-import type { FlowScrollSpans } from '~/features/content/markdown/preview/flow-scroll-anchors'
+import type { FlowScrollSpans } from '~/features/content/stml/preview/flow-scroll-anchors'
 import { layoutCarouselItems } from '@stupig/stml/carousel-items'
 import { mediaCaptionText } from '@stupig/stml/format-layout'
 import { renderNativeAnchor } from '@stupig/stml/native-anchor'
 import { isArchiveQuoteVariant } from '@stupig/stml/quote-variants'
 import { createCommentVNode, Fragment, h, toRaw } from 'vue'
 import MyIcon from '~/components/MyIcon.vue'
-import { alert_labels } from '~/features/content/markdown/alerts'
-import { same_preview_data } from '~/features/content/markdown/preview/data-equality'
-import { flow_scroll_end, flow_scroll_start } from '~/features/content/markdown/preview/flow-scroll-anchors'
-import { compensate_section_push, layout_heading_offsets, observe_heading_layout, reset_heading_compensation } from '~/features/content/markdown/preview/sticky-headings'
-import { observe_table_widths } from '~/features/content/markdown/preview/table-widths'
+import { alert_labels } from '~/features/content/stml/alerts'
+import { carousel_snapshot_key } from '~/features/content/stml/preview/carousel'
+import { same_preview_data } from '~/features/content/stml/preview/data-equality'
+import { flow_scroll_end, flow_scroll_start } from '~/features/content/stml/preview/flow-scroll-anchors'
+import { compensate_section_push, layout_heading_offsets, observe_heading_layout, reset_heading_compensation } from '~/features/content/stml/preview/sticky-headings'
+import { observe_table_widths } from '~/features/content/stml/preview/table-widths'
 import HtmlCarousel from './Carousel.vue'
 import LinkCard from './LinkCard.vue'
 import MediaCard from './MediaCard.vue'
@@ -107,7 +108,7 @@ function has_caption(nodes: readonly ContentHtmlNode[]) {
 function has_control(nodes: readonly ContentHtmlNode[]): boolean {
   return nodes.some(node => node.type === 'element' && (
     (node.tag === 'a' && node.resource?.status !== 'denied')
-    || (['link-card', 'file-card', 'story-card', 'image-card', 'iframe-card', 'iframe'].includes(node.tag) && node.resource?.status === 'ready')
+    || (['link-card', 'file-card', 'content-card', 'image-card', 'iframe-card', 'iframe'].includes(node.tag) && node.resource?.status === 'ready')
     || ['details', 'summary', 'carousel'].includes(node.tag)
     || (['audio', 'video'].includes(node.tag) && node.attrs.controls !== undefined)
     || (node.sourceKind === 'link' && node.resource?.status === 'invalid')
@@ -119,10 +120,6 @@ function has_table(node: ContentHtmlNode): boolean {
   return node.type === 'element' && (
     node.tag === 'table' || (node.tag !== 'carousel' && node.children.some(has_table))
   )
-}
-
-function carousel_snapshot_key(node: ElementNode, path: string) {
-  return JSON.stringify([path, node], (key, value) => ['line', 'endLine', 'lqip'].includes(key) ? undefined : value)
 }
 
 function carousel_items(nodes: readonly ContentHtmlNode[], path: string): VNodeChild[] {
@@ -198,7 +195,7 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
   switch (node.tag) {
     case 'a':
       if (resource.status === 'denied')
-        return h(Placeholder, { key: path, kind: 'denied', size: 'inline', reason: 'attachment_denied' })
+        return h(Placeholder, { key: path, kind: 'denied', size: 'inline', reason: resource.reason ?? 'attachment_denied' })
       return renderNativeAnchor({ ... attrs, 'data-line': line, 'href': resource.status === 'ready' ? resource.url : undefined }, node.children,
         (child, index) => render_flow_node(child, `${path}.${index}`))
     case 'image-card':
@@ -220,14 +217,14 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
     }
     case 'link-card':
     case 'file-card':
-    case 'story-card': {
+    case 'content-card': {
       const hasContent = has_caption(node.children)
       const captioned = node.tag !== 'link-card' && hasContent
       return h(LinkCard, {
         ... attrs,
         'data-line': line,
         resource,
-        'sourceKind': node.sourceKind ?? (node.tag === 'story-card' ? 'story' : node.tag === 'file-card' ? 'file' : 'link'),
+        'sourceKind': node.sourceKind ?? (node.tag === 'content-card' ? 'story' : node.tag === 'file-card' ? 'file' : 'link'),
         'title': node.attrs.title,
         captioned,
         'nested': has_control(node.children),
@@ -242,9 +239,11 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
     case 'carousel':
       return h(HtmlCarousel, { ... attrs, block: node.block, line, endLine: props.flowSpans ? undefined : node.endLine, snapshotKey: carousel_snapshot_key(node, path) }, { default: () => carousel_items(node.children, path) })
     case 'img':
+      if (resource.status === 'pending')
+        return h(Placeholder, { ... attrs, kind: 'pending', size: 'media', reason: 'image_pending' })
       return resource.status === 'ready'
         ? h('img', { ... attrs, src: resource.url })
-        : h(Placeholder, { ... attrs, kind: resource.status === 'denied' ? 'denied' : 'failed', size: 'media', reason: resource.status === 'denied' ? 'attachment_denied' : 'image_failed' })
+        : h(Placeholder, { ... attrs, kind: resource.status === 'denied' ? 'denied' : 'failed', size: 'media', reason: resource.status === 'denied' ? resource.reason ?? 'attachment_denied' : 'image_failed' })
     case 'iframe': {
       if (resource.status !== 'ready')
         return h(Placeholder, { ... attrs, kind: 'failed', size: 'media', reason: 'embed_failed' })
@@ -344,4 +343,4 @@ watch(body_nodes, refresh_layout, { flush: 'post' })
 onBeforeUnmount(() => cleanup?.())
 </script>
 
-<style scoped src="../Markdown/story-body.css"></style>
+<style scoped src="../Stml/story-body.css"></style>

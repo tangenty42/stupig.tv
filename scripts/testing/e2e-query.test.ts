@@ -25,10 +25,10 @@ it('retries one reset connection for an idempotent persisted-state read', async 
     if (attempt === 1)
       request.socket.destroy()
     else
-      response.setHeader('content-type', 'application/json').end(JSON.stringify({ result: { data: { markdown: 'renamed reference' } } }))
+      response.setHeader('content-type', 'application/json').end(JSON.stringify({ result: { data: { html: { nodes: ['renamed reference'] } } } }))
   })
   try {
-    expect(await content_query(fixture.page, 'getStoryBody', { id: 1 })).toEqual({ markdown: 'renamed reference' })
+    expect(await content_query(fixture.page, 'getStoryBody', { id: 1 })).toEqual({ html: { nodes: ['renamed reference'] } })
     expect(fixture.calls()).toBe(2)
   }
   finally { await fixture.close() }

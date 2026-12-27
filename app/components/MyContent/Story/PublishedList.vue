@@ -34,44 +34,14 @@
         </MyBadge>
       </button>
     </div>
-    <div v-else-if="loading && ! stories" class="mb-4 flex justify-end" aria-hidden="true">
-      <Skeleton width="6rem" height="1.625rem" class="rounded-full" />
-    </div>
+    <MyLoading :active="loading && ! stories" label="正在加载已发布档案" />
+    <MyContentListLoadError v-if="! loading && ! stories" class="py-8" @retry="$emit('retry')" />
 
-    <div v-if="loading && ! stories" class="grid grid-cols-1 gap-4 sm:grid-cols-2" role="status" aria-label="正在加载已发布档案">
-      <Skeleton v-for="i in 3" :key="i" height="5.125rem" class="rounded-sm" />
-    </div>
+    <MyContentEntryWaterfall v-else-if="visible_stories.length" v-slot="{ items }" :items="visible_stories">
+      <MyContentStoryCard v-for="story in items" :key="story.id" :story="story" :active_labels="activeLabels" />
+    </MyContentEntryWaterfall>
 
-    <MyContentListLoadError v-else-if="! stories" class="py-8" @retry="$emit('retry')" />
-
-    <div v-else-if="visible_stories.length">
-      <div class="flex flex-col gap-4 sm:hidden">
-        <MyContentStoryCard
-          v-for="story in visible_stories"
-          :key="story.id"
-          :story="story"
-          :active_labels="activeLabels"
-        />
-      </div>
-      <!-- Two independent flex columns filled alternately, so the waterfall
-         reads row-major (1|2, 3|4, …) instead of CSS columns' 1|4, 2|5. -->
-      <div class="hidden items-start gap-4 sm:grid sm:grid-cols-2">
-        <div
-          v-for="(column, index) in story_columns"
-          :key="index"
-          class="flex min-w-0 flex-col gap-4"
-        >
-          <MyContentStoryCard
-            v-for="story in column"
-            :key="story.id"
-            :story="story"
-            :active_labels="activeLabels"
-          />
-        </div>
-      </div>
-    </div>
-
-    <div v-else class="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+    <div v-else-if="stories" class="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
       {{ stories.length ? '没有符合筛选条件的档案~' : '还没有档案~' }}
     </div>
   </div>
@@ -80,7 +50,7 @@
 <script setup lang="ts">
 import type { ContentStorySummary } from '@shared/types/content'
 import { story_pinned, story_rating_rank } from '@shared/types/content'
-import { visible_story_labels } from '~/features/content/story-presentation'
+import { visible_story_labels } from '~/features/content/kinds/story/story-presentation'
 
 // Filters live in the page so they survive switching to drafts and back.
 const props = defineProps<{
@@ -132,11 +102,5 @@ const visible_stories = computed(() => {
       // Ties ignore the server's updated_at order, which reference rewrites touch.
       || a.title.localeCompare(b.title, 'zh-CN'),
   )
-})
-
-const story_columns = computed(() => {
-  const columns: ContentStorySummary[][] = [[], []]
-  visible_stories.value.forEach((story, index) => columns[index % 2]!.push(story))
-  return columns
 })
 </script>

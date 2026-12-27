@@ -84,7 +84,7 @@ test('OTP send button stays flush with the input in both themes and cooldown sta
   })
 
   await page.setViewportSize({ width: 320, height: 720 })
-  await page.goto('/content')
+  await page.goto('/story')
   await ready(page)
   const initial_dark = await page.locator('html').evaluate(node => node.classList.contains('dark'))
   for (const dark of [initial_dark, ! initial_dark]) {
@@ -133,7 +133,7 @@ test('OTP send button stays flush with the input in both themes and cooldown sta
 
 test('shared dialog and admin controls preserve local styles across themes', async ({ page }, info) => {
   test.skip(! info.config.metadata.productionCss, 'Run with tests/css-production.config.ts')
-  await page.goto('/content')
+  await page.goto('/story')
   await ready(page)
   await page.getByRole('button', { name: '登录 / 注册', exact: true }).click()
   const dialog = page.getByRole('dialog')

@@ -1,11 +1,12 @@
 import type { ToastMessageOptions } from 'primevue/toast'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, onMounted, ref } from 'vue'
+import { defineComponent, h, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { MyBadge } from '#components'
 import App from './app.vue'
 
 const toast = vi.hoisted(() => ({ add: vi.fn(), removeAllGroups: vi.fn() }))
+mockNuxtImport('useAuth', () => () => ({ user: ref({ id: 7, is_admin: true, permissions: [] }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => toast }))
 vi.mock('~/features/account/auth', () => ({
   useAccountIdentity: () => ({ user: ref(null), ready: Promise.resolve() }),
@@ -16,6 +17,54 @@ afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
   vi.clearAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('uses the server-provided time zone for the footer until the browser supplies its own', async () => {
+  const host = defineComponent({
+    setup() {
+      const time = useDisplayTimeContext()
+      const original = time.value
+      time.value = { now_ms: Date.parse('2028-12-31T16:15:00Z'), timezone: 'UTC' }
+      onUnmounted(() => {
+        time.value = original
+      })
+      return () => h(App)
+    },
+  })
+  const wrapper = await mountSuspended(host, { route: '/contact', global: { stubs: {
+    NuxtPage: true, MyAccountAuthDialog: true, Toast: true, ConfirmPopup: true, MyIcon: true,
+  } } })
+  wrappers.push(wrapper)
+  expect(wrapper.get('footer').text()).toContain('© 2028')
+  useDisplayTimeContext().value.timezone = 'Asia/Shanghai'
+  await nextTick()
+  expect(wrapper.get('footer').text()).toContain('© 2029')
+})
+
+it.each([
+  ['/legal/terms/2', ['协议与政策', '已发布标题', '第 2 版']],
+  ['/legal/custom', ['协议与政策', '已发布标题']],
+  ['/legal/privacy/latest', ['协议与政策', '已发布标题', '最新正文']],
+  ['/legal/new/edit', ['协议与政策', '—', '编辑']],
+  ['/story', ['蠢猪档案']],
+  ['/story/42', ['蠢猪档案', '已发布标题']],
+  ['/story/42/edit', ['蠢猪档案', '已发布标题', '编辑']],
+])('uses the page breadcrumb for %s', async (route, labels) => {
+  const wrapper = await mountSuspended(App, { route, global: { stubs: {
+    NuxtPage: defineComponent({
+      setup() {
+        useBreadcrumbTitle(() => route === '/legal/new/edit' ? null : '已发布标题')
+        return () => null
+      },
+    }), MyAccountAuthDialog: true, Toast: true, ConfirmPopup: true, MyIcon: true,
+  } } })
+  wrappers.push(wrapper)
+  const breadcrumbs = wrapper.get('.breadcrumb-row')
+  expect(breadcrumbs.text()).toBe(['首页', ... labels].join(''))
+  if (route.startsWith('/story/')) {
+    const links = breadcrumbs.findAll('a').map(link => link.attributes('href'))
+    expect(links).toEqual(route === '/story/42/edit' ? ['/', '/story', '/story/42'] : ['/', '/story'])
+  }
 })
 
 it('clears every toast group on Escape and ignores other keys', async () => {

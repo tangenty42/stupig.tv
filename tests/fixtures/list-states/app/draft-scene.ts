@@ -18,6 +18,6 @@ export function create_draft_scene(refresh: () => Promise<void>) {
 
 export const draft_scene_key: InjectionKey<ReturnType<typeof create_draft_scene>> = Symbol('draft list scene')
 
-export function useContentDraftList() {
+export function useStoryDraftList() {
   return inject(draft_scene_key)!
 }

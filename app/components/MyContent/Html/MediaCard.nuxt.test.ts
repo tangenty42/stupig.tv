@@ -16,6 +16,9 @@ it('keeps the denied image caption without a fetch target or a gallery trigger',
     expect(card.get('.carousel-caption').text()).toBe('留在公开视图的图片说明')
     expect(card.find('img, iframe, [data-preview-index]').exists()).toBe(false)
     expect(card.emitted('preview')).toBeUndefined()
+    await card.setProps({ resource: { status: 'denied', reason: 'original_denied' } })
+    expect(card.get('.img-frame > .content-placeholder-denied').text()).toBe('你无权查看此处的原图')
+    expect(card.find('img, iframe, [data-preview-index]').exists()).toBe(false)
   }
   finally { card.unmount() }
 })

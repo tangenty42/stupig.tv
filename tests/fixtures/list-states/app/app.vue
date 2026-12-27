@@ -87,7 +87,6 @@ const sample_stories: ContentStorySummary[] = [
   created_at: '2026-11-23T00:00:00Z',
   updated_at: '2026-11-23T00:00:00Z',
   cover: null,
-  cover_label: null,
   cover_url: null,
   cover_version: null,
 }))

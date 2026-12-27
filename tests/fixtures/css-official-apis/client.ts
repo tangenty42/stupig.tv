@@ -2,14 +2,14 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { definePreset, updatePreset } from '@primeuix/themes'
 import Aura from '@primeuix/themes/aura'
-import { storyHtmlEditor } from '@stupig/stml/editor'
+import { stmlEditor } from '@stupig/stml/editor'
 import { basicSetup } from 'codemirror'
 import Button from 'primevue/button'
 import PrimeVue from 'primevue/config'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { createApp, h, nextTick, ref } from 'vue'
-import { theme_extensions } from '../../../app/features/content/markdown/editor/themes'
+import { theme_extensions } from '../../../app/features/content/stml/editor/themes'
 import { primevue_preset } from '../../../config/primevue-preset'
 
 export interface CssOfficialProbe {
@@ -84,7 +84,7 @@ const project_editor = new EditorView({
   parent: document.querySelector('#project-editor')!,
   state: EditorState.create({
     doc: '<h1>Heading</h1>\n\n<p>Text</p>',
-    extensions: [basicSetup, storyHtmlEditor({ lint: false }), editor_theme.of(theme_extensions('light'))],
+    extensions: [basicSetup, stmlEditor({ kind: 'story', lint: false }), editor_theme.of(theme_extensions('light'))],
   }),
 })
 

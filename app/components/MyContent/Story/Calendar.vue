@@ -61,7 +61,7 @@
               <NuxtLink
                 v-for="segment in row.segments"
                 :key="segment.event.story.id"
-                :to="`/content/${segment.event.story.id}`"
+                :to="story_path(segment.event.story.id)"
                 :title="segment.event.story.title"
                 class="pointer-events-auto absolute flex items-center text-xs text-white transition-[opacity,filter]"
                 :class="[
@@ -111,7 +111,8 @@
 <script setup lang="ts">
 import type { ContentStorySummary } from '@shared/types/content'
 import type { Dayjs } from 'dayjs'
-import { format_event_entry } from '~/features/content/event'
+import { story_path } from '@shared/content/story-path'
+import { format_event_entry } from '~/features/content/kinds/story/event'
 
 interface CalendarEvent {
   story: ContentStorySummary

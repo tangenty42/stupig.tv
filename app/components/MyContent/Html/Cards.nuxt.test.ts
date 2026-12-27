@@ -37,7 +37,7 @@ it('uses a noninteractive brand inside the story reference link', async () => {
       sourceKind: 'story',
       resource: {
         status: 'ready',
-        url: '/content/42',
+        url: '/story/42',
         story: { id: 42, title: '测试档案', labels: [], event_dates: [], event_precision: 'day', created_at: '', updated_at: '', desc: null },
       },
     },
@@ -45,7 +45,7 @@ it('uses a noninteractive brand inside the story reference link', async () => {
   })
   wrappers.push(wrapper)
   expect(wrapper.element.tagName).toBe('A')
-  expect(wrapper.attributes('href')).toBe('/content/42')
+  expect(wrapper.attributes('href')).toBe('/story/42')
   expect(wrapper.attributes('data-card-brand-theme')).toBe('primary')
   const header = wrapper.get('span.card-brand')
   expect(header.get('.card-brand-label').text()).toBe('蠢猪档案')
@@ -109,12 +109,13 @@ it('keeps the file body and rich caption as independent targets and withholds ca
   expect(wrapper.emitted('activate')).toHaveLength(1)
 
   await wrapper.setProps({ resource: { status: 'invalid' } })
-  expect(wrapper.find('.content-placeholder-failed').exists()).toBe(true)
+  expect(wrapper.get('.content-placeholder-failed.content-placeholder-inline.content-placeholder-attachment').text()).toBe('渲染失败：附件不存在')
+  expect(wrapper.get('.carousel-caption > a').attributes('href')).toBe('/caption')
   expect(wrapper.get('.carousel-caption').text()).toBe('说明链接')
 
   caption.mockClear()
   await wrapper.setProps({ resource: { status: 'denied' } })
-  expect(wrapper.find('.content-placeholder-denied').exists()).toBe(true)
+  expect(wrapper.find('.content-placeholder-denied.content-placeholder-attachment').exists()).toBe(true)
   expect(wrapper.find('.carousel-caption').exists()).toBe(false)
   expect(caption).not.toHaveBeenCalled()
 })

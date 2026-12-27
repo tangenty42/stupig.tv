@@ -3,8 +3,8 @@
 </template>
 
 <script setup lang="ts">
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import ImageFrame from './ImageFrame.vue'
 
-defineProps<{ src?: string, alt: string, image?: ContentStoryAttachment['image'], constrained?: boolean }>()
+defineProps<{ src?: string, alt: string, image?: ContentAttachment['image'], constrained?: boolean }>()
 </script>

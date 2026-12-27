@@ -37,7 +37,7 @@ test('the home page hydrates cleanly, follows the theme, and connects the archiv
 
   await test.step('the archive entry leads to the archive list', async () => {
     await page.getByRole('link', { name: /快查看『蠢猪档案』/ }).click()
-    await expect(page).toHaveURL(new URL('/content', page.url()).href)
+    await expect(page).toHaveURL(new URL('/story', page.url()).href)
     await expect(page.getByRole('heading', { level: 1 })).toContainText('蠢猪档案')
   })
 

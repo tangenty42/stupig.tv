@@ -20,7 +20,7 @@ describe('asset addresses', () => {
   it('keeps app assets on the current site', () => {
     const url = useStaticUrl()
     expect(url('public://imgs/stupig-icon.svg')).toBe('/imgs/stupig-icon.svg')
-    expect(url('public://content/12?tab=attachments#file')).toBe('/content/12?tab=attachments#file')
+    expect(url('public://story/12?tab=attachments#file')).toBe('/story/12?tab=attachments#file')
     expect(url('/imgs/stupig-icon.svg')).toBe('/imgs/stupig-icon.svg')
   })
 

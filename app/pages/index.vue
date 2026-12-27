@@ -29,7 +29,7 @@
             <div><MySpacedText text="高三1班" /></div>
           </div>
           <NuxtLink
-            class="home-archive-link link self-center text-[70%] mt-8" to="/content"
+            class="home-archive-link link self-center text-[70%] mt-8" :to="story_list_path"
             @pointerenter="set_emoji_speed($event, emoji_hover_rate)" @pointerleave="set_emoji_speed($event, emoji_normal_rate)"
           >
             快查看『蠢猪档案』<span aria-hidden="true" class="inline-block w-[1.5em] text-center">{{ archive_emoji }}</span>了解我们
@@ -50,6 +50,8 @@
 </template>
 
 <script setup lang="ts">
+import { story_list_path } from '@shared/content/story-path'
+
 const archive_emoji = useState('home_archive_emoji', () => random_emoji())
 const emoji_normal_rate = 1 / 100
 const emoji_hover_rate = 1 / 500

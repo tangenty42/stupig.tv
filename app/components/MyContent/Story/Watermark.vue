@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import { story_rating_rank } from '@shared/types/content'
-import { story_rating_icon } from '~/features/content/story-presentation'
+import { story_rating_icon } from '~/features/content/kinds/story/story-presentation'
 
 const props = defineProps<{ labels: string[] }>()
 const rank = computed(() => story_rating_rank(props.labels))

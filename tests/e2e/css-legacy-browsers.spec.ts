@@ -11,7 +11,7 @@ test('minimum legacy engine edits real STML, switches themes and opens the user 
   const browser = await legacy_browser(info.project.name, info.outputPath())
   try {
     await test.step('hydrate the real content page', async () => {
-      await browser.navigate(`${baseURL}/content`)
+      await browser.navigate(`${baseURL}/story`)
       await expect.poll(() => browser.execute('return !!window.__STUPIG_E2E_READY__?.() && !document.querySelector("#app-loading-mask")')).toBe(true)
     })
     await browser.click('button', '登录 / 注册')
@@ -32,7 +32,7 @@ test('minimum legacy engine edits real STML, switches themes and opens the user 
     expect(command_style.color).toBe(command_style.dark ? 'rgb(226, 232, 240)' : 'rgb(30, 41, 59)')
     await writeFile(info.outputPath('command-style.json'), JSON.stringify(command_style, null, 2))
     await test.step('load an interactive STML editor', async () => {
-      await browser.navigate(`${baseURL}/content/new/edit`)
+      await browser.navigate(`${baseURL}/story/new/edit`)
       await expect.poll(() => browser.execute('return !!window.__STUPIG_E2E_READY__?.() && !document.querySelector("#app-loading-mask") && !!document.querySelector(".cm-content[contenteditable=true]")')).toBe(true)
     })
     const source = `---\ntitle: Legacy CSS draft\nlabels:\n  - /人上人\ntime: 2026/10/29\n---\n\n<h1>Legacy chapter</h1>\n\n<h2>Legacy section</h2>\n\n${Array.from({ length: 25 }, (_, index) => `<p>Legacy paragraph ${index}</p>`).join('\n\n')}`

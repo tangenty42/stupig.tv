@@ -166,7 +166,7 @@ test('published HTML sizes tables to their contents and fits players and preform
   ].join('\n\n'))
 
   await page.setViewportSize({ width: 900, height: 900 })
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
   const split_body = page.locator('.editor-fullscreen .story-body')
@@ -188,7 +188,7 @@ test('published HTML sizes tables to their contents and fits players and preform
     if (/hydration.*mismatch/i.test(message.text()))
       mismatches.push(message.text())
   })
-  const response = await page.goto(`/content/${id}`)
+  const response = await page.goto(`/story/${id}`)
   const serverText = await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').querySelector('.story-body > pre#plain')?.textContent, await response!.text())
   expect(serverText).toBe(`\n${line}`)
   await ready(page)
@@ -413,9 +413,11 @@ test('HTML preview insets caption content and separates card captions from their
   const story_link = story.locator(':scope > a.story-card-body')
   const story_caption = story.locator(':scope > .carousel-caption')
   const caption_link = story_caption.getByRole('link', { name: '附件说明' })
-  await expect(story_link).toHaveAttribute('href', '/content/100')
+  await expect(story_link).toHaveAttribute('href', '/story/100')
   await expect(story_link.locator('.story-card-title')).toHaveText('示例档案')
   await expect(story_link.locator('.story-card-desc')).toHaveText('档案摘要')
+  await expect(story_link.locator('.story-card-desc')).toHaveCSS('font-weight', '400')
+  await expect(story).toHaveCSS('width', '384px')
   await expect(story_caption).toHaveText('档案图注 附件说明')
   await expect(caption_link).toHaveAttribute('href', '#captioned-file')
   const { gap, left, right } = await story_caption.evaluate((caption) => {
@@ -428,9 +430,9 @@ test('HTML preview insets caption content and separates card captions from their
   expect(right).toBeCloseTo(0, 0)
 
   const plain_story_link = body.locator('a#plain-story-link.link-chip')
-  await expect(plain_story_link).toHaveAttribute('href', '/content/100')
+  await expect(plain_story_link).toHaveAttribute('href', '/story/100')
   await expect(plain_story_link.locator('.link-card-label')).toBeVisible()
-  await expect(plain_story_link.locator('.card-brand, .story-card-content, .carousel-caption')).toHaveCount(0)
+  await expect(plain_story_link.locator('.card-brand, .story-card-title, .carousel-caption')).toHaveCount(0)
   const private_file = body.locator('#captioned-private-file')
   const redacted_file = body.locator('#captioned-redacted-file')
   const private_brand = private_file.locator('.attachment-privacy-brand')
@@ -656,12 +658,13 @@ for (const renderer of ['draft', 'html']) {
         geometry.forEach(({ card_width, cover_width, cover_height }, index) => {
           expect(card_width).toBeCloseTo(width, 1)
           expect(cover_width).toBeCloseTo(width, 1)
-          expect(cover_height).toBeCloseTo(width * cover_ratios[index]!, 1)
+          expect(cover_height).toBeCloseTo(Math.min(width * cover_ratios[index]!, 256), 1)
         })
         return geometry
       }
 
-      const before = await expect_geometry(256)
+      await expect(cards.first().locator('.story-card-cover')).toHaveCSS('border-top-left-radius', '0px')
+      const before = await expect_geometry(384)
       release.resolve()
       await expect(body.locator('.story-card .img-frame[data-image-error]')).toHaveCount(cover_ratios.length)
       await expect(body.locator('.story-card .img-frame[aria-busy]')).toHaveCount(0)

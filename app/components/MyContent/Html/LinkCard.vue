@@ -1,33 +1,54 @@
 <template>
-  <Placeholder v-if="resource.status === 'denied'" kind="denied" size="inline" reason="attachment_denied" />
-  <Placeholder v-else-if="sourceKind !== 'link' && ! canOpen && ! captioned" kind="failed" size="inline" :reason="sourceKind === 'story' ? 'story_failed' : 'attachment_failed'" />
+  <Placeholder
+    v-if="resource.status === 'denied'" kind="denied" :reason="resource.reason ?? 'attachment_denied'" size="inline"
+    :extra-class="sourceKind === 'link' ? undefined : 'content-placeholder-attachment'"
+  />
+  <span v-else-if="resource.status === 'pending' && sourceKind === 'link'" class="link-card link-chip" role="status">
+    <MyIcon name="lucide:loader-circle" class="motion-safe:animate-spin" />
+    <span class="link-card-label"><slot>正在加载链接</slot></span>
+  </span>
   <CardFrame
-    v-else-if="sourceKind === 'story'"
+    v-else-if="sourceKind !== 'link' && ! canOpen"
+    v-bind="$attrs"
+    :tag="captionTag"
+    class="carousel-item"
+    :class="{ 'carousel-item-captioned': captioned }"
+  >
+    <Placeholder
+      :kind="resource.status === 'pending' ? 'pending' : 'failed'"
+      :reason="resource.status === 'pending' ? loadingReason : contentFailure ?? 'attachment_failed'"
+      :size="contentFailure ? 'media' : 'inline'"
+      :extra-class="contentFailure ? undefined : 'content-placeholder-attachment'"
+    />
+    <template v-if="captioned" #caption>
+      <slot />
+    </template>
+  </CardFrame>
+  <CardFrame
+    v-else-if="contentFailure"
     :tag="captioned ? captionTag : 'a'"
     :caption-tag="captionTag"
     v-bind="captioned ? $attrs : { ... $attrs, ... linkAttrs }"
     class="link-card story-card"
-    :bottom-border="canOpen"
-    :body-link="captioned && canOpen ? { ... linkAttrs, class: 'story-card-body', onClick: activate } : undefined"
-    brand-theme="primary"
-    :brand="canOpen ? { title: '蠢猪档案' } : undefined"
+    bottom-border
+    :body-link="captioned ? { ... linkAttrs, class: 'story-card-body', onClick: activate } : undefined"
+    :brand-theme="sourceKind === 'story' ? 'primary' : undefined"
+    :brand="contentBrand"
     :title="title"
     v-on="captioned ? {} : { click: activate }"
   >
     <template #brandIcon>
-      <MyIcon name="lucide:book-open" />
+      <MyIcon :name="sourceKind === 'legal' ? 'lucide:scroll-text' : 'lucide:book-open'" />
     </template>
-    <template v-if="canOpen && ready?.story">
-      <span v-if="ready.story.cover?.status === 'ready'" class="story-card-cover">
-        <StoryCover :src="ready.story.cover.url" :alt="ready.story.coverAlt ?? ready.story.title" :image="ready.story.cover.image" />
-      </span>
-      <span class="story-card-content">
-        <span class="story-card-title">{{ ready.story.title }}</span>
-        <span v-if="ready.story.desc" class="story-card-desc">{{ ready.story.desc }}</span>
-        <MyIcon v-if="rating" :name="rating.icon" mode="svg" class="story-card-rating" :style="{ color: rating.color }" role="img" :aria-label="rating.alt" :aria-hidden="false" />
-      </span>
-    </template>
-    <Placeholder v-else kind="failed" size="inline" reason="story_failed" />
+    <MyContentEntrySummary
+      v-if="story" variant="card"
+      v-bind="story_card_summary(story, timeContext.timezone)"
+      :cover="cover?.url" :cover-image="cover?.image" :cover-alt="story.coverAlt ?? story.title"
+    />
+    <MyContentEntrySummary
+      v-else-if="ready?.legal && ready.title" variant="card"
+      v-bind="policySummary({ ... ready.legal, ... ready.legal.policy, title: ready.title }, !! ready.legal.policy?.kind)"
+    />
     <template v-if="captioned" #caption>
       <slot />
     </template>
@@ -38,8 +59,8 @@
     :caption-tag="captionTag"
     v-bind="captioned ? $attrs : { ... $attrs, ... fileAttrs }"
     class="link-card file-card"
-    :class="[cardClasses, { 'file-card-captioned': captioned && canOpen }]"
-    :bottom-border="canOpen"
+    :class="[cardClasses, { 'file-card-captioned': captioned }]"
+    bottom-border
     :brand-theme="ready?.privacy"
     :title="title"
     v-on="captioned ? {} : fileEvents"
@@ -47,8 +68,7 @@
     <template v-if="brand" #header>
       <Brand :kind="brand" />
     </template>
-    <Placeholder v-if="! canOpen" kind="failed" size="inline" reason="attachment_failed" />
-    <component :is="captioned ? fileTag : 'span'" v-else v-bind="captioned ? fileAttrs : {}" class="file-card-body" v-on="captioned ? fileEvents : {}">
+    <component :is="captioned ? fileTag : 'span'" v-bind="captioned ? fileAttrs : {}" class="file-card-body" v-on="captioned ? fileEvents : {}">
       <MyIcon :name="cardIcon" class="file-card-icon" />
       <span class="file-card-content">
         <span class="file-card-name">{{ cardName }}</span>
@@ -78,12 +98,11 @@
 
 <script setup lang="ts">
 import type { ContentHtmlResource, ContentHtmlSourceKind } from '@shared/content-html-view'
-import { attachment_base_name, attachment_name_without_private_suffix } from '@shared/content-markdown'
-import { story_rating, story_rating_rank } from '@shared/types/content'
+import { attachment_base_name, attachment_name_without_private_suffix } from '@shared/content/attachment-path'
 import { file_icon } from '~/features/content/attachments/rules'
-import { story_rating_colors, story_rating_icon } from '~/features/content/story-presentation'
+import { usePolicyCardSummary } from '~/features/content/kinds/legal/policy-card'
+import { story_card_summary } from '~/features/content/kinds/story/story-presentation'
 import { format_bytes } from '~/utils/size'
-import StoryCover from '../Story/Cover.vue'
 import Brand from './Brand.vue'
 import CardFrame from './CardFrame'
 import Placeholder from './Placeholder.vue'
@@ -92,6 +111,7 @@ type ReadyResource = Extract<ContentHtmlResource, { status: 'ready' }>
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{
+  displayPath?: string
   sourceKind: ContentHtmlSourceKind
   resource: ContentHtmlResource
   title?: string
@@ -109,19 +129,23 @@ const emit = defineEmits<{
 
 const { info } = useMyToast()
 const ready = computed(() => props.resource.status === 'ready' ? props.resource : undefined)
+const timeContext = useDisplayTimeContext()
+const policySummary = usePolicyCardSummary(() => ready.value?.legal)
+const story = computed(() => ready.value?.story)
+const cover = computed(() => story.value?.cover?.status === 'ready' ? story.value.cover : undefined)
+const loadingReason = computed(() => props.sourceKind === 'legal' ? 'legal_pending' : props.sourceKind === 'story' ? 'story_pending' : 'attachment_pending')
+const contentFailure = computed(() => props.sourceKind === 'legal' ? 'legal_failed' : props.sourceKind === 'story' ? 'story_failed' : undefined)
+const contentBrand = computed(() => props.sourceKind === 'legal'
+  ? { title: '协议与政策', color: { light: '#2563eb', dark: '#1d4ed8', ink: '#fff' } }
+  : { title: '蠢猪档案' })
 const canOpen = computed(() => {
   if (props.sourceKind === 'folder')
     return !! ready.value?.folder
+  if (props.sourceKind === 'legal' && ! (ready.value?.legal && ready.value.title))
+    return false
   if (props.sourceKind === 'story' && ! ready.value?.story)
     return false
   return !! ready.value?.url
-})
-const rating = computed(() => {
-  const labels = ready.value?.story?.labels
-  if (! labels)
-    return undefined
-  const rank = story_rating_rank(labels)
-  return rank ? { icon: story_rating_icon(rank), color: story_rating_colors[rank - 1], alt: story_rating(labels) } : undefined
 })
 const brand = computed(() => props.sourceKind === 'folder' && ready.value?.privacy === 'private' ? 'folder' : ready.value?.privacy)
 const cardClasses = computed(() => ({
@@ -130,6 +154,8 @@ const cardClasses = computed(() => ({
   'file-card-redacted': brand.value === 'redacted',
 }))
 const cardName = computed(() => {
+  if (props.displayPath)
+    return props.displayPath
   const name = attachment_base_name(ready.value?.title ?? ready.value?.folder ?? '')
   return props.sourceKind === 'file' ? attachment_name_without_private_suffix(name) : name
 })

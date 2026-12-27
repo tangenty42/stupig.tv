@@ -93,10 +93,10 @@
               <NuxtLink v-if="item.route" v-slot="{ href, navigate }" :to="item.route" custom>
                 <a :href="href || undefined" v-bind="props.action" class="text-xs" @click="navigate">
                   <MyIcon v-if="item.icon" :name="item.icon" />
-                  <span>{{ item.label }}</span>
+                  <span :data-page-title="item.pageTitle || undefined">{{ item.label }}</span>
                 </a>
               </NuxtLink>
-              <span v-else v-bind="props.action" class="text-xs">{{ item.label }}</span>
+              <span v-else v-bind="props.action" class="text-xs" :data-page-title="item.pageTitle || undefined">{{ item.label }}</span>
             </template>
             <template #separator>
               <MyIcon name="lucide:chevron-right" class="text-xs text-slate-400" />
@@ -106,19 +106,43 @@
       </div>
     </header>
 
-    <main class="mx-auto max-w-5xl px-4 pt-36">
+    <main class="mx-auto min-h-screen max-w-5xl px-4 pt-36">
       <NuxtPage :transition="page_transition" />
     </main>
 
+    <footer class="mx-auto mt-64 mb-8 max-w-5xl space-y-4 px-4 py-8 text-center text-muted-color">
+      <p class="flex items-center justify-center gap-2 text-sm">
+        <MyIcon name="stupig:stupig-regular" mode="svg" class="h-6 w-auto" aria-hidden="true" />
+        © {{ copyright_year }} 蠢猪小组 版权所有
+      </p>
+      <div class="flex flex-wrap justify-center gap-x-3 gap-y-2 text-xs">
+        <NuxtLink class="link" to="/legal">
+          协议与政策
+        </NuxtLink>
+        <NuxtLink class="link" to="/legal/terms/latest">
+          用户协议
+        </NuxtLink>
+        <NuxtLink class="link" to="/legal/privacy/latest">
+          隐私政策
+        </NuxtLink>
+        <NuxtLink class="link" to="/legal/cookies/latest">
+          Cookie 政策
+        </NuxtLink>
+      </div>
+    </footer>
+    <ClientOnly><MyAccountPolicyPrompt v-if="user" :key="user.id" :blocked="auth_dialog_visible || setting_password" /></ClientOnly>
     <MyAccountTurnstileDialog />
-    <MyAccountAuthDialog v-model:visible="auth_dialog_visible" />
+    <MyAccountAuthDialog v-model:visible="auth_dialog_visible" @setting-password="setting_password = $event" />
   </div>
 </template>
 
 <script lang="ts" setup>
+import { story_list_path, story_path } from '@shared/content/story-path'
 import { confirm_popup_transition } from '~/composables/useMyConfirm'
 import { useAccountIdentity } from '~/features/account/auth'
 import { provide_app_update } from '~/features/app-update/browser'
+import { parse_route_id } from '~/utils/route-id'
+import { datetime_read } from '~/utils/time'
 
 provide_app_update()
 const { clear: clear_toasts } = useMyToast()
@@ -128,6 +152,8 @@ const toast_icons: Record<string, string> = {
   warn: 'lucide:triangle-alert',
   error: 'lucide:circle-x',
 }
+const time = useDisplayTimeContext()
+const copyright_year = computed(() => datetime_read(time.value.now_ms, time.value.timezone).year)
 const account = useAccountIdentity()
 const { user, logout } = account
 const color_mode = useColorMode()
@@ -139,6 +165,7 @@ const page_transition = { name: 'site-page', mode: 'out-in', appear: true } as c
 // Nuxt so quick route changes don't flash the icon.
 const { isLoading: route_loading } = useLoadingIndicator()
 
+const breadcrumb_label = useBreadcrumbLabel()
 const breadcrumb_home = {
   icon: 'lucide:house',
   label: '首页',
@@ -154,20 +181,29 @@ const breadcrumb_items = computed(() => {
   if (route.path === '/admin') {
     return [{ label: '控制台' }]
   }
-  if (route.path === '/content') {
+  if (route.path === '/legal' || route.path.startsWith('/legal/')) {
+    const [, , key, version] = route.path.split('/')
+    return [
+      { label: '协议与政策', route: key ? '/legal' : undefined },
+      ... key ? [{ label: breadcrumb_label.value, pageTitle: true, route: version ? `/legal/${key}` : undefined }] : [],
+      ... version ? [{ label: version === 'edit' ? '编辑' : version === 'latest' ? '最新正文' : `第 ${version} 版` }] : [],
+    ]
+  }
+  if (route.path === story_list_path) {
     return [{ label: '蠢猪档案' }]
   }
-  if (route.path.startsWith('/content/')) {
-    // The new-story route is `/content/new/edit`; it has no id to show yet.
-    const story_id = String(route.params.id ?? '')
-    const suffix = /^\d+$/.test(story_id) ? ` #${story_id}` : ''
+  if (route.path.startsWith(`${story_list_path}/`)) {
+    const story_id = parse_route_id(route.params.id)
+    const editing = route.path.endsWith('/edit')
     return [
-      { label: '蠢猪档案', route: '/content' },
-      { label: `${route.path.endsWith('/edit') ? '编辑' : '详情'}${suffix}` },
+      { label: '蠢猪档案', route: story_list_path },
+      { label: breadcrumb_label.value, pageTitle: true, route: editing && story_id !== null ? story_path(story_id) : undefined },
+      ... editing ? [{ label: '编辑' }] : [],
     ]
   }
   if (route.path.startsWith('/u/')) {
-    return [{ label: `用户主页 #${route.params.id}` }]
+    const id = parse_route_id(route.params.id)
+    return [{ label: id === null ? '用户主页' : `用户主页 #${id}` }]
   }
 
   return route.path
@@ -297,6 +333,7 @@ onUnmounted(() => {
 })
 
 const auth_dialog_visible = ref(false)
+const setting_password = ref(false)
 
 function toggle_color_mode() {
   color_mode.preference = color_mode.value === 'dark' ? 'light' : 'dark'
