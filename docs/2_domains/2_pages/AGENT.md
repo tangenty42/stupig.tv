@@ -7,6 +7,7 @@
 - 依据：[SID#2.2.LAW](LAW.md)、[SID#README](../../README.md)、[SID#0.0.LAW](../../0_overall/0_background/LAW.md)、[SID#0.1.LAW](../../0_overall/1_architecture/LAW.md)、[SID#0.1.DESIGN](../../0_overall/1_architecture/DESIGN.md)
 - 实现说明：[SID#2.2.AGENT-DESIGN](AGENT-DESIGN.md)
 - 核对范围：读了两个页面、`random_emoji()`、`MySpacedText`、`useStaticUrl()`、`app.vue` 里的标题与面包屑、sitemap 和 robots 配置、站点图片的登记和相关测试。没有启动应用，没有在浏览器里看过这两页，也没有看过两张图片本身。页面代码没有改，只加了测试，见『落实与验证』
+- 2026-12-27 按[本次基线](../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对公共页面的请求与验收，历史验收沿用原记录。
 
 ## 人类裁定
 
@@ -84,6 +85,7 @@ LAW 很短，下面是落到实现时我取的读法。读错了请指出。
 | 事项 | 完成条件 |
 | --- | --- |
 | 回填总体文档 | 已完成，[板块表](../../0_overall/1_architecture/LAW.md)已列出 `SID#2.2` |
+| 首页与联系方式页复核 | 检查[原入口及状态](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L74-L95)中仍有效的首页、联系页、导航与返回，核对短屏滚动、页脚链接、键盘焦点、明暗主题和未登录状态。登录后另查[全局请求](AGENT-DESIGN.md#两页共同) |
 
 ## 传统与工作经验
 
@@ -93,7 +95,7 @@ LAW 很短，下面是落到实现时我取的读法。读错了请指出。
 - 需要经 OSS 分发的静态素材放 `public/assets/`，由构建生成对应的审计清单。应用内联 SVG 放 `public/imgs/`。
 - 浏览器测试会加载随应用发布的首页素材，并核对口号图的 SVG 引用和主题颜色。
 - 页面的组件测试放在页面文件旁边，叫 `<页面>.nuxt.test.ts`。Nuxt 扫描路由时会跳过测试文件，不会多出一个路由。
-- 测首页表情轮换时，用 `mockNuxtImport` 把 `random_emoji` 换成一个计数器。这样既能断言文字在变，也能在卸载后看计数器停没停，不用假时钟。首页的表情存在 `useState` 里，同一个测试文件里的各个用例共用一份，用例之间要 `clearNuxtState`。
+- [首页组件测试](../../../app/pages/index.nuxt.test.ts)用 `mockNuxtImport` 把 `random_emoji` 换成计数器，记录每次轮换的时间。用假时钟推进时间，核对悬停、移开和卸载时的轮换次数与间隔。各用例共用 `useState`，运行前用 `clearNuxtState` 清掉上一次的表情。
 
 ## 旧资料去向
 
@@ -111,7 +113,7 @@ LAW 很短，下面是落到实现时我取的读法。读错了请指出。
 
 | 事项 | 现状与影响 | 可采用的表述或清理依据 |
 | --- | --- | --- |
-| “打开时不发业务请求”容易被当成整页网络约束 | [AGENT-DESIGN 第 105 行](AGENT-DESIGN.md#L105)以联系页作为账号轮询的观察场景。[账号浏览器用例第 113 行](../../../tests/e2e/account-sync.spec.ts#L113)仍停在该页，并按 `profile.getMe` 计数。现在根组件[提供版本探测](../../../app/app.vue#L119)，[正式构建前台挂载即检查](../../../app/features/app-update/browser.ts#L34)，[版本更新 E2E](../../../tests/e2e/app-version-update.spec.ts#L21)本身选择 `/contact`。 | 『首页和联系方式页没有自己的业务请求。公共框架仍负责账号状态同步和正式构建的版本探测。』联系页新增业务取数时仍需核对原账号测试的观察条件。**已更新（2026-12-08）。** 设计文档已改为「首页和联系方式页没有自己的业务请求。公共框架仍负责账号状态同步和正式构建的版本探测。」，原测试提示保留。 |
-| 联系页空的 `<script setup>` 可移除 | [第 19 行](../../../app/pages/contact.vue#L19)只有空块。`/contact` 由 Vue 文件生成路由，当前[面包屑和标题](../../../app/app.vue#L148)在应用壳，[链接与返回](../../../tests/e2e/pages-plain.spec.ts#L37)使用该页面。空块无页面元数据、配置、数据或调用。**已核对（2026-12-08）。** 空块已由 #102 移除，模板与作者原话保留。 | 可只移除空块，保留模板里的作者原话。现有[联系页组件](../../../app/pages/contact.nuxt.test.ts)及链接 E2E 可检查渲染与入口。 |
+| “打开时不发业务请求”容易被当成整页网络约束 | [两页共同的请求说明](AGENT-DESIGN.md#两页共同)区分页面自身和公共框架的请求。[账号轮询用例](../../../tests/e2e/account-sync.spec.ts#L113-L135)停在 `/contact`，只统计 `profile.getMe` 响应。根组件调用 [`provide_app_update()`](../../../app/app.vue#L147)，[正式构建挂载时](../../../app/features/app-update/browser.ts#L34-L38)若有构建 ID 且页面可见，立即检查版本。[版本更新用例](../../../tests/e2e/app-version-update.spec.ts#L17-L25)也在 `/contact` 观察。 | 2026-12-08 已说明两页没有自己的业务请求，公共框架仍负责账号同步和版本探测。联系页新增业务取数时仍需核对账号测试的计数条件。 |
+| 联系页的空脚本 | #102 已移除空的 `<script setup>`，[联系页模板](../../../app/pages/contact.vue)及作者原话保留，标题与面包屑仍由[应用壳](../../../app/app.vue)提供。 | [联系页组件](../../../app/pages/contact.nuxt.test.ts)及[链接与返回](../../../tests/e2e/pages-plain.spec.ts)覆盖此入口。 |
 
-首页的文案、表情和逐字排版仍在用。[首页模板](../../../app/pages/index.vue#L6)通过自动注册使用 `MySpacedText`，[首页脚本](../../../app/pages/index.vue#L54)经自动导入调用 `random_emoji()`，并在[第 77 行](../../../app/pages/index.vue#L77)轮换。两者已有[组件回归](../../../app/pages/index.nuxt.test.ts)；代码路径在通用目录、只有一个页面调用，都不会使其成为退役对象。[同文件的 `random_uuid()`](../../../app/utils/random.ts#L2)有[附件受理调用](../../../app/features/content/uploads/admission.ts#L163)。首页两张图由[对象存储登记](../../../config/shared.yaml#L85)和页面共同引用。当前对两页面的内容、导航与 LAW 相符。
+首页的文案、表情和逐字排版仍在用。[首页模板](../../../app/pages/index.vue#L6)通过自动注册使用 `MySpacedText`。页面用 [`random_emoji()` 初始化表情](../../../app/pages/index.vue#L55)，再由 [`advance_emoji()`](../../../app/pages/index.vue#L70-L81)轮换。两者已有[组件回归](../../../app/pages/index.nuxt.test.ts)，只有一个页面调用也保留。[同一工具文件的 `random_uuid()`](../../../app/utils/random.ts#L2)用于生成[附件受理请求编号](../../../app/features/content/uploads/admission.ts#L175)。盘点时首页两张图登记在对象存储清单，现由 [Nuxt Icon](../../../nuxt.config.ts#L231) 从本地 `public/imgs/` 内联，见[站点图片](AGENT-DESIGN.md#站点图片)。两页的内容与导航均符合 LAW。

@@ -5,6 +5,7 @@
 - 旧文档：`docs-legacy/` 已于 2026-11-19 删除；本文提到的旧手册、旧台账以及“留在原文”的内容，原文都在 git tag `docs-legacy-final`
 - 核对范围：读了对象退役、上传收尾、预热、回执压缩、孤儿清理的代码，对照了 `config/shared.yaml`、`config/app-settings.yaml` 和 `config/ram/CLOUD-AUDIT-2026-11-09.md`；本轮没有改代码，没有运行测试
 - 实现设计：[SID#2.4.7.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对预热与对象退役，历史验收沿用原记录。
 
 ## 人类裁定
 
@@ -15,7 +16,7 @@
 | 换桶或换站点后旧待删记录不处理，需人工到旧桶处理 | 现状 |
 | 边缘函数每次请求都在线鉴权，改机密后立即生效；一年缓存只用于站点静态图片 | 现状（草稿中的缓存问题撤销） |
 | 预热每日额度只是本站的保守上限，日界不一致不影响正确性 | 现状（草稿中的问题撤销） |
-| 凭据缺失或停用时，在控制台后台任务卡片上标红 | 已改代码（对象退役和边缘预热），见 [SID#2.3.AGENT](../../3_admin/AGENT.md) |
+| 退役或预热无法执行时提示原因 | 控制台显示实际阻塞原因，有待办时用琥珀色提示，无待办时用灰色。关闭新预热后继续对账在途任务，详见[各后台任务](AGENT-DESIGN.md#各后台任务) |
 | 人类写了正式 [LAW](LAW.md)，并把图片处理的产出改为 WebP、JPEG 和 LQIP，Agent 审查通过 | 草稿已删除 |
 | 从 `public/assets/` 自动生成静态素材清单，随发布镜像交给审计 | 代码已落实，已写入 [LAW](LAW.md#后台任务) |
 
@@ -63,9 +64,9 @@
 | 项 | 当前证据、影响与建议 |
 | --- | --- |
 | 对象退役条文已同步 | [存储 LAW](LAW.md#后台任务)已写明添加 OSS 删除标记并清理 CDN 缓存。启用版本管理时，历史版本由桶规则清除。[既有生产验收](#2026-11-29-生产档案-18-对象退役)记录了带版本号的删除标记。 |
-| 预热在关闭时还有运行用途 | [实现说明](AGENT-DESIGN.md#各后台任务)只写「当前关闭」。[共享默认值](../../../../config/shared.yaml#L106)关闭新提交，[配置测试](../../../../config/lib/loader.test.ts#L101)锁定开发环境覆写为开启。关闭新提交时，[扫描](../../../../server/services/content/preload.service.ts#L79)继续处理 `submitting/polling`，[退役](../../../../server/services/content/object-retirement.service.ts#L82)仍避开正在预热的对象，[测试](../../../../server/services/content/preload.service.test.ts#L245)覆盖关闭后轮询。建议说明不同环境、关闭新提交与继续对账的区别。[`content:preload:check:*`](../../../../package.json#L39)仍有脚本入口，生产启用沿用已有裁定流程。**已更新（2026-12-08）。** 实现说明已改为区分共享默认关闭与开发环境覆写开启，并写明关闭新提交后扫描仍继续对账、对象退役仍避开正在预热的对象。 |
-| 旧删减版列与对象归属 | #93 维护发布已退役旧列。档案删除、开发重置、图片尝试清理、对象退役、预热和存储审计使用现行对象列。 [迁移和验收](../5_images/AGENT.md#旧删减版的在线入口和退役条件) |
+| 预热关闭新提交后继续对账 | 盘点时只写了「当前关闭」。2026-12-08 已补充[各后台任务](AGENT-DESIGN.md#各后台任务)，区分[共享默认关闭](../../../../config/shared.yaml#L131-L134)和[开发环境覆写开启](../../../../config/lib/loader.test.ts#L144-L147)。关闭新提交后，[扫描](../../../../server/services/content/preload.service.ts#L87-L118)继续处理 `submitting` 和 `polling`，[对象退役](../../../../server/services/content/object-retirement.service.ts#L83-L90)仍避开正在预热的对象。[关闭后轮询的测试](../../../../server/services/content/preload.service.test.ts#L244)覆盖已受理任务。[`content:preload:check:*`](../../../../package.json#L40-L41)分开发和生产环境，生产启用沿用已有裁定流程。 |
+| 旧删减版列与对象归属 | #93 维护发布已退役旧列。档案删除、图片尝试清理、对象退役、预热和存储审计使用现行对象列。 [迁移和验收](../5_images/AGENT.md#旧删减版的在线入口和退役条件) |
 | 审计进度兼容 | 缩减角色列表后，续扫遇到旧下标 4、5 会从下一条附件继续。历史异常沿用现有复查机制。 [仓储](../../../../server/services/storage-audit/repository.ts) · [续扫回归测试](../../../../server/services/storage-audit/service.test.ts) |
-| 迁移保护和操作回执继续使用 | [对象退役](../../../../server/services/content/object-retirement.service.ts#L84)和[审计](../../../../server/services/storage-audit/repository.ts#L118)仍用迁移 pin 或明细保护对象。退出要沿用[归档与退役条件](../../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。[回执压缩](../../../../server/services/content/command-receipts.service.ts#L10)只清已过期结果，保留身份去重。退役某条旧命令时仍须保持其他命令和上传的回执语义。 |
+| 迁移保护和操作回执继续使用 | [对象退役](../../../../server/services/content/object-retirement.service.ts#L85-L88)和[审计](../../../../server/services/storage-audit/repository.ts#L134-L135)仍用迁移 pin 或明细保护对象。退出要沿用[归档与退役条件](../../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。[回执压缩](../../../../server/services/content/attachments/command-receipts.service.ts#L42-L46)只清已过期结果，保留身份去重。退役某条旧命令时仍须保持其他命令和上传的回执语义。 |
 
 后续任务以[全站待办](../../../TODO.md)为准。

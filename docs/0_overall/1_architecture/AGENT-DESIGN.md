@@ -11,10 +11,13 @@
 
 ## 前端组件与样式
 
+- 页面和卡片的加载占位统一使用 [MyLoading](../../../app/components/MyLoading.vue)。通过 `active` 控制渐入渐出，`label` 提供可访问名称，`show-label` 显示说明，小区域用 `compact`。保留可用的返回、筛选等操作，刷新时尽量保留已有数据。按钮、上传进度、媒体遮罩沿用对应控件的反馈。
+- 加载占位与结果互换时，可用 [MyLoadingRegion](../../../app/components/MyLoadingRegion.vue) 同时过渡透明度和布局高度。列表分页、条件显示的分隔线和相应间距放在同一个测量区域内。单独做高度过渡时用 [MyHeightTransition](../../../app/components/MyHeightTransition.vue)，让组件常驻，把显隐条件放在插槽内容上。嵌套时同一路径上先启动的容器负责动画，其他层跟随布局。需要在静止时恢复自然高度可传 `:keep-explicit-height="false"`。
+
 - Vue SFC 使用 `<script setup lang="ts">`，props 和 emits 使用类型声明，有运行时默认值时用 `withDefaults`。使用 Nuxt 自动导入，无需显式引入 `#imports`。自定义组件用 `My` 前缀，图标用 `<MyIcon name="lucide:..." />`。
 - 增加输入、弹窗、确认、附件行或 STML 正文组件前，先看现有组件及其调用方式。表单使用 `@primevue/forms` 和 Zod resolver，复用共享 schema 与默认值，完整接口输入仍在服务端组装。
 - 互斥切换且需要保留状态的模式，将带 key 的组件根节点直接放在 `<KeepAlive>` 内。中间的普通 DOM 包装会挡住缓存。
-- 同页内切换视图且在顶层等待首次取数时，用 `<Suspense suspensible>` 直接包住切换的组件。切换时保留旧视图，待新视图就绪再显示。首次进入页面仍由页面级边界等待。水合时，有服务端结果的视图沿用首屏快照；只在浏览器取数的视图跳过等待，先按服务端骨架完成水合。周边的标题、计数跟随 `@resolve` 时实际显示的视图，切换控件立即反映选择。例子见 [admin/index.vue](../../../app/pages/admin/index.vue)、[content/index.vue](../../../app/pages/content/index.vue)。
+- 同页内切换视图且在顶层等待首次取数时，用 `<Suspense suspensible>` 直接包住切换的组件。切换时保留旧视图，待新视图就绪再显示。首次进入页面仍由页面级边界等待。水合时，有服务端结果的视图沿用首屏快照；只在浏览器取数的视图跳过等待，先按服务端骨架完成水合。周边的标题、计数跟随 `@resolve` 时实际显示的视图，切换控件立即反映选择。例子见 [admin/index.vue](../../../app/pages/admin/index.vue)、[story/index.vue](../../../app/pages/story/index.vue)。
 - 使用 Tailwind 3 和 PrimeVue。全局样式分别由 [global.css](../../../app/assets/css/global.css) 与 [primevue-overrides.css](../../../app/assets/css/primevue-overrides.css) 维护，局部样式按需用 scoped `@apply`。语义色沿用现有色板及 `theme('colors.primary')`。
 - PrimeVue 全局组件按页面需要加载。Nuxt 生成客户端清单时，对入口直接动态导入、且能对应到已注册 PrimeVue 组件的脚本关闭 `prefetch`，让首屏带宽优先用于当前页面。[预取规则](../../../config/primevue-prefetch.ts)
 - 保持 Tailwind 的全局 `important` 关闭。祖先选择器策略会把复杂 variant 包进 `:is()`，影响 Chromium 80。`important: true` 会覆盖内联几何样式。优先用设计 token、`dt` 和 `pt`，只在有意覆盖冲突时使用局部 `!` utility。[ui-style.ts](../../../config/ui-style.ts) 维护稳定的 body ID。
@@ -56,6 +59,8 @@
 
 ## 前端状态与接线
 
+档案和协议页面用 [useBreadcrumbTitle](../../../app/composables/useBreadcrumbTitle.ts) 从已有查询声明已发布标题。页头负责路由层级和链接，标题缺失时显示「—」。页头先于页面渲染，[服务端插件](../../../app/plugins/breadcrumb.server.ts) 在 Nuxt 的 `app:rendered` 阶段把转义后的标题填入页头标有 `data-page-title` 的文本节点。水合时复用同一份请求内状态。修改面包屑模板时一并验证原始 HTML 和水合后的文字。
+
 - 业务入口的初始化、Vue/Nuxt 上下文和 `ready` 用法见 [前端状态](DESIGN.md#前端状态)。业务组件的渲染、视口、焦点、滚动等配套逻辑归所属 feature，以显式导入接入。全站通用能力按 [前端分区职责](DESIGN.md#分区职责)放置。
 - `useApi()` 在 setup 中同步取得。新增业务操作时同步扩充其命名方法及服务端路由，复用 `@shared/types/*` 的契约。[前后端协作](DESIGN.md#前后端协作)规定浏览器原生链接、传输层和底层退出请求的例外。
 - [data-sync.client.ts](../../../app/plugins/data-sync.client.ts) 通过 `transport.start()` 给同步层传入私有 MQTT 凭据取得函数。`useDataSync()` 不依赖 `useApi()` 或 `useTrpcClient()`，以免与依赖同步层的 `useAuth()` 形成循环。
@@ -83,7 +88,7 @@
 
 - 前端身份由 `useAuth()` 读取展示 cookie。账号 feature 在此基础上编排刷新和操作，不另建身份 store。401 和跨标签页退出沿用底层 auth 通道。身份敏感的 HTTP 读取由服务端根据当前令牌 cookie 鉴权，浏览器展示用的 user ref 不决定是否发起这些请求。
 - 支持管理员代操作的接口接收 `operate_for`，统一用 [resolve_operate_target](../../../server/services/auth-guards.service.ts) 解析目标。仅当契约不同才需要另一套资料 API。用户查询复用 [资料查询与格式化](../../../server/services/profile.service.ts) 的 `select_profile_row_sql` 和 `format_profile_row()`，沿用手机号可见性。登录、最近活动与在线状态来自 `user_login_sessions`，已移除的用户活动与会话版本字段不恢复到 `users`。
-- 档案草稿的可序列化文字／状态与上传 `File` 分开管理。[档案增量数据](../../../server/shared/types/content.ts) 用服务端 `viewer_key`／`base_viewer_key` 校验读取视角。业务操作及发布阶段均在服务端核对权限，路径预约、节点版本与事务约束见 [SID#2.4.4.AGENT-DESIGN](../../2_domains/4_content/4_attachments/AGENT-DESIGN.md#提交与回执)。
+- 档案草稿的可序列化文字／状态与上传 `File` 分开管理。[档案增量数据](../../../server/shared/types/content.ts) 由服务端将 `viewer_key` 与正文展示数据一并计入 `representation_version`。客户端回传 `base_representation_version`，与当前结果相同才可复用。业务操作及发布阶段均在服务端核对权限，路径预约、节点版本与事务约束见 [SID#2.4.4.AGENT-DESIGN](../../2_domains/4_content/4_attachments/AGENT-DESIGN.md#提交与回执)。
 - 档案写入在业务事务的同一连接内通过 `enqueue_workspace_change`／`enqueue_content_refresh` 记录精确通知，其他领域使用 [publish_refresh](../../../server/lib/sync.ts)。页面复用通知与失效机制。资料、会话及管理列表仍需安静期轮询来读取随时间变化、没有对应写事件的状态。
 - [后台任务](DESIGN.md#后台任务)的租约、检查点与外部操作回执由所属领域保存，runner 负责有界调度，进程资源名额不承担集群互斥。关闭时遵循协作取消并保留在途外部操作的核对依据。
 
@@ -104,7 +109,7 @@
 
 [db](../../../server/lib/db.ts) 提供共用 MySQL 连接池，驱动使用 `timezone: 'Z'`，每条新建物理连接再执行 `SET time_zone = "+00:00"`。时间戳按 UTC 保存和读写，界面显示使用 DESIGN 中的时间上下文。
 
-业务事务从连接池取得连接后，在同一连接上开始、执行、提交或回滚，最后释放连接。事务内的仓储和通知写入接收该连接，不能回到池上另发查询；可参考 [draft.service.ts](../../../server/services/content/draft.service.ts) 的事务包装及传给 outbox 的连接。
+业务事务从连接池取得连接后，在同一连接上开始、执行、提交或回滚，最后释放连接。事务内的仓储和通知写入接收该连接，不能回到池上另发查询；可参考 [draft.service.ts](../../../server/services/content/kinds/story/draft.service.ts) 的事务包装及传给 outbox 的连接。
 
 MySQL 的 `tinyint(1)` 布尔字段在组织 API 返回值时显式转换为布尔值，例如 [format_profile_row()](../../../server/services/profile.service.ts)；连接池未配置统一布尔转换，TypeScript 类型声明不会转换数据库结果。
 
@@ -118,7 +123,7 @@ OSS、ESA 等设施客户端返回本次设施调用的结果。业务授权、�
 
 ## 结构化错误与日志
 
-除 DESIGN 规定的业务错误消息外，[ApiError](../../../server/errors/ApiError.ts) 可携带 `public_data`。构造时由[公共错误 schema](../../../server/shared/api-error.ts)筛选，[tRPC 格式化器](../../../server/trpc/init.ts)再按[跨端错误契约](../../../server/shared/content-reference-error.ts)输出 `applicationError`；未通过校验的数据不传给前端。需要机器可读的错误细节时扩展对应共享契约，避免把完整异常或 SDK 响应作为错误数据。
+除 DESIGN 规定的业务错误消息外，[ApiError](../../../server/errors/ApiError.ts) 可携带 `public_data`。构造时由[公共错误 schema](../../../server/shared/api-error.ts)筛选，[tRPC 格式化器](../../../server/trpc/init.ts)再按[跨端错误契约](../../../server/shared/content/references/reference-error.ts)输出 `applicationError`；未通过校验的数据不传给前端。需要机器可读的错误细节时扩展对应共享契约，避免把完整异常或 SDK 响应作为错误数据。
 
 [log](../../../server/lib/log.ts) 的 `log_info`、`log_warn`、`log_error` 输出单行 JSON；`error_fields()` 提取原始错误名称、消息与堆栈。它们不会自动脱敏，调用方须选择可记录字段，去掉凭据、完整签名 URL 和不必要的业务内容。
 

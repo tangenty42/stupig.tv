@@ -6,6 +6,7 @@
 - 基线：2026-11-11 00:16:22 +08:00（Asia/Shanghai）起；提交 `722c1cd3392cb4cdb5c8b051f3354c8e3905e355` 及本轮未提交工作区
 - 依据：[SID#1.2.DESIGN](DESIGN.md)、[SID#0.1.DESIGN](../../0_overall/1_architecture/DESIGN.md)、[SID#README](../../README.md)
 - 实现说明：[SID#1.2.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对测试覆盖与专项入口，历史验收沿用原记录。
 
 ## 本轮核对
 
@@ -55,3 +56,11 @@
 2026-12-11 收尾草稿、上传、权限和更新提示的覆盖审查。#115 补齐了首批关键流程用例，后续补验了正常关页保存与租约交接、构建后版本提示的触发路径，以及老的控制台完全授权对普通账号的拒绝路径。更新按钮在同一个具名草稿操作组内检查普通与全屏状态。 [首批测试](https://github.com/tangenty42/stupig.tv/pull/115) · [真实关页](../../../tests/e2e/content-draft-close.spec.ts) · [更新提示](../../../tests/e2e/app-version-update.spec.ts) · [存量授权](../../../tests/e2e/admin-legacy-grant.spec.ts)
 
 更新、权限和页面限制 5 项 Chromium 用例通过，关页用例加固后连续通过 3 次。24 项相关单测、13 项编辑页组件测试、lint 与类型检查通过。版本探测的页面恢复和加载错误以浏览器事件为触发入口。
+
+[2026-12-11 复核表](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-TEST-COVERAGE.md#L18-L24)记录了 48 项处理和保留结论。#122 的 [CI 记录所在行](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-TEST-COVERAGE.md#L22)另覆盖版本更新 2 项、上传准备和草稿跨标签各 1 项。#126 的预览修复复跑了 23 项组件测试。以上均为原批次证据。
+
+[2026-12-08 人类裁定](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-TEST-COVERAGE.md#L139-L144)限定了这轮测试整理的边界。
+
+- 清除失效断言、合并重复规则，再补可观察的缺口。数据库替身测试若要证明事务内容，可以核对传给边界的 SQL 与参数。
+- GAP-16 只补工作区同步、草稿同步、上传、对象采用四个服务的测试，三个仓储不单独补。E2E-A02 的自动聚焦保留在浏览器测试。
+- E2E-U04 用 `showPicker` 替身覆盖选择器，真实系统权限弹窗属于已知边界，暂不安排人工验收。正常关页与交接、上传请求、登录态与跨页权限、版本更新等需要浏览器行为的项目见[保留理由](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-TEST-COVERAGE.md#L26-L63)。历史文件名和断言位置只对应当时基线。

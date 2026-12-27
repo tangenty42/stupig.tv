@@ -4,6 +4,25 @@
 - 覆盖范围：人类裁定、实现偏差、生产切换和验收证据
 - 实现设计：[SID#2.4.2.AGENT-DESIGN](AGENT-DESIGN.md)
 - 历史材料：旧手册存于 git tag `docs-legacy-final`。分批实现和验收原记录见[整理前版本](https://github.com/tangenty42/stupig.tv/blob/058fd1eae827d50f438b9e62fcfc31391843440c/docs/2_domains/4_content/2_STML/AGENT.md)。
+- 2026-12-27 按[本次基线](../../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对校验、补全与插入，历史验收沿用原记录。
+
+## 2026-12-17 档案说明字段
+
+人类裁定档案 STML 的 `desc` 直接退役，旧字段经迁移改为 `description`。现行 LAW 示例和字段说明仍待人类同步。[维护迁移](../../../../migrations/20261217000000_story_description.ts)只处理档案草稿与版本，保留协议及历史签署材料。[隔离演练](../../../../scripts/verify/story-description.ts)覆盖分批续跑、引用偏移、缓存与重复执行。
+
+## 2026-12-20 编辑器引用
+
+人类裁定附件、档案、协议和封面统一显示可编辑的 ID 和带底色的字面链接，取代 12 月 16 日的附件行内卡片。无效输入不得覆盖上次绑定或继续保存。整段复制采用 ID，单独复制字面链接保留可读文本。协议排除机密、轮播和档案专属补全，发布检查阻止带文字的目录链接。档案保留 W44 警告。[行为说明](AGENT-DESIGN.md#特殊引用的编辑显示) · [定向测试](../../../../app/features/content/stml/editor/inline-reference.test.ts)
+
+## 2026-12-26 编辑器引用和附件拖放
+
+人类裁定以 ID 链接悬停显示解析路径，取代 12 月 20 日的可编辑字面链接。附件拖放和 `@` 共用正文插槽判断与原位插入，不主动排版。拖入合法引用值时替换整个值，多选或其他非法输入只提示并保留原文。[行为说明](AGENT-DESIGN.md#特殊引用的编辑显示) · [附件拖放](../4_attachments/AGENT-DESIGN.md#复制和插入-stml)
+
+正文 `@`、卡片 `src` 和档案 `cover` 共用协议和路径补全。空值只列可用协议，仍需选择下一层时先写入名义链接，选定最终目标后才写入 ID 链接。`@` 在选定最终目标前保留为文本。编辑 ID 链接时从对应协议的根目录重新选择。档案直接使用 `story-id://编号`，不附带版本，不迁移已有源码。协议的版本列表在最上方增加「最新版」，同时保留当前版的数字版号。[补全规则](AGENT-DESIGN.md#补全) · [补全回归](../../../../app/features/content/stml/editor/html-completion.test.ts)
+
+## 2026-12-27 草稿保存与发布校验
+
+人类裁定档案和协议统一保存含错误的草稿，取代 12 月 20 日有关无效输入暂停保存的约定。引用索引只收录合法引用，发布仍严格校验。[草稿会话](../1_drafts/AGENT-DESIGN.md#档案和协议共用的草稿会话) · [引用索引](../3_references/AGENT-DESIGN.md#写法细则)
 
 ## 本轮验收
 
@@ -20,22 +39,25 @@
 | 机密内容统一用锁上的锁，删减版用打开的锁。机密原位显示“无权查看”，无权和渲染失败共用占位格式 | 详情及公开预览中，机密空目录和继承机密的子目录按相同规则占位。2026-12-03 占位与标条目视验收通过。 [正文里的机密内容](AGENT-DESIGN.md#正文里的机密内容) · [统一占位](AGENT-DESIGN.md#统一占位) |
 | 2026-11-23 由作者显式编写 `<carousel>`，移除旧自动分组和文件夹图片语法 | 项目有空白时加宽 `0.5em`，连写无间隔。作者将生产的 4 处旧文件夹图片引用改为显式图片后，开发与生产复扫均为 0。 [盘点记录](AGENT-DESIGN.md#旧文件夹图片引用盘点) |
 | 2026-11-23 文件夹卡片只数直属项目，每个文件和子目录各算一项 | 2026-11-25 人工验收通过。编辑器预览遇到无法打开的文件夹仍显示提示（UI-L07），详情页可跳转。 |
-| 2026-11-24 补全无匹配沿用原表现，档案和附件来源失败分别提示（UI-I07） | 有快照时保留旧建议，另一来源可用时继续给建议。恢复后消除提示。单源及双源失败已验收。 [补全](AGENT-DESIGN.md#补全) · [批次 2 验证](../../../TMP-UI-AUDIT.md#批次-2-验证) |
+| 2026-11-24 补全无匹配沿用原表现，档案和附件来源失败分别提示（UI-I07） | 有快照时保留旧建议，另一来源可用时继续给建议。恢复后消除提示。单源及双源失败已验收。 [补全](AGENT-DESIGN.md#补全) · [批次 2 验证](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1161-L1168) |
 | 2026-11-25 移除附件路径同名时的标签和 caption 特判 | 空标签用卡片，非空标签用链接条，非空 caption 在图片下方显示。目录引用按同一卡片条件覆盖子树。 |
 | 人类裁定播放器改用 HTTPS 并退役 `iframe://`。2026-12-03 视频卡采用品牌标条，B 站播放器前缀按字面匹配 | LAW 已更新播放器示例。旧协议显示失败占位，仍显示图注。 [卡片](AGENT-DESIGN.md#卡片) · [发布校验](AGENT-DESIGN.md#发布校验) |
 | 2026-12-03 档案卡用 `story-card`，图注与摘要分开。`link-card` 引用档案时按链接卡渲染 | `@` 补全插入 `story-card`，支持成对和自闭合。改名回放保留图注，主体和图注链接分别打开。既有 STML 卡片保持原写法。 [引用回放](../3_references/AGENT.md#2026-12-11-引用回放兼容收尾) · [切换规则](#迁移记录) |
+| 2026-12-21 档案摘要标签改名为 `content-card`，沿用原有范围，退役 `story-card` | [维护迁移](../../../../migrations/20261221003000_content_card.ts)直接更新档案草稿和正式版，保留引用身份和图注。[专项验证](../../../../scripts/verify/content-card.ts)覆盖跨批次迁移、引用位置、正文缓存及重复执行。当时协议正文仍用 `link-card`。 |
+| 后续裁定：两类正文共用 `content-card`，只嵌入同类内容 | 档案卡片使用 `story-id://编号`，协议卡片使用 `legal-id://编号/latest` 或固定数字版号。同类限制也适用于 `link-card`。已有正式版的跨类型链接保持原样，重新保存或发布时须修正。 |
 | 2026-12-03 允许带占位发布，由作者人工核对 HTTPS 资源 | 目录中缺失的档案或附件报 W11/W12，非图片附件用于图片卡或封面报 W43，带内容的链接卡指向文件夹报 W44。警告定位到地址。 [引用校验](../../../../server/shared/content-story-html.ts) |
 
 ## 落实与验证
 
 - **编辑与发布格式。** Enter 按相邻空行及父级边界插入标签，缩进以独占行的开标签为准。保存可收合安全的空行、代码块及卡片空槽并包裹裸段落。格式回归覆盖 CRLF、注释、字面空白、标签布局与撤销。轮播间距、正文分隔和图注在修复前后做等价检查。 [发布格式化](AGENT-DESIGN.md#发布格式化) · [格式化回归](../../../../packages/stml/src/format-fixes.test.ts) · [行内间距回归](../../../../packages/stml/src/card-spacing.test.ts)
-- **编辑器补全。** 标签建议只在真实 YAML Front Matter 触发。附件按目录补全，保留地址光标、caption 和属性。成对标签可从任一侧改名并一步撤销。菜单文案为『复制 STML』『已复制 STML』『无法复制 STML』，编辑器读屏名称为『档案 STML 编辑器』。2026-11-24 的旧 Markdown `Ctrl+Space` 记录只验证组件键盘事件，现行补全重开键为 `Alt+/`。 [补全回归](../../../../app/features/content/markdown/editor/html-completion.test.ts)
+- **编辑器补全。** 标签建议只在真实 YAML Front Matter 触发。附件按目录补全，保留地址光标、caption 和属性。成对标签可从任一侧改名并一步撤销。菜单文案为『复制 STML』『已复制 STML』『无法复制 STML』，编辑器读屏名称为『档案 STML 编辑器』。2026-11-24 的旧 Markdown `Ctrl+Space` 记录只验证组件键盘事件，现行补全重开键为 `Alt+/`。 [补全回归](../../../../app/features/content/stml/editor/html-completion.test.ts)
 - **草稿预览与详情。** 预览按实际排版测量锚点，表格外框和折叠 `<details>` 尤其需要保留完整边界。详情与预览共用卡片、轮播、吸顶标题、懒加载和失败占位。链接回归涵盖嵌套链接的独立操作以及失效时的『链接无效~』提示。旧版曾复现 SSR 水合替换媒体节点，现行回归检查水合保留原节点。 [滚动回归](../../../../tests/e2e/content-editor-scroll-alignment.spec.ts) · [水合回归](../../../../tests/e2e/content-html-hydration.spec.ts) · [预览组件回归](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts)
 - **机密边界。** 自 2026-11-28 起，发布校验与公开裁剪共用边界规则。未闭合区域按机密处理到文末，无法确认边界时保守遮盖整篇。权限降级立即按当前视角遮盖。该次落实核对用本地合成正文覆盖了代码、注释、属性、图注、表格和嵌套。上线后的访问验收范围见[生产切换与基线](#生产切换与基线)。 [机密边界](AGENT-DESIGN.md#正文里的机密内容) · [投影回归](../../../../server/shared/content-html-view.test.ts)
 
 ## 代码与 LAW 的出入
 
 - 2026-12-03 人类裁定保留 LAW 的原例。示例的 `<blockquote var="…">` 值会报 E53，`suppress: 双休抗议` 未对应实际的 `W` 编号。 [LAW 示例](LAW.md#档案-stml) · [诊断编号](../../../../packages/stml/src/lint-codes.ts)
+- 建议人类同步[档案 STML](LAW.md) 的说明字段 `description` 和同类内容卡 `content-card`。特殊协议头的示例按[稳定 ID 规则](../3_references/AGENT.md#代码与-law-的出入)填写，名称路径只用于编辑补全。示例保留裁定见上一项。
 
 ## 迁移记录
 
@@ -73,12 +95,12 @@
 
 | 收尾 | 现行覆盖与证据 |
 | --- | --- |
-| 删除闲置 Markdown lint 包装 | STML 编辑器继续使用 `parseArchiveForEditor` 和 `create_story_lint`。旧诊断入口随后随渲染器退役。 [#111](https://github.com/tangenty42/stupig.tv/pull/111) · [现行诊断](../../../../app/features/content/markdown/editor/diagnostics.ts) |
-| 迁移生产 CSS、对照页、历史浏览器和官方 CodeMirror 夹具 | 夹具使用 STML 草稿预览与 `storyHtmlEditor()`，覆盖混排、滚动、懒加载、动效、公开视角和样式表数量。12-07 的批次记录为生产 CSS 32/33，混合媒体断言修正后定向复核。官方 CSS 探针 11 项、Chromium 80 和 Firefox 78 各 3 项通过。 [#112](https://github.com/tangenty42/stupig.tv/pull/112) · [历史浏览器回归](../../../../tests/e2e/css-legacy-browsers.spec.ts) |
+| 删除闲置 Markdown lint 包装 | STML 编辑器继续使用 `parseArchiveForEditor` 和 `create_stml_lint`。旧诊断入口随后随渲染器退役。 [#111](https://github.com/tangenty42/stupig.tv/pull/111) · [现行诊断](../../../../app/features/content/stml/editor/diagnostics.ts) |
+| 迁移生产 CSS、对照页、历史浏览器和官方 CodeMirror 夹具 | 夹具使用 STML 草稿预览与 `stmlEditor()`，覆盖混排、滚动、懒加载、动效、公开视角和样式表数量。12-07 的批次记录为生产 CSS 32/33，混合媒体断言修正后定向复核。官方 CSS 探针 11 项、Chromium 80 和 Firefox 78 各 3 项通过。 [#112](https://github.com/tangenty42/stupig.tv/pull/112) · [历史浏览器回归](../../../../tests/e2e/css-legacy-browsers.spec.ts) |
 | 清理旧复制、补全、回放与文件夹图片盘点命令 | 用现行 HTML 选区复制及 STML 卡片覆盖目录展开、同名重建、机密边界和引用改名。旧图片命令退出前核对应用、CI、部署和迁移均无调用。复查切换前快照时使用匹配旧库的发布版本。 [#113](https://github.com/tangenty42/stupig.tv/pull/113) · [#116](https://github.com/tangenty42/stupig.tv/pull/116) · [#117](https://github.com/tangenty42/stupig.tv/pull/117) |
-| 退役旧 Markdown 渲染器和专属测试 | 附件恢复覆盖迁入 STML 草稿预览，旧直链撤权移到实际附件读取服务，共用正文样式继续由 STML 预览加载。 [#118](https://github.com/tangenty42/stupig.tv/pull/118) · [草稿预览回归](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts) · [附件读取回归](../../../../server/services/content/attachment-access.service.test.ts) |
+| 退役旧 Markdown 渲染器和专属测试 | 附件恢复覆盖迁入 STML 草稿预览，旧直链撤权移到实际附件读取服务，共用正文样式继续由 STML 预览加载。 [#118](https://github.com/tangenty42/stupig.tv/pull/118) · [草稿预览回归](../../../../app/components/MyContent/Html/Preview.nuxt.test.ts) · [附件读取回归](../../../../server/services/content/attachments/attachment-access.service.test.ts) |
 
-历史浏览器仍使用经人类确认的 `Intl.Segmenter` 补丁。STML 字素匹配按需创建分段器，构建在去类型后、Oxc 压缩和 legacy 分包前处理 `/v` 正则。历史浏览器编辑器夹具用一次原生 `insertText` 输入整篇，避免把标签自动闭合与 YAML 列表自动延续混入正文加载场景。轮播的共享快照按正文路径和投影节点区分，排除源码行号及 LQIP，最多保留 32 条。 [浏览器补丁](../../../../app/plugins/intl-segmenter.client.ts) · [构建回归](../../../../scripts/verify/browser-regexp.test.ts) · [轮播快照](../../../../app/features/content/markdown/preview/carousel.ts)
+历史浏览器仍使用经人类确认的 `Intl.Segmenter` 补丁。STML 字素匹配按需创建分段器，构建在去类型后、Oxc 压缩和 legacy 分包前处理 `/v` 正则。历史浏览器编辑器夹具用一次原生 `insertText` 输入整篇，避免把标签自动闭合与 YAML 列表自动延续混入正文加载场景。轮播的共享快照按正文路径和投影节点区分，排除源码行号及 LQIP，最多保留 32 条。 [浏览器补丁](../../../../app/plugins/intl-segmenter.client.ts) · [构建回归](../../../../scripts/verify/browser-regexp.test.ts) · [轮播快照](../../../../app/features/content/stml/preview/carousel.ts)
 
 ## 2026-12-11 旧 STML 提示存量盘点
 
@@ -93,4 +115,4 @@
 
 快照按行累加，同一内容可出现在多份快照中。盘点限于表中副本，未执行恢复演练。 [#121 盘点](https://github.com/tangenty42/stupig.tv/pull/121) · [#120 备份回执](https://github.com/tangenty42/stupig.tv/actions/runs/48727396886)
 
-PR #122 移除 `projectCutoverAlert` 后，正文直接投影引用的已解析属性和子节点。现行 `var`／`title` 提示仍用共用 CSS，公开缓存仍存投影前裁剪过的 STML 树，因此沿用原缓存版本。47 项单测、21 项预览组件测试、1 项生产 CSS 浏览器用例通过，覆盖过期快照重建、后续命中及提示样式。PR CI 与 Deploy #145 通过，公网健康、9 篇档案列表及抽查一篇正文读取正常。 [缓存回归](../../../../server/services/content/story.service.test.ts#L157) · [#122](https://github.com/tangenty42/stupig.tv/pull/122) · [部署回执](https://github.com/tangenty42/stupig.tv/actions/runs/48731836666)
+PR #122 移除 `projectCutoverAlert` 后，正文直接投影引用的已解析属性和子节点。现行 `var`／`title` 提示仍用共用 CSS，公开缓存仍存投影前裁剪过的 STML 树，因此沿用原缓存版本。47 项单测、21 项预览组件测试、1 项生产 CSS 浏览器用例通过，覆盖过期快照重建、后续命中及提示样式。PR CI 与 Deploy #145 通过，公网健康、9 篇档案列表及抽查一篇正文读取正常。 [现行回归用例验证引用块快照重建与复用](../../../../server/services/content/kinds/story/story.service.test.ts#L271) · [#122](https://github.com/tangenty42/stupig.tv/pull/122) · [部署回执](https://github.com/tangenty42/stupig.tv/actions/runs/48731836666)

@@ -120,7 +120,7 @@ pre-commit 只处理匹配的暂存文件；`.env.prod.gpg` 暂存时才触发 `
 
 1. 在 `migrations/` 追加时间戳入口，排在所有已完成或已开始版本之后；SQL、TS 按完整文件名共用一条版本链。表名用 snake_case，时间用 UTC，布尔列用 `tinyint(1)`。
 2. SQL 和 TS 默认按维护迁移处理。只有审核确认与正在运行的旧应用兼容，才声明普通迁移：SQL 在 [deployment.json](../../../migrations/deployment.json) 的 `automatic_sql` 中登记完整文件名及精确 SHA-256；TS 在 `define_migration` 中显式设置 `execution: 'automatic'`。声明与迁移同一提交审核。
-3. 在 [frozen.test.ts](../../../scripts/migration/frozen.test.ts) 登记 SQL 文件摘要或完整 TS bundle 摘要。TS 入口排在当前基线之后，使用 [define_migration](../../../scripts/migration/contract.ts)。当前 `frozen_scripts` 为空，新增时逐条登记。
+3. 在 [frozen.test.ts](../../../scripts/migration/frozen.test.ts) 登记 SQL 文件摘要或完整 TS bundle 摘要。TS 入口排在当前基线之后，使用 [define_migration](../../../scripts/migration/contract.ts)。将新增的 TS 入口逐条登记在 `frozen_scripts` 中。
 4. 按 SID#1.2 验证新库重放、中断续跑与冻结产物；仅空库成功不能证明历史版本没被改。迁移执行、部署准入及失败恢复按 SID#1.4。
 
 SQL 在线声明的摘要必须匹配实际文件。`migration_runs` 是当前账本，完成回执要求 `status=completed` 且 `finished_at` 非空。[基线清单](../../../scripts/migration/baseline.ts)保留已退役版本的原摘要，执行器继续校验存量库里的这些回执。
@@ -153,7 +153,7 @@ TS 迁移是临时的数据转换工具。生产执行成功后，应在适当�
 
 ### 迁移明细表
 
-迁移目录有 TS 入口时，源码命令先构建冻结产物。dev 写入 `.nuxt/migration-scripts/`，prod 写入 `.nuxt/migration-runtime/` 并打包原生依赖清单。当前目录只有 SQL，源码入口跳过构建。生产镜像使用预构建入口，差异见 SID#1.4。
+当前迁移目录同时有 SQL 和 TS。[源码入口](../../../scripts/migration/local.ts)在查询状态、预检、预演和执行前都会构建冻结产物。dev 写入 `.nuxt/migration-scripts/`，prod 写入 `.nuxt/migration-runtime/` 并打包原生依赖。只有目录中没有 TS 迁移时才跳过构建。生产镜像使用[预构建入口](../4_maintain/AGENT-DESIGN.md#运维工具的交付范围)。
 
 新增迁移专用表时，在同一 PR 写清用途、使用者、保留起点／期限、归档证据、未完成责任和删除条件。小量进度优先用现有 checkpoint；`migration_runs` 以及仍供运行时使用的账本不当作临时表。归档与退出要经过验收、保留、读回核验、责任交接，再以独立维护迁移退役；期限到达不自动删表。归档和恢复步骤以及现存各表的具体退出条件见[维护补充](../4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。
 

@@ -113,7 +113,10 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/verify/migration-runtime.
 | --- | --- |
 | [migration-runtime.ts](../../../scripts/verify/migration-runtime.ts) | 维护门禁、检查点、连接丢失、双执行者、部分 SQL 恢复、空库 WebP 结构、基线后失败续跑和独立生产包。会构建临时验证产物 |
 | [deployment.ts](../../../scripts/verify/deployment.ts) | 验证空库初始化与正文版本触发器，以及两种历史切换回执的存量库升级。对照新旧表结构、迁移回执和档案、草稿、附件数据，验证维护准入、过期审批和回退条件。只接受 `127.0.0.1`，会重建 `.output/server/maintenance/` 工具 |
-| [cloud-drafts.ts](../../../scripts/verify/cloud-drafts.ts) | 草稿协议、并发与引用；`--mqtt` 增加临时 broker，`--capacity` 增加有界负载测量 |
+| [cloud-drafts.ts](../../../scripts/verify/cloud-drafts.ts) | 草稿协议、失效引用保存与严格发布、回执回滚和实际锁等待。`--mqtt` 增加临时 broker，`--capacity` 增加有界负载测量 |
+| [content-engine.ts](../../../scripts/verify/content-engine.ts) · [id-references.ts](../../../scripts/verify/id-references.ts) | 旧稿容量与回填、版本与引用归属、协议附件冻结、历史绑定及迁移重试。协议草稿使用隔离库内的登录会话和编辑租约，核对含错误的草稿可保存、只索引合法引用、发布前严格校验。核对[分段演练顺序](../4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换) |
+| [policies.mjs](../../../scripts/verify/policies.mjs) | 协议编辑租约与发布、阅读、签署材料、决定与回执、社交授权和旧字段清理 |
+| [auth-device-limits.mjs](../../../scripts/verify/auth-device-limits.mjs) | 当日短信和跨日冷却、旧设备窗口与凭证的迁移保护，以及切换后的认证限流。默认本机验证，主站来源为 `https://localhost:3042`。仅接入独立本地 ThirdSword 时加 `--thirdsword`，会请求开发服务并消耗开发额度 |
 
 一次性 Content／WebP 转换的独立验证脚本（`content-migration.ts`、`webp-migration.ts`、`reference-history.ts`）已随基线退役。存量引用批次转换、WebP 对象转换及其中断恢复仍用保留这些脚本的历史版本验证。入口与证据在 git tag `docs-legacy-final` 的 `docs-legacy/operations/migrations.md`。
 

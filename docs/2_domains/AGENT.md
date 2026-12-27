@@ -8,6 +8,7 @@
 - 安全修复：2026-11-12 01:08:31 +08:00（Asia/Shanghai）起，按人类授权修复用户筛选和头像大小限制；回归使用真实路由与服务，数据库、存储和认证边界使用替身
 - 账号 LAW 落实：2026-11-12 14:37:08 +08:00（Asia/Shanghai）起，按 SID#2.1.LAW 和人类答复改了权限模型等，验证范围见 [SID#2.1.AGENT](1_accounts/AGENT.md#本轮验证)
 - 组织方式：[SID#2.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../AGENT.md#2026-12-27-历史清单与领域记录)静态核对领域归属与待同步条文，历史验收沿用原记录。
 
 ## 人类的指示
 
@@ -26,7 +27,7 @@
 | 目录 | LAW | AGENT-DESIGN | AGENT | 调研 |
 | --- | --- | --- | --- | --- |
 | `1_accounts` | [人类已写](1_accounts/LAW.md)，状态 DONE | [已写](1_accounts/AGENT-DESIGN.md) | [已写](1_accounts/AGENT.md)，含裁定和落实记录 | 主代理逐行读过 |
-| `3_admin` | [已定稿](3_admin/LAW.md)，入口为『用户』和『运行状态』 | [已写](3_admin/AGENT-DESIGN.md)，含用户与运行状态两个视图 | [已写](3_admin/AGENT.md) | 运行状态合并后台任务和存储审计，验证结果归该领域记录 |
+| `3_admin` | [已定稿](3_admin/LAW.md)，入口为『用户』和『运行状态』 | [已写](3_admin/AGENT-DESIGN.md)，含用户、操作日志和运行状态三个视图 | [已写](3_admin/AGENT.md) | 运行状态合并后台任务和存储审计，验证结果归该领域记录 |
 | `2_pages` | [人类已写](2_pages/LAW.md)，状态 PENDING；待定事项都已答复 | [已写](2_pages/AGENT-DESIGN.md) | [已写](2_pages/AGENT.md) | 主代理读过两个页面及相关代码；验收测试已补，浏览器测试由人类跑通 |
 | `0_framework` | [人类已写](0_framework/LAW.md)，状态 DONE；待定事项都已答复 | [已写](0_framework/AGENT-DESIGN.md) | [已写](0_framework/AGENT.md) | 主代理读过 `app.vue`、提示、确认、时区、明暗模式、请求与 401 处理；`useDataSync` 只读了部分。删除确认框的快照说明有组件测试 |
 | `5_operations` | 不设（人类 2026-11-15 答复） | [已写](5_operations/AGENT-DESIGN.md) | [已写](5_operations/AGENT.md) | 运行维护的本地 Nitro 复验及 sitemap、robots、设备 cookie、错误输出测试见[落实与验证](5_operations/AGENT.md#落实与验证) |
@@ -90,21 +91,34 @@
 | Redis 客户端没有任何业务读写，只有独立 worker 退出时断开连接 | 已核对 |
 | sitemap 列出全部档案和全部未封禁账号的主页 | 已核对 |
 | 草稿和一切附件操作要求『蠢猪档案·完全』（原先是档案管理和机密读取两项权限，2026-11-12 按 SID#2.1.LAW 合并）；附件服务里“涉及机密再查机密权限”的参数还在，但已不改变结果 | 已核对 |
-| 草稿是否会自动清理 | 已核对。[草稿服务](../../server/services/content/draft.service.ts)在发布或重置后保留已绑定草稿，列表只选未绑定或有未发布改动的行。没有按年龄清理的任务。舍弃未发布草稿会删行，删除档案则由外键级联删除草稿 |
+| 草稿是否会自动清理 | 已核对。[草稿服务](../../server/services/content/kinds/story/draft.service.ts)在发布或重置后保留已绑定草稿，列表只选未绑定或有未发布改动的行。没有按年龄清理的任务。舍弃未发布草稿会删行，删除档案则由外键级联删除草稿 |
 | `.good` 表示机密，对象在存储上不加密 | 已核对。2026-11-16 删除旧 `encryption_key` 列，2026-11-19 将现行附件路径、类型、补全和渲染样式的命名统一为 `private` |
-| 上传会话是否写入 `failed` | 已核对。`content_transfer_sessions` 的上传写入路径没有设置这个值；[上传收尾](../../server/services/content/upload-lifecycle.service.ts)仍能清理已有的 `failed` 行。图片任务另有自己的失败状态 |
+| 上传会话是否写入 `failed` | 已核对。`content_transfer_sessions` 的上传写入路径没有设置这个值；[上传收尾](../../server/services/content/attachments/uploads/upload-lifecycle.service.ts)仍能清理已有的 `failed` 行。图片任务另有自己的失败状态 |
 | ESA 边缘函数的调试追踪 | 已按人类要求从[边缘函数](../../config/esa/content-auth.mjs)移除。[ESA 测试](../../server/lib/esa.test.ts)验证旧探针路径上的请求放行和拒绝时都不再输出排障日志 |
-| 引用历史的保留与连续性 | 已核对。[批次数配置](../../config/app-settings.yaml)为每个范围 200 批。[引用历史仓储](../../server/services/content/reference-journal.repository.ts)截断早期批次并抬高下限，读取时只有附件范围校验逐批连续 |
+| 引用历史的保留与连续性 | 已核对。[批次数配置](../../config/app-settings.yaml)为每个范围 200 批。[引用历史仓储](../../server/services/content/references/reference-journal.repository.ts)截断早期批次并抬高下限，读取时只有附件范围校验逐批连续 |
 
 ## 待办
 
-[全站待办](../TODO.md)维护各领域尚未完成的事项。下表保留本轮已完成的文档与验证整理。
+[全站待办](../TODO.md)统一导航各领域的剩余验收。下表保留早期整理结果，表内完成或历史基线的审查通过只适用于当时范围。
 
 | 事项 | 完成条件 |
 | --- | --- |
 | 写其余目录 | 已完成，六个一级目录及档案八个子目录的文档入口见[进度](#进度) |
 | 机密命名改为 private | 已完成，见下节。深浅主题的目视验收留在各子目录 |
 | 清理照抄提示文字的测试 | 已完成，覆盖控制台、附件、删除确认和表单等组件。界面提示优先按触发条件、数据、控件状态和事件验证 |
+
+### 已裁定规则与权威文档的对照
+
+2026-12-27 复核。以下均有人类决定，正式条文由人类维护。各领域的 AGENT 给出适用范围和建议文字，旧版记录按当时的实现理解。
+
+| 主题 | 对照与建议 |
+| --- | --- |
+| 档案统计与编辑快捷键 | [浏览量、双向访客、评分水印暂时隐藏](4_content/0_stories/AGENT.md#2026-12-27-列表与详情) · [两类草稿保存与发布快捷键](4_content/1_drafts/AGENT.md#2026-12-16-保存与编辑权裁定) |
+| STML、引用与更名 | [正文和链接示例](4_content/2_STML/AGENT.md#代码与-law-的出入) · [稳定 ID、同类型引用和更名记录](4_content/3_references/AGENT.md#代码与-law-的出入) |
+| 注册与协议管理 | [生效版本、注册短信与自动登录](1_accounts/AGENT.md#账号规则待同步) · [协议管理权与入口](3_admin/AGENT.md#管理权限待同步) |
+| 原件保护 | [唯一原件及公开删减版](4_content/5_images/AGENT.md#代码与-law-的出入) · [按所属类型授权](4_content/AGENT.md#2026-12-27-原图权限与预热) |
+| 控制台、敏感查询和设备代查 | [三个视图及权限组合](3_admin/AGENT.md#管理权限待同步) · [登录记录逐次审计](1_accounts/AGENT.md#2026-12-20-管理员查阅登录记录) |
+| 短信预约与预览 | [预约和冷却预览的主体范围](1_accounts/AGENT.md#账号规则待同步) · [分档与计数](1_accounts/AGENT-DESIGN.md#验证码) |
 
 ## 落实与验证
 
@@ -135,10 +149,10 @@
 ### 2026-12-05 退役前核对与裁定
 
 - 人类确认没有仓外旧 API 脚本，同意移除 `system.me`、`system.health`、`admin.getSelf` 和三个旧档案写入过程，包括旧写入的 409 升级提示。主站 OpenResty 日志在 2026-12-05 北京时间 01:40:37 至 13:16:15 共 2,012 条，含 111 个 tRPC 批量请求，六个过程逐个计数均为 0。当前就绪探针走 `/api/hooks/healthz`。人类也同意移除旧标签页的纯路径拖放解码。
-- 运维链接使用 `/admin?view=status`。保留可直达并聚焦存储审计的 `/admin?view=storage`，以及旧草稿地址的 302。旧任务视图地址仍是兼容入口。
+- 运维链接使用 `/admin?view=status`。`/admin?view=storage` 可聚焦存储审计，旧任务视图地址仍可用。当时保留的旧草稿地址 302 已按[12 月 26 日裁定](4_content/AGENT.md#2026-12-26-档案旧入口清理)下线。
 - 人类确认 WebP 迁移已完成验收和保留期，并批准单独用维护迁移退役 `content_webp_migration_objects`。维护发布沿用整库备份及恢复验证。历史迁移回执和对象保护按各自用途保留。
 - 人类确认无旧版本回退承诺，且 Redis 服务无共用者。#95 完成应用侧 Redis 依赖清理并通过生产发布。后续停用结果见[运行设施验收记录](5_operations/AGENT.md#落实与验证)。历史 ACR 恢复配置按项目对象核对归属。 [Redis 发布](https://github.com/tangenty42/stupig.tv/actions/runs/47498378209)
-- 存量核对支持分别准备收窄封面历史字段、引用解析、旧 STML 提示及旧回执形状。仍有历史完成上传依赖旧删减意图解码，旧 Content 活跃 pin 仍用于对象退役及审计。 [全站待办](../TODO.md)
+- 存量核对支持分别准备收窄封面历史字段、引用解析、旧 STML 提示及旧回执形状。当时的完成上传包含旧删减意图，后续已[停止解码和重放旧请求](4_content/4_attachments/AGENT.md#附件历史数据与现行回执)。旧 Content 活跃 pin 仍用于对象退役及审计。 [全站待办](../TODO.md)
 
 PR #94 已完成生产维护发布，备份恢复验证、WebP 单表迁移、应用恢复、ESA 发布和回执归档通过。复核 WebP 明细表已删除，原迁移及退役迁移回执均已完成，对象保护表仍在。公网健康和档案列表正常，六个退役 API 均返回 404。 [维护发布记录](https://github.com/tangenty42/stupig.tv/actions/runs/47489654910)
 

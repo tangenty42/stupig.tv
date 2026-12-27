@@ -15,7 +15,7 @@
 | `background/` | 独立 worker 和状态查询 |
 | `db/` | 数据库样本导出 |
 | `storage/` | OSS 静态素材同步、元数据专项盘点、断点与保护关系核对 |
-| `content/` | 开发数据重置、预热检查 |
+| `content/` | 预热检查、内容缓存与引用迁移预检 |
 | `deploy/` | 远端部署、Docker/Compose 交付验证 |
 | `esa/` | ESA 函数配置、预检和发布 |
 | `migration/` | 统一迁移、本地入口、维护产物打包 |
@@ -23,12 +23,11 @@
 | `testing/` | E2E 目标与分片端口、Playwright 全局准备、草稿验证用的一次性 broker |
 | `ci/` | CI 复用 PR 检查结果 |
 
-## 素材同步与开发档案清空
+## 素材同步
 
 | 操作 | 预览 | 执行 | 作用与步骤 |
 | --- | --- | --- | --- |
 | 同步 OSS 静态素材 | `pnpm storage:sync-assets:<env> --dry-run` | `pnpm storage:sync-assets:<env>` | `<env>` 填 `dev` 或 `prod`。把 `public/assets/` 同步到对应桶，软删除远端 `assets/` 下多余的对象。[同步 OSS 静态素材](4_maintain/AGENT-DESIGN.md#同步-oss-静态素材) |
-| 清空开发档案 | `pnpm content:reset:dev --dry-run` | `pnpm content:reset:dev` | 清空本机开发库的档案数据，再清理对应的开发桶对象。[开发样本与重置](4_maintain/AGENT-DESIGN.md#开发样本与重置) |
 
 生产发布使用 `--keep-extra` 保留旧版素材。首次同步前核对[应用 OSS RAM 策略](0_setup/AGENT-DESIGN.md#更新静态素材的-oss-权限)。
 

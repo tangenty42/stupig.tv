@@ -6,6 +6,7 @@
 - 核对基线：2026-11-11 00:15:00 +08:00（Asia/Shanghai）；提交 `722c1cd3392cb4cdb5c8b051f3354c8e3905e355` 及核对时的未提交工作区
 - 依据：[SID#1.4.DESIGN](DESIGN.md)、[维护操作说明](AGENT-DESIGN.md)、[SID#README](../../README.md)
 - 核对范围：文档、脚本、配置与策略文件；未连接生产、执行迁移、恢复、盘点、轮换或启停服务
+- 2026-12-27 按[本次基线](../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对迁移顺序与故障恢复，历史验收沿用原记录。
 
 ## 实现对应
 
@@ -35,9 +36,13 @@
 
 ## 2026-11-13 本地开发重置
 
-本机开发库 `stupig_tv` 重建后执行基线和权限迁移，`--status` 无待办。随后对开发 OSS 的 `content/` 和 `content-upload/` 执行重置，清理 308 个当前对象，失败 0 个。复查时当前对象与未完成上传均为 0。结果仅对应当日本机与开发桶，历史对象版本按桶生命周期保留。[开发样本与重置](AGENT-DESIGN.md#开发样本与重置)
+本机开发库 `stupig_tv` 重建后执行基线和权限迁移，`--status` 无待办。随后对开发 OSS 的 `content/` 和 `content-upload/` 执行重置，清理 308 个当前对象，失败 0 个。复查时当前对象与未完成上传均为 0。结果仅对应当日本机与开发桶，历史对象版本按桶生命周期保留。
+
+2026-12-17 已移除开发档案清空工具及其续跑入口。
 
 ## 待核对与既有决定
+
+2026-12-27 核对[开发样本](AGENT-DESIGN.md#开发样本)。建议人类在 [SID#1.4.DESIGN](DESIGN.md) 的导出说明补上 `mysql` 客户端和 `content_entries` 前提，说明容器模式两项工具都在容器内运行。密码按列替换，样本省略协议、操作及访客等数据，不能用作备份。
 
 [全站待办](../../TODO.md)维护当前安排和进度。下表保留维护事项的触发条件与既有决定。
 
@@ -50,7 +55,7 @@
 | 独立 worker 交付 | 源码有入口，生产镜像／Compose 尚无独立服务；确有容量或部署需要时再补交付与多实例验证，不靠单改 mode 切换 |
 | 预热策略输出简化（可选） | `content:preload:check:<env> --policy` 目前仍加载完整配置及 DB 模块；后续可让策略分支只加载所需 ESA 配置，保持无云端写入 |
 | 样本导出体验（可选） | 当前通过 stdout 输出；旧命令清单建议补显式输出文件参数和真实入口的跨平台验证，尚未实施 |
-| 同步静态素材与清空开发档案的命令表 | 开发素材同步见 [SID#1.1.DESIGN](../1_develop/DESIGN.md#日常)，清空开发档案见 [SID#1.4.DESIGN](DESIGN.md#源码命令)。补充参数见[脚本索引](../AGENT-DESIGN.md#素材同步与开发档案清空) |
+| 同步静态素材 | 开发素材同步见 [SID#1.1.DESIGN](../1_develop/DESIGN.md#日常)，补充参数见[脚本索引](../AGENT-DESIGN.md#素材同步) |
 
 ## 旧章节迁移对照
 
@@ -60,7 +65,7 @@
 | 备份恢复（`docs-legacy/operations/backup-recovery.md`）：材料、维护前备份、误操作处理 | AGENT-DESIGN「备份与恢复」；历史证据和边界见上表 | 带日期的演练输入、摘要与逐项结果保留，后续可独立归档；本轮不删除 |
 | 存储审计（`docs-legacy/operations/storage-audit.md`）：专项盘点、查看、异常处理 | AGENT-DESIGN「OSS 专项盘点」「后台任务与日常存储检查」 | 日常扫描、保护关系、并发清理机制属于领域；历史验收和完整摘要仍留原处 |
 | MQTT 手册（`docs-legacy/deployment/mqtt.md`）：升级、持久化、账号轮换与诊断 | AGENT-DESIGN「EMQX 升级与凭据轮换」；验收归 SID#1.2 | 服务器反代配置归 SID#1.0，草稿票据和通知协议归领域；完整示例继续保留 |
-| 本地开发（`docs-legacy/development/README.md`）：EMQX 升级、样本与重置 | 上述 EMQX 一节及「开发样本与重置」；历史升级记录见上表 | 重复操作已改链接，原始本机升级证据继续保留，旧锚点仍可用 |
+| 本地开发（`docs-legacy/development/README.md`）：EMQX 升级、样本与重置 | 上述 EMQX 一节及[开发样本](AGENT-DESIGN.md#开发样本) | 保留原始本机升级证据和[本地开发重置记录](#2026-11-13-本地开发重置) |
 | 命令清单（`docs-legacy/development/commands.md`）：维护工具与未实施建议 | DESIGN、AGENT-DESIGN 及本文件待办 | 逐脚本清单 2026-11-19 核对时已过时，不再承接；目录职责见 [SID#1.AGENT-DESIGN](../AGENT-DESIGN.md#脚本目录) |
 | 故障排查（`docs-legacy/operations/troubleshooting.md`） | AGENT-DESIGN「故障排查」；开发隧道归 SID#1.1，部署／ESA 归 SID#1.3 | 领域症状及其原实现链接仍需领域迁移时核对 |
 | Content 切换（`docs-legacy/operations/content-cutover.md`） | 通用操作已在上述流程承接；切换留下的四张明细表及旧源退役规则已迁入 AGENT-DESIGN「迁移明细归档与退役」 | 分阶段命令和放行清单是历史，不复制为通用新库步骤 |

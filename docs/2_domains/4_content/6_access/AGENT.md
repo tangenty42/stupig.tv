@@ -5,6 +5,7 @@
 - 旧文档：`docs-legacy/` 已于 2026-11-19 删除；本文提到的旧手册、旧台账以及“留在原文”的内容，原文都在 git tag `docs-legacy-final`
 - 核对范围：读了固定链接、读取授权、签名、边缘函数、鉴权回调和下载的代码，对照了 `config/shared.yaml`、`config/app-settings.yaml` 和 `SID#1.0` 的 ESA 配置；运行了相关单元测试
 - 实现设计：[SID#2.4.6.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对协议附件的签发和复核，历史验收沿用原记录。
 
 ## 人类裁定
 
@@ -26,7 +27,7 @@
 | --- | --- |
 | `attachment_redirect` 先核对 `version` 再查权限，版本不对与不存在同为 404“附件不存在或已变化，请刷新后重试”，去掉原来的 409 | 新增“猜错版本时机密、公开、不存在回答相同”用例；`server/services/content` 等 481 项通过，`[trpc].test.ts` 3 项为已知环境失败；eslint 通过 |
 | `content-placeholder.ts` 的两条无权文字加“此处的” | 单元测试 1307 项通过 |
-| 2026-11-19 按人类要求移除 ESA 附件鉴权的临时探针日志 | `pnpm exec vitest run server/lib/esa.test.ts server/services/content/edge-read.service.test.ts server/services/content/attachment-access.service.test.ts` 共 67 项通过。旧探针的一次放行、一次拒绝在修改前合计输出 6 条日志，修改后均为 0 条 |
+| 2026-11-19 按人类要求移除 ESA 附件鉴权的临时探针日志 | `pnpm exec vitest run server/lib/esa.test.ts server/services/content/attachments/edge-read.service.test.ts server/services/content/attachments/attachment-access.service.test.ts` 共 67 项通过。旧探针的一次放行、一次拒绝在修改前合计输出 6 条日志，修改后均为 0 条 |
 | 附件目录打开前检查当前权限，正文按当前权限处理缓存的机密附件与已知地址 | 附件、正文和图片编辑器相关单测 201 项、组件测试 66 项通过。覆盖附件目录的机密音视频、公开图片删减版和正文旧链接的拦截 |
 
 ## 代码与 LAW 的出入
@@ -43,6 +44,8 @@
 | --- | --- |
 | 长时间 Range 读取 | 用一个超过 1 小时的视频或大文件，核对过期前后的播放、拖进度和续传 |
 | 删除或改机密后的旧页面 | 打开附件时显示“附件不存在或已变化，请刷新后重试” |
+| 协议跨版读取 | 取早期冻结文件，分别用直接引用、目录引用和无引用的版本行 ID 请求。旧版不得暴露后续新增文件。核对[指定版签发与任一生效版复核](AGENT-DESIGN.md#冻结协议附件)，并检查最后一处授权失效、草稿冻结、账号失权、对象身份不符时的旧地址 |
+| 协议管理和公开读取 | 用只有协议管理权的账号下载正确版本的原图，普通读者只能读有公开引用的显示内容。验证同名跨版路径、伪造版本号、未处理动图以及未获管理权的目录下载 |
 
 ## 旧资料去向
 
@@ -63,11 +66,13 @@
 
 | 项 | 当前证据、影响与建议 |
 | --- | --- |
-| 旧读取协议退役 | 旧固定链接角色、tRPC 下载角色及编辑来源的旧 `redacted` 参数不再签出同一行的删减版。附件菜单从独立公开项下载，面板预览用独立文件的 `redacted_url`。普通固定链接与普通 ESA 凭证沿用原有哈希。 [角色解析](../../../../server/services/content/attachment-access.service.ts) · [附件菜单](../../../../app/components/MyContent/Attachment/Workspace.vue) |
-| 固定链接及签名的版本兼容 | [附件版本哈希](../../../../server/services/content-attachments.service.ts#L54)只在 `redacted_revision > 0` 时加入该值，配对迁移会给已搬移的原行加版本。[ESA grant schema](../../../../server/lib/esa-access.ts#L4)接受旧角色，[回调](../../../../server/services/content/edge-read.service.ts#L60)使用角色、对象键和授权版本重新鉴权。[授权依赖哈希](../../../../server/services/content/attachment-access.service.ts#L92)还纳入三个旧字段的值或默认值。删列时应逐个比较普通行、迁移后的机密原行与独立公开行的固定链接和已有签名。固定链接若要失效、保留或定向转到公开文件，需要人类确认旧链接行为。签名可按已签发的读取 3600 秒、下载 300 秒上限协调退役，或保留等价哈希直到旧签名出窗。[边缘函数](../../../../config/esa/content-auth.mjs#L59)容忍签发时间略超前 30 秒，达到到期时间立即拒绝。固定链接没有这个有效期。 |
+| 旧读取协议退役 | 旧固定链接角色、tRPC 下载角色及编辑来源的旧 `redacted` 参数不再签出同一行的删减版。附件菜单从独立公开项下载，面板预览用独立文件的 `redacted_url`。普通固定链接与普通 ESA 凭证沿用原有哈希。 [角色解析](../../../../server/services/content/attachments/attachment-access.service.ts) · [附件菜单](../../../../app/components/MyContent/Attachment/Workspace.vue) |
+| 固定链接及签名的版本兼容 | [附件版本哈希](../../../../server/services/content-attachments.service.ts#L58)只在 `link_version_seed` 大于零时加入该值。[授权依赖哈希](../../../../server/services/content/attachments/attachment-access.service.ts#L132)保留两个空位和原修订值，以延续普通签名。[ESA 凭据](../../../../server/lib/esa-access.ts#L3)仅接受 `auto`、`display`、`fallback`、`original`。[回调](../../../../server/services/content/attachments/edge-read.service.ts#L83-L84)重算对象键和授权版本。旧删减角色不再接受。 |
 | 现行下载名和边缘说明 | 普通图片下载选择 WebP，原图下载走 `original`，固定链接的自动角色随 `Accept` 选择备用版。边缘验签后，缺少 `access` 的地址直接拒绝。 [下载说明](AGENT-DESIGN.md#下载) · [边缘实现](../../../../config/esa/content-auth.mjs#L91) |
-| 无使用者的按 ID 仅读取帮助函数 | [`get_scope_attachment_by_id`](../../../../server/services/content-attachments.service.ts#L114)在源码和测试中只有定义。文件路由走 `attachment_redirect`，tRPC 下载按路径查行，公开目录和正文投影走 `list_scope_attachments`。检查了同模块导入、字符串索引和扫描入口。可随内部帮助函数清理，保留上述现用入口。**已核对（2026-12-08）。** `get_scope_attachment_by_id` 已由 #107 删除。 |
+| 仅读取帮助函数已移除 | #107 已删除 `get_scope_attachment_by_id`。固定链接走 `attachment_redirect`，目录下载按所属条目和路径查行，再核对附件 ID 与读取版本。 |
 
-2026-12-04 北京时间 01:30 至 23:11，生产站点反代现存日志中有 150 次附件固定链接请求，显式使用 `redacted`、`redacted_display` 或 `redacted_fallback` 的请求为 0。该结果覆盖现存日志中的请求，期限外的书签与 tRPC 调用仍须按各自来源核对。同期[生产库核对](../5_images/AGENT.md#旧删减版的在线入口和退役条件)确认旧对象字段为零。当前读取要求旧对象具备有效删减版字段，显式旧角色因此无法从生产库旧字段取得对象。3 条历史 `redacted_revision` 仍参与附件版本计算，普通固定链接的版本兼容也在退役范围内。[读取入口](../../../../server/services/content/attachment-access.service.ts#L47) · [版本计算](../../../../server/services/content-attachments.service.ts#L54)
+2026-12-27 核对目录下载的旧菜单和同名替换。卡片菜单发现选中项已变化时停止操作。即使新目录尚未同步，签发时也会拒绝同路径的其他文件、同 ID 的新对象及协议目录中版号不符的文件。[面板](../../../../app/features/content/attachments/panel.test.ts)、[请求校验](../../../../server/trpc/schemas.test.ts)和[下载签发](../../../../server/services/content/attachments/uploads/upload.service.test.ts)的定向单测已通过，数据库与 ESA 签名使用替身。未验证线上下载。
 
-LAW 的无权占位及可见的机密条目有[正文投影](../../../../server/shared/content-html-view.ts)和[面板打开检查](../../../../app/features/content/attachments/panel.ts#L296)支撑。旧协议退出后仍需验证独立公开文件、原图鉴权以及 ESA HEAD、Range 和缓存命中。后续任务以[全站待办](../../../TODO.md)为准。
+2026-12-04 北京时间 01:30 至 23:11，生产站点反代现存日志中有 150 次附件固定链接请求，显式使用 `redacted`、`redacted_display` 或 `redacted_fallback` 的请求为 0。范围不含其他时段的书签与 tRPC 调用。同期[生产库核对](../5_images/AGENT.md#旧删减版的在线入口和退役条件)发现旧对象字段非空的行数为零，3 条历史 `redacted_revision` 后经[迁移](../../../../migrations/20261204152700_retire_legacy_redaction.ts#L48)保留为 `link_version_seed`。
+
+LAW 的无权占位及可见的机密条目有[正文投影](../../../../server/shared/content-html-view.ts)和[面板的 `open` 权限检查](../../../../app/features/content/attachments/panel.ts#L394-L405)支撑。旧协议退出后仍需验证独立公开文件、原图鉴权以及 ESA HEAD、Range 和缓存命中。后续任务以[全站待办](../../../TODO.md)为准。
