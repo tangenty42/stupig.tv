@@ -1,14 +1,16 @@
 import type { AuthUser } from '@server/types/auth'
 import type { MqttClient } from 'mqtt'
+import type { RowDataPacket } from 'mysql2/promise'
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { runtime_config } from '@config/loader'
 import { db } from '@server/lib/db'
 import { wire_resource } from '@server/lib/sync-channel'
-import { authenticate_draft_sync, draft_sync_credentials } from '@server/services/content/draft-sync.service'
+import { authenticate_draft_sync, draft_sync_credentials } from '@server/services/content/drafts/draft-sync.service'
 import { settings } from '@shared/settings'
 import { connectAsync } from 'mqtt'
 import { start_cloud_draft_broker } from '../testing/cloud-draft-broker'
+import { expect_mqtt_disconnect } from '../testing/mqtt-disconnect'
 
 /** Uses the caller's already isolated QA database, never production credentials. */
 export async function verify_draft_mqtt(actor: AuthUser) {
@@ -21,25 +23,20 @@ export async function verify_draft_mqtt(actor: AuthUser) {
     clients.push(client)
     return client
   }
-  function closed(client: MqttClient, timeout = 6000) {
-    return new Promise<void>((accept, reject) => {
-      const timer = setTimeout(() => reject(new Error('MQTT denial/expiry did not disconnect')), timeout)
-      client.once('close', () => {
-        clearTimeout(timer)
-        accept()
-      })
-    })
-  }
+  let previous: RowDataPacket | undefined
   try {
     const public_client = await connect(broker.public_url)
     console.log('cloud-draft MQTT QA: public listener connected')
-    const denied = closed(public_client)
-    void public_client.subscribeAsync(`${settings.integrations.mqtt.privateTopicPrefix}/#`).catch(() => {})
-    await denied
+    await expect_mqtt_disconnect(public_client, {
+      operation: () => public_client.subscribeAsync(`${settings.integrations.mqtt.privateTopicPrefix}/#`),
+    })
+    const control = await connect(broker.public_url)
+    const probe = await control.subscribeAsync(`${settings.integrations.mqtt.topicPrefix}/__release_probe`)
+    assert.equal(probe[0]!.qos, 0)
     console.log('cloud-draft MQTT QA: anonymous private-topic subscription rejected')
-    await assert.rejects(connect(broker.private_url))
+    await assert.rejects(connect(broker.private_url), { code: 5 })
     const credential = await draft_sync_credentials(actor)
-    await assert.rejects(connect(broker.private_url, { ... credential, password: `${credential.password}x` }))
+    await assert.rejects(connect(broker.private_url, { ... credential, password: `${credential.password}x` }), { code: 5 })
     const subscriber = await connect(broker.private_url, credential)
     console.log('cloud-draft MQTT QA: signed private connection accepted')
     const resource = wire_resource('content_drafts:all')
@@ -57,22 +54,36 @@ export async function verify_draft_mqtt(actor: AuthUser) {
     const server = await connect(`mqtt://127.0.0.1:${broker.tcp_port}`, publisher)
     await server.publishAsync(topic, sent, { qos: 1 })
     assert.equal(await received, sent)
-    const publish_denied = closed(subscriber)
-    void subscriber.publishAsync(topic, 'must-not-publish').catch(() => {})
-    await publish_denied
+    await expect_mqtt_disconnect(subscriber, {
+      operation: () => subscriber.publishAsync(topic, 'must-not-publish', { qos: 1 }),
+    })
     const payload = JSON.parse(Buffer.from(credential.password.split('.')[0]!, 'base64url').toString())
     payload.expires_at = Math.floor(Date.now() / 1000) + 4
     const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url')
     const signature = createHmac('sha256', runtime_config().app.auth.jwt.secret).update(`draft-mqtt:v1:${encoded}`).digest('hex')
     const expiring = await connect(broker.private_url, { username: credential.username, password: `${encoded}.${signature}` })
-    await closed(expiring)
+    await expect_mqtt_disconnect(expiring, { expires_at: payload.expires_at })
+    const [[permissions]] = await db.execute<RowDataPacket[]>('SELECT is_admin, permissions FROM users WHERE id=?', [actor.id])
+    assert(permissions)
+    previous = permissions
     await db.execute('UPDATE users SET is_admin = 0, permissions = JSON_ARRAY() WHERE id = ?', [actor.id])
-    await assert.rejects(connect(broker.private_url, credential))
+    await assert.rejects(connect(broker.private_url, credential), { code: 5 })
     console.log('cloud-draft MQTT QA passed: anonymous/private rejection, signed subscribe, QoS 1 delivery, publish denial, expiry and permission revocation')
   }
   finally {
-    await db.execute('UPDATE users SET is_admin = 1 WHERE id = ?', [actor.id])
-    for (const client of clients) client.end(true)
-    await broker.stop()
+    try {
+      if (previous) {
+        const permissions = typeof previous.permissions === 'string' ? previous.permissions : JSON.stringify(previous.permissions)
+        await db.execute('UPDATE users SET is_admin=?, permissions=CAST(? AS JSON) WHERE id=?', [previous.is_admin, permissions, actor.id])
+      }
+    }
+    finally {
+      try {
+        for (const client of clients) client.end(true)
+      }
+      finally {
+        await broker.stop()
+      }
+    }
   }
 }

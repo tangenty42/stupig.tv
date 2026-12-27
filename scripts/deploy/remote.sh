@@ -115,14 +115,7 @@ backup_and_verify() {
     cmp "$recovery/$DB_NAME.triggers.tsv" "$recovery/$qa.triggers.tsv" || exit 1
     printf 'all-table-restored-data=byte-identical\nrestored-triggers=identical\n' > "$recovery/restore-verification.txt" || exit 1
   ) || return 1
-  if [ "${VERIFY_MAIN_UNCHANGED:-0}" = 1 ]; then
-    snapshot_main > "$recovery/main-before.tsv" || return 1
-  fi
   echo "一致性备份已通过隔离恢复验证：$recovery"
-}
-
-snapshot_main() {
-  docker exec "$mysql_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names -e "$1"' sh "SELECT id,OCTET_LENGTH(markdown),SHA2(markdown,256),revision,namespace_revision,namespace_floor,created_at,updated_at FROM \`$DB_NAME\`.content_stories ORDER BY id"
 }
 
 verify_trigger_creation_approval() {
@@ -290,20 +283,46 @@ wait_until_ready() {
   return 2
 }
 
-previous_container=$(resolve_container)
-previous_image=$(docker inspect --format '{{.Image}}' "$previous_container" 2>/dev/null || true)
-previous_app_ref=$(docker inspect --format '{{.Config.Image}}' "$previous_container" 2>/dev/null || true)
-previous_running=$(docker inspect --format '{{.State.Running}}' "$previous_container" 2>/dev/null || true)
-compose_project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$previous_container" 2>/dev/null || true)
-compose_project=${compose_project:-$(basename "$DEPLOY_DIR")}
-case "$compose_project" in *[!a-z0-9_-]*|'') echo 'Invalid Compose project' >&2; exit 1 ;; esac
-previous_mqtt_container=$(resolve_container emqx)
+# Do not mistake a failed Compose/inspect query for a fresh installation.
+# Old releases may not yet define the project broker.
+previous_container=
+previous_image=
+previous_app_ref=
+previous_running=
+compose_project=
+previous_mqtt_container=
 previous_mqtt_image=
 previous_mqtt_ref=
-if [ -n "$previous_mqtt_container" ]; then
-  previous_mqtt_image=$(docker inspect --format '{{.Image}}' "$previous_mqtt_container")
-  previous_mqtt_ref=$(docker inspect --format '{{.Config.Image}}' "$previous_mqtt_container")
+previous_release_error() {
+  echo '无法核对原应用或消息服务及其回滚镜像，未切换服务。' >&2
+  exit 1
+}
+previous_service_container() {
+  previous_ids=$(compose ps --all -q "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$previous_ids" | head -n 1
+}
+if [ -f docker-compose.yml ] && [ -f "$previous_env_file" ]; then
+  previous_services=$(compose config --services 2>/dev/null) || previous_release_error
+  previous_container=$(previous_service_container "$SERVICE") || previous_release_error
+  if [ -n "$previous_container" ]; then
+    previous_image=$(docker inspect --format '{{.Image}}' "$previous_container") || previous_release_error
+    previous_app_ref=$(docker inspect --format '{{.Config.Image}}' "$previous_container") || previous_release_error
+    previous_running=$(docker inspect --format '{{.State.Running}}' "$previous_container") || previous_release_error
+    compose_project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$previous_container") || previous_release_error
+    [ -n "$previous_image" ] && [ -n "$previous_app_ref" ] && [ -n "$compose_project" ] || previous_release_error
+    case "$previous_running" in true|false) : ;; *) previous_release_error ;; esac
+  fi
+  if printf '%s\n' "$previous_services" | grep -qx emqx; then
+    previous_mqtt_container=$(previous_service_container emqx) || previous_release_error
+    if [ -n "$previous_mqtt_container" ]; then
+      previous_mqtt_image=$(docker inspect --format '{{.Image}}' "$previous_mqtt_container") || previous_release_error
+      previous_mqtt_ref=$(docker inspect --format '{{.Config.Image}}' "$previous_mqtt_container") || previous_release_error
+      [ -n "$previous_mqtt_image" ] && [ -n "$previous_mqtt_ref" ] || previous_release_error
+    fi
+  fi
 fi
+compose_project=${compose_project:-$(basename "$DEPLOY_DIR")}
+case "$compose_project" in *[!a-z0-9_-]*|'') echo 'Invalid Compose project' >&2; exit 1 ;; esac
 previous_release_sha256=$({
   printf '%s\n%s\n' "$previous_image" "$previous_mqtt_image"
   for identity_file in "$previous_env_file" docker-compose.yml; do
@@ -319,6 +338,7 @@ up_started=0
 had_env=0
 had_compose=0
 writers_stopped=0
+stop_unconfirmed=0
 data_started=0
 trigger_restore_pending=0
 registry_config=
@@ -327,6 +347,38 @@ clear_registry_auth() {
   [ -z "$registry_config" ] || {
     rm -f -- "$registry_config/config.json" && rmdir -- "$registry_config" && registry_config=
   }
+}
+
+# A failed stop can mean that Docker applied the change but lost the reply.
+# Check all replicas, including containers that no longer appear in 'compose ps'.
+writers_are_stopped() (
+  ids=$(compose ps --all -q "$SERVICE") || exit 1
+  [ -n "$ids" ] || ids=${1:-}
+  [ -n "$ids" ] || exit 1
+  for writer in $ids; do
+    state=$(docker inspect --format '{{.State.Status}}:{{.State.Running}}' "$writer") || exit 1
+    case "$state" in
+      exited:false|dead:false|created:false) ;;
+      *) exit 1 ;;
+    esac
+  done
+)
+
+stop_writers() {
+  writers_stopped=0
+  stop_unconfirmed=1
+  stop_status=0
+  compose stop "$SERVICE" || stop_status=$?
+  if ! writers_are_stopped "${1:-}"; then
+    echo '无法确认应用已停止，请立即人工核对容器状态并停止写入。' >&2
+    return 1
+  fi
+  writers_stopped=1
+  stop_unconfirmed=0
+  if [ "$stop_status" -ne 0 ]; then
+    echo '停止命令异常，但已复核容器停止状态。' >&2
+    return 1
+  fi
 }
 
 rollback_on_exit() {
@@ -354,11 +406,16 @@ rollback_on_exit() {
         grep -q '^CONTENT_DRAFT_PROTOCOL=cloud-v1$' .env.prod &&
         ! grep -q '^CONTENT_DRAFT_PROTOCOL=cloud-v1$' .env.prod.bak; }; then
       capture_failure_logs "$SERVICE"
-      compose stop "$SERVICE"
-      echo "发布已进入维护恢复状态：应用已停止，保留配置、数据库和备份，禁止自动启动不兼容的旧写者。" >&2
+      stop_writers || :
+      if [ "$writers_stopped" -eq 1 ]; then
+        echo "发布已进入维护恢复状态：应用已停止，保留配置、数据库和备份，禁止自动启动不兼容的旧写者。" >&2
+      else
+        echo "发布已进入维护恢复状态：应用可能仍在写入，保留现场，禁止自动启动不兼容的旧写者。" >&2
+      fi
       exit "$exit_status"
     fi
     rollback_ok=1
+    if [ "$stop_unconfirmed" -eq 1 ]; then rollback_ok=0; fi
     echo "部署失败：恢复旧 .env.prod 与 compose 配置" >&2
     if [ "$up_started" -eq 1 ] && [ -z "$previous_mqtt_container" ]; then
       candidate_mqtt_container=$(resolve_container emqx)
@@ -410,6 +467,8 @@ rollback_on_exit() {
     if [ "$rollback_ok" -eq 1 ]; then
       if [ "$up_started" -eq 1 ]; then
         echo "已完整回滚：旧镜像、.env.prod 与 compose 均已恢复。" >&2
+      elif [ "$writers_stopped" -eq 1 ] && [ "$previous_running" = true ]; then
+        echo "配置已回滚，旧应用已恢复并通过健康检查。" >&2
       else
         echo "配置已回滚；容器未切换，无需重建。" >&2
       fi
@@ -495,8 +554,7 @@ fi
 transaction_started=1
 if [ "$DEPLOY_MODE" = maintenance ]; then
   if [ -n "$previous_container" ]; then
-    compose stop "$SERVICE"
-    writers_stopped=1
+    stop_writers "$previous_container"
   fi
   # Check the approved ledger again after every old writer has disconnected.
   release_check plan "$APPROVED_PLAN_ID" "$previous_protocol" "$previous_release_sha256"
@@ -526,13 +584,9 @@ if [ "$DEPLOY_MODE" = maintenance ]; then
     echo '生产维护迁移失败，详细结果保留在计划目录。' >&2
     exit 1
   fi
-  if ! release_check verify before-start > "$candidate_dir/data-verification.log" 2>&1; then
-    echo '迁移数据校验失败。' >&2
+  if ! release_check verify > "$candidate_dir/data-verification.log" 2>&1; then
+    echo '启动前迁移完成回执校验失败。' >&2
     exit 1
-  fi
-  if [ "${VERIFY_MAIN_UNCHANGED:-0}" = 1 ]; then
-    snapshot_main > "$recovery/main-after.tsv"
-    cmp "$recovery/main-before.tsv" "$recovery/main-after.tsv"
   fi
 fi
 up_started=1

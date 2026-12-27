@@ -2,8 +2,7 @@ import type { DeploymentPreflight } from '../migration/deployment'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { load_database_config, runtime_config } from '@config/loader'
-import mysql from 'mysql2/promise'
+import { runtime_config } from '@config/loader'
 import { baseline_migration } from '../migration/baseline'
 import { sha256 } from '../migration/catalog'
 import { run_migrations } from '../migration/runner'
@@ -32,15 +31,21 @@ export function release_plan(migrations: DeploymentPreflight, identity: ReleaseI
 
 export type ReleasePlan = ReturnType<typeof release_plan>
 
+function incomplete_receipt(row: DeploymentPreflight['ledger'][number]) {
+  return row.status !== 'completed' || ! row.finished
+}
+
+function same_migration_target(before: DeploymentPreflight, after: DeploymentPreflight) {
+  return JSON.stringify(before.database) === JSON.stringify(after.database)
+    && JSON.stringify(before.catalog) === JSON.stringify(after.catalog)
+}
+
 /** Only reviewed online steps may change the ledger. Older images do not recognize a new baseline receipt. */
 export function safe_rollback(before: DeploymentPreflight, after: DeploymentPreflight) {
-  if (JSON.stringify(before.database) !== JSON.stringify(after.database)
-    || JSON.stringify(before.catalog) !== JSON.stringify(after.catalog)
-    || after.ledger.some(row => row.status !== 'completed' || ! row.finished)) {
+  if (! same_migration_target(before, after) || after.ledger.some(incomplete_receipt))
     return false
-  }
   const current = new Map(after.ledger.map(row => [row.filename, row]))
-  if (before.ledger.some(row => row.status !== 'completed' || ! row.finished || current.get(row.filename)?.checksum !== row.checksum))
+  if (before.ledger.some(row => incomplete_receipt(row) || current.get(row.filename)?.checksum !== row.checksum))
     return false
   const old = new Set(before.ledger.map(row => row.filename))
   return after.ledger.filter(row => ! old.has(row.filename)).every(row => before.pending.some(file => file.filename === row.filename && file.checksum === row.checksum && file.execution === 'automatic' && ! file.action))
@@ -50,35 +55,8 @@ export function decision_environment(plan: ReleasePlan) {
   const database = plan.migrations.database
   if (! /^[\w.:-]+$/.test(database.host) || ! /^\w+$/.test(database.name) || ! /^[a-f\d-]{36}$/i.test(database.server_uuid))
     throw new Error('Database target cannot be safely backed up by this maintenance workflow')
-  const backfill = plan.migrations.pending.some(file => file.filename === '20261030120000_shared_content_drafts.sql')
   const trigger_migration = plan.migrations.pending.find(file => file.filename === baseline_migration && file.action === 'initialize')
-  const content_ready = plan.migrations.ledger.some(row => row.filename === '20261024210200_content_workspace.ts' && row.status === 'completed')
-  return `PLAN_ID=${plan.id}\nMAINTENANCE_REQUIRED=${Number(plan.requires_maintenance)}\nSQL_RECOVERY_REQUIRED=${Number(plan.migrations.sql_recovery_required.length > 0)}\nDB_HOST=${database.host}\nDB_NAME=${database.name}\nDB_UUID=${database.server_uuid}\nCLOUD_BACKFILL=${Number(backfill)}\nVERIFY_MAIN_UNCHANGED=${Number(backfill && content_ready)}\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${trigger_migration?.filename ?? ''}\n`
-}
-
-async function verify_data(plan: ReleasePlan, after: DeploymentPreflight, check_backfill: boolean) {
-  if (after.pending.length || after.ledger.some(row => row.status !== 'completed' || ! row.finished))
-    throw new Error('Migration completion receipts are incomplete')
-  if (! check_backfill || ! plan.migrations.pending.some(file => file.filename === '20261030120000_shared_content_drafts.sql'))
-    return
-  const { name, ... config } = load_database_config()
-  const connection = await mysql.createConnection({ ... config, database: name, timezone: 'Z' })
-  try {
-    const [rows] = await connection.query<mysql.RowDataPacket[]>(`SELECT
-      (SELECT COUNT(*) FROM content_stories) AS stories,
-      (SELECT COUNT(*) FROM content_story_drafts) AS drafts,
-      (SELECT COUNT(*) FROM content_title_namespace WHERE id = 1) AS title_baselines,
-      (SELECT COUNT(*) FROM content_stories s LEFT JOIN content_story_drafts d ON d.story_id = s.id
-        CROSS JOIN content_title_namespace t WHERE t.id = 1 AND
-        (d.id IS NULL OR NOT (BINARY d.markdown <=> BINARY s.markdown)
-        OR d.namespace_revision != s.namespace_revision OR d.title_revision != t.revision
-        OR NOT (d.published_main_revision <=> s.revision) OR d.unpublished_changes != 0)) AS mismatches`)
-    const row = rows[0]!
-    if (Number(row.title_baselines) !== 1 || Number(row.stories) !== Number(row.drafts) || Number(row.mismatches))
-      throw new Error('Cloud draft backfill verification failed')
-    console.log(JSON.stringify({ stories: Number(row.stories), drafts: Number(row.drafts), mismatches: 0 }))
-  }
-  finally { await connection.end() }
+  return `PLAN_ID=${plan.id}\nMAINTENANCE_REQUIRED=${Number(plan.requires_maintenance)}\nSQL_RECOVERY_REQUIRED=${Number(plan.migrations.sql_recovery_required.length > 0)}\nDB_HOST=${database.host}\nDB_NAME=${database.name}\nDB_UUID=${database.server_uuid}\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${trigger_migration?.filename ?? ''}\n`
 }
 
 export async function release_cli(args: string[], directory = '/release') {
@@ -100,7 +78,10 @@ export async function release_cli(args: string[], directory = '/release') {
         throw new Error('Database state does not permit automatic rollback')
     }
     else {
-      await verify_data(plan, migrations, command === 'verify' && expected === 'before-start')
+      if (! same_migration_target(plan.migrations, migrations))
+        throw new Error('Approved database or migration catalog changed')
+      if (migrations.pending.length || migrations.ledger.some(incomplete_receipt))
+        throw new Error('Migration completion receipts are incomplete')
       if (command === 'receipt') {
         if (! /^[a-z\d-]{1,80}$/i.test(previous_protocol ?? ''))
           throw new Error('Invalid deployment execution identity')

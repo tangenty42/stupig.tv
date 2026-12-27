@@ -19,6 +19,22 @@ class BrokerSocket extends EventTarget {
     }
     else {
       const topic = value.subarray(6, - 1).toString()
+      if (topic.includes('draft-sync') && broken.startsWith('disconnect')) {
+        if (broken === 'disconnect-timeout')
+          return
+        const event = new Event('close')
+        Object.assign(event, { code: broken === 'disconnect-reset' ? 1006 : 1000, wasClean: broken !== 'disconnect-reset' })
+        queueMicrotask(() => this.dispatchEvent(event))
+        return
+      }
+      if (broken === 'disconnect-outage' && sent.length > 4) {
+        this.dispatchEvent(new Event('error'))
+        return
+      }
+      if (broken === 'mismatched-ack') {
+        this.reply([0x90, 3, 0, 2, 0])
+        return
+      }
       this.reply([0x90, 3, 0, 1, topic.includes('draft-sync') && broken !== 'private-allowed' ? 0x80 : 0])
     }
   }
@@ -48,7 +64,27 @@ describe('public production acceptance', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
-  it.each(['upgrade', 'anonymous-route', 'private-allowed'])('rejects a healthy app with broken WSS security: %s', async (failure) => {
+  it('requires a fresh successful control subscription before accepting a repeatable broker disconnect', async () => {
+    broken = 'disconnect-policy'
+    await verify_public(targets)
+    expect(sent.filter(type => type === 8)).toHaveLength(4)
+    expect(sent).not.toContain(3)
+  })
+
+  it('does not mistake a silent private subscription for a denial', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      broken = 'disconnect-timeout'
+      const result = expect(verify_public(targets)).rejects.toThrow(/MQTT acceptance/)
+      await vi.advanceTimersByTimeAsync(11000)
+      await result
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['upgrade', 'anonymous-route', 'private-allowed', 'disconnect-reset', 'disconnect-outage', 'mismatched-ack'])('rejects a healthy app with broken WSS security: %s', async (failure) => {
     broken = failure
     await expect(verify_public(targets)).rejects.toThrow(/MQTT acceptance/)
   })

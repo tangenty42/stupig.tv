@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { connectAsync } from 'mqtt'
 import { describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
+import { expect_mqtt_disconnect } from '../testing/mqtt-disconnect'
 
 const image = process.env.STUPIG_EMQX_IMAGE
 const docker = process.platform === 'win32' ? 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' : 'docker'
@@ -49,18 +50,6 @@ describe.skipIf(! image)('managed production mqtt broker', () => {
       client.on('error', () => {})
       clients.push(client)
       return client
-    }
-
-    async function denied(client: MqttClient, action: () => void) {
-      const disconnected = new Promise<void>((resolve_disconnect, reject) => {
-        const timer = setTimeout(() => reject(new Error('broker did not disconnect denied operation')), 5000)
-        client.once('close', () => {
-          clearTimeout(timer)
-          resolve_disconnect()
-        })
-      })
-      action()
-      await disconnected
     }
 
     try {
@@ -110,11 +99,11 @@ describe.skipIf(! image)('managed production mqtt broker', () => {
 
       for (const credentials of [{}, { username, password: 'invalid' }, { username, password }]) {
         const client = await browser(endpoint, credentials)
-        await denied(client, () => client.publish(topic, 'forged-message', { qos: 1 }, () => {}))
+        await expect_mqtt_disconnect(client, { operation: () => client.publishAsync(topic, 'forged-message', { qos: 1 }) })
       }
       for (const forbidden of ['outside/#', '#', '$SYS/#']) {
         const client = await browser(endpoint)
-        await denied(client, () => client.subscribe(forbidden, () => {}))
+        await expect_mqtt_disconnect(client, { operation: () => client.subscribeAsync(forbidden) })
       }
       expect(messages).toEqual([payload])
 

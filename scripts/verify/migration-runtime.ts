@@ -150,8 +150,11 @@ async function verify() {
     await run_migrations(chain_options)
     const [[fresh_legacy]] = await root.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?', [chain_name, 'schema_migrations'])
     assert.equal(fresh_legacy!.n, 0)
-    await root.query(`SELECT display_key, fallback_key, source_display_key, lqip, link_version_seed
-      FROM \`${chain_name}\`.content_story_attachments LIMIT 0`)
+    await root.query(`SELECT original_key, display_key, fallback_key, image_revision, image_metadata, lqip, link_version_seed
+      FROM \`${chain_name}\`.content_attachments LIMIT 0`)
+    const [retired_image_columns] = await root.query<mysql.RowDataPacket[]>(`SELECT COLUMN_NAME FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=? AND TABLE_NAME='content_attachments' AND COLUMN_NAME IN ('source_display_key','is_edited')`, [chain_name])
+    assert.deepEqual(retired_image_columns, [])
     await root.query(`SELECT display_key, fallback_key FROM \`${chain_name}\`.content_image_attempts LIMIT 0`)
     const [[webp_table]] = await root.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME=?',
       [chain_name, 'content_webp_migration_objects'])

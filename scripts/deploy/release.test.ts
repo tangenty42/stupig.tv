@@ -1,7 +1,13 @@
 import type { DeploymentPreflight } from '../migration/deployment'
-import { describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { baseline_migration } from '../migration/baseline'
-import { decision_environment, release_plan, safe_rollback } from './release'
+import { run_migrations } from '../migration/runner'
+import { decision_environment, release_cli, release_plan, safe_rollback } from './release'
+
+vi.mock('../migration/runner', () => ({ run_migrations: vi.fn() }))
 
 const hash = 'a'.repeat(64)
 const migrations: DeploymentPreflight = {
@@ -32,7 +38,11 @@ describe('release approval and rollback', () => {
 
   it('does not emit executable shell syntax from database identifiers', () => {
     const plan = release_plan(migrations, identity)
-    expect(decision_environment(plan)).toContain('DB_NAME=stupig\n')
+    expect(decision_environment(plan).trimEnd().split('\n')).toEqual([
+      `PLAN_ID=${plan.id}`, 'MAINTENANCE_REQUIRED=0', 'SQL_RECOVERY_REQUIRED=0',
+      'DB_HOST=mysql', 'DB_NAME=stupig', `DB_UUID=${migrations.database.server_uuid}`,
+      'TEMPORARY_TRIGGER_CREATION_MIGRATION=',
+    ])
     expect(() => decision_environment({ ... plan, migrations: { ... migrations, database: { ... migrations.database, name: 'db; env' } } })).toThrow(/safely/)
     expect(() => release_plan(migrations, { ... identity, app: 'registry/app:latest' })).toThrow(/immutable/)
   })
@@ -45,6 +55,35 @@ describe('release approval and rollback', () => {
     const record = { ... migrations, pending: [{ ... baseline, action: 'record' as const }] }
     expect(decision_environment(release_plan(record, identity))).toContain('TEMPORARY_TRIGGER_CREATION_MIGRATION=\n')
     expect(decision_environment(release_plan(migrations, identity))).toContain('TEMPORARY_TRIGGER_CREATION_MIGRATION=\n')
+  })
+
+  it.each(['verify', 'receipt'])('checks the approved database and full catalog again at %s', async (command) => {
+    const directory = mkdtempSync(join(tmpdir(), 'stupig-release-'))
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+    const plan = release_plan(migrations, identity)
+    writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan))
+    const receipt = join(directory, 'result.json')
+    const finished = { ... migrations, pending: [], ledger: migrations.catalog.map(file => ({
+      ... file, status: 'completed' as const, phase: 'apply' as const, attempts: 1, finished: true,
+    })) }
+    const run = (preflight: typeof finished) => {
+      vi.mocked(run_migrations).mockResolvedValueOnce({ applied: [], pending: [], preflight })
+      return release_cli([command, 'maintenance', 'qa-1'], directory)
+    }
+    for (const mismatch of [
+      { ... finished, database: { ... finished.database, server_uuid: '22222222-2222-2222-2222-222222222222' } },
+      { ... finished, catalog: [{ ... finished.catalog[0]!, checksum: 'b'.repeat(64) }] },
+    ]) {
+      await expect(run(mismatch)).rejects.toThrow(/database or migration catalog/i)
+      expect(existsSync(receipt)).toBe(false)
+    }
+    await expect(run({ ... finished, ledger: [{ ... finished.ledger[0]!, finished: false }] })).rejects.toThrow(/incomplete/)
+    expect(existsSync(receipt)).toBe(false)
+    await run(finished)
+    if (command === 'receipt')
+      expect(JSON.parse(readFileSync(receipt, 'utf8'))).toMatchObject({ plan_id: plan.id, status: 'application_ready' })
+    else
+      expect(existsSync(receipt)).toBe(false)
   })
 
   it('permits rollback only across completed reviewed online steps', () => {

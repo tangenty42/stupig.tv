@@ -1,0 +1,75 @@
+import type { ArchiveReference } from './references.ts'
+import { parseArchiveReference } from './references.ts'
+
+export type ReferenceKind = ArchiveReference['scheme']
+
+export interface IdReference {
+  scheme: ReferenceKind
+  id: string
+  version?: number
+  suffix: string
+}
+
+export interface DisplayReference {
+  scheme: ReferenceKind
+  name: string
+  version?: number
+  suffix: string
+}
+
+const idValue = /^[1-9]\d{0,19}$/u
+const versionValue = /^[1-9]\d{0,9}$/u
+const maxId = '18446744073709551615'
+const unsafeSuffix = /[\s\p{Cc}\\<>]/u
+
+export function validReferenceId(id: string) {
+  return idValue.test(id) && (id.length < maxId.length || id <= maxId)
+}
+
+export function referenceProtocol(value: string) {
+  const match = /^(att|story|legal)(?:-id|_id)?:/iu.exec(value)
+  return match?.[1]?.toLowerCase() as ReferenceKind | undefined
+}
+
+export function parseIdReference(value: string): IdReference | null {
+  const match = /^(att|story|legal)-id:\/\/([1-9]\d{0,19})(?:\/([1-9]\d{0,9}))?([?#].*)?$/u.exec(value)
+  if (! match)
+    return null
+  const [, kind, id, versionText, suffix = ''] = match
+  const scheme = kind as ReferenceKind
+  const version = versionText === undefined ? undefined : Number(versionText)
+  if (! validReferenceId(id!) || (scheme === 'legal' ? suffix || (version !== undefined && version > 4_294_967_295) : version !== undefined || unsafeSuffix.test(suffix)))
+    return null
+  return { scheme, id: id!, version, suffix }
+}
+
+export function formatIdReference({ scheme, id, version, suffix }: IdReference) {
+  return `${scheme}-id://${id}${version === undefined ? '' : `/${version}`}${suffix}`
+}
+
+export function parseDisplayReference(value: string): DisplayReference | null {
+  if (! /^legal:\/\//iu.test(value)) {
+    const parsed = parseArchiveReference(value)
+    return parsed && { scheme: parsed.scheme, name: parsed.target, suffix: parsed.suffix }
+  }
+  const [encoded, versionText, ... rest] = value.slice('legal://'.length).split('/')
+  const version = versionText === undefined ? undefined : Number(versionText)
+  if (! encoded || rest.length || (versionText !== undefined && (! versionValue.test(versionText) || version! > 4_294_967_295)) || /[?#]/u.test(encoded))
+    return null
+  try {
+    const name = decodeURIComponent(encoded)
+    return name.trim() === name && name && ! /[\p{Cc}\p{Cs}]/u.test(name) ? { scheme: 'legal', name, version, suffix: '' } : null
+  }
+  catch {
+    return null
+  }
+}
+
+export function formatDisplayReference({ scheme, name, version, suffix }: DisplayReference) {
+  const target = scheme === 'legal' ? name.replace(/[%/&#?<>"']/gu, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`) : name
+  return `${scheme}://${target}${version === undefined ? '' : `/${version}`}${suffix}`
+}
+
+export function parseStmlReference(value: string, editor = false) {
+  return parseIdReference(value) ?? (editor ? parseDisplayReference(value) : parseArchiveReference(value))
+}

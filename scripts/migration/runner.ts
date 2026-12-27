@@ -40,6 +40,20 @@ export class MigrationFailure extends Error {
   constructor(public code: string, message: string) { super(message) }
 }
 
+// Both SQL files are frozen. Check under the migration lock before recording
+// an attempt, including when resuming a chain between rename and retirement.
+async function guard_action_cutover(connection: mysql.Connection, filename: string) {
+  if (filename !== '20261214040000_action_logs.sql' && filename !== '20261214050000_retire_action_limits.sql')
+    return
+  const [[row]] = await connection.query<mysql.RowDataPacket[]>(`
+    SELECT EXISTS(SELECT 1 FROM otp_send_logs WHERE cooldown_until>UTC_TIMESTAMP(3))
+        OR EXISTS(SELECT 1 FROM otp_send_logs WHERE requested_at>=UTC_DATE())
+        OR EXISTS(SELECT 1 FROM auth_device_windows WHERE expires_at>UTC_TIMESTAMP(3))
+        OR EXISTS(SELECT 1 FROM auth_device_uses WHERE expires_at>UTC_TIMESTAMP(3)) AS active`)
+  if (row?.active !== 0)
+    throw new MigrationFailure('active_action_limits', '旧短信日额度、冷却、设备窗口或凭证仍有效，请保持停写，等待全部到期后重试')
+}
+
 async function table_exists(connection: mysql.Connection, table: string) {
   const [rows] = await connection.query<mysql.RowDataPacket[]>(
     'SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1', [table],
@@ -256,6 +270,7 @@ export async function run_migrations(options: MigrationOptions = {}) {
         if (report.blocked)
           throw new MigrationFailure('plan_blocked', `迁移预检未通过：${file.filename}`)
       }
+      await guard_action_cutover(connection, file.filename)
       const attempt = (previous?.attempts ?? 0) + 1
       let phase = previous?.phase ?? 'apply'
       let checkpoint = previous?.checkpoint ?? null

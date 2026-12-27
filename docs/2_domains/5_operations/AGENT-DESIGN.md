@@ -21,12 +21,12 @@
 | [background/wakeup.ts](../../../server/services/background/wakeup.ts) | 进程内唤醒 |
 | [background/status.service.ts](../../../server/services/background/status.service.ts) | 后台状态的固定查询 |
 | [content/background.service.ts](../../../server/services/content/background.service.ts) | 扫描清单、app 模式下的登记与关闭 |
-| [server/plugins/](../../../server/plugins) | `content-*.ts`、`storage-audit.ts` 各登记一种扫描；`public-config-guard.ts`；`error-handler.ts` |
+| [server/plugins/](../../../server/plugins) | `content-*.ts`、`storage-audit.ts`、`policies.ts`、`action-retention.ts`、`device-observations.ts` 分别登记各项扫描。另有 `public-config-guard.ts` 和 `error-handler.ts` |
 | [scripts/background/](../../../scripts/background) | 独立 worker、`background:status` 命令 |
 | [storage-audit/](../../../server/services/storage-audit) | 存储审计扫描、结果读取、孤儿对象清理 |
 | [hooks/healthz.get.ts](../../../server/api/hooks/healthz.get.ts) | 健康检查 |
 | [hooks/sitemap/urls.get.ts](../../../server/api/hooks/sitemap/urls.get.ts) | sitemap 数据源 |
-| [hooks/emqx/](../../../server/api/hooks/emqx)、[hooks/esa/](../../../server/api/hooks/esa) | 外部回调；只做传输，业务交给 `content/draft-sync.service`、`content/edge-read.service` |
+| [hooks/emqx/](../../../server/api/hooks/emqx)、[hooks/esa/](../../../server/api/hooks/esa) | 外部回调只做传输，业务分别交给[草稿同步认证](../../../server/services/content/drafts/draft-sync.service.ts)和[边缘读取授权](../../../server/services/content/attachments/edge-read.service.ts) |
 | [request-id.ts](../../../server/middleware/request-id.ts) | 请求标识 |
 | [error-handler.ts](../../../server/error-handler.ts)、[errors/](../../../server/errors) | 对外错误输出 |
 
@@ -93,7 +93,7 @@
 - 草稿类资源（`content_draft*`）走 `privateTopicPrefix`，其他走 `topicPrefix`。
 - `otp_cooldown`、`otp_cooldown_by_identity`、`content_draft`、`content_drafts` 四类资源的 id 换成 `v1.<HMAC 前 22 字符>`（[sync-channel.ts](../../../server/lib/sync-channel.ts)）。主题名和载荷对只能订阅的 broker 连接可见，手机号空间很小，不带密钥的摘要可以离线穷举还原，所以必须带密钥。密钥由 JWT 密钥派生，轮换 JWT 密钥即轮换所有频道，没有新旧密钥并存的过渡期。浏览器只用接口返回的频道名，冷却查询每次都重新返回，下次查询就跟上新频道。
 - 载荷只有事件 id、类型、资源键和时间戳。
-- 草稿的私有连接凭据由 [draft_sync_credentials](../../../server/services/content/draft-sync.service.ts) 签发，有效期为 `app.content.draft.notificationCredentialSeconds`（现为 30 秒），broker 以此作为连接的到期时间。签发时和 broker 回调认证连接时都重查草稿身份，只放行订阅私有主题前缀。
+- 草稿的私有连接凭据由 [draft_sync_credentials](../../../server/services/content/drafts/draft-sync.service.ts) 签发，有效期为 `app.content.draft.notificationCredentialSeconds`（现为 30 秒），broker 以此作为连接的到期时间。签发时和 broker 回调认证连接时都重查草稿身份，只放行订阅私有主题前缀。
 
 前端在 [useDataSync.ts](../../../app/composables/useDataSync.ts)，公开和私有各一条连接：
 
@@ -110,41 +110,45 @@
 
 | 资源类型 | 发布方式 | 归属 |
 | --- | --- | --- |
-| `profile`、`profile_sessions`、`auth_user`、`user_login_sessions`、`otp_cooldown`、`otp_cooldown_by_identity` | `publish_refresh()` | `1_accounts`；控制台操作也发其中几类 |
-| `content_stories`、`content_story`、`content_titles` | outbox | `4_content/0_stories`、`3_references` |
+| `profile`、`profile_sessions`、`auth_user`、`otp_cooldown`、`otp_cooldown_by_identity` | `publish_refresh()` | `1_accounts`；控制台操作也发其中几类 |
+| `content_stories`、`content_story` | outbox | `4_content/0_stories`、`3_references` |
 | `content_attachments`、`content_upload_session`、`content_uploads` | outbox | `4_content/4_attachments` |
 | `content_draft`、`content_drafts` | outbox，私有主题 | `4_content/1_drafts` |
+| `policies:all` | 首次建立或舍弃协议草稿、附件命名空间变化走 outbox。发布、取消排期和生效扫描调用 `publish_refresh()`。仅更新已有草稿正文不发这条通知 | [协议发布](../3_admin/AGENT-DESIGN.md#协议发布)、[阅读与本人决定](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
 
 ### 扫描清单
 
-清单只在 [content_background_adapters()](../../../server/services/content/background.service.ts) 定义一次，app 模式的插件和独立 worker 共用。周期取自各自配置的 `sweepIntervalSeconds`。
+清单只在 [content_background_adapters()](../../../server/services/content/background.service.ts) 定义一次，app 模式的插件和独立 worker 共用。协议维护和设备观察清理的周期分别固定为 15 秒和 60 秒，其他任务取各自配置的 `sweepIntervalSeconds`。
 
 | 扫描 | 资源名额 | 周期 | 处理什么 | 归属 |
 | --- | --- | --- | --- | --- |
 | `images` | `image` 1、`oss` 1 | 5 s | 图片处理任务 | `4_content/5_images` |
 | `uploads` | `oss` 1 | 5 s | 过期上传会话的清理 | `4_content/4_attachments` |
 | `retirement` | `oss` 1、`esa` 1 | 5 s | 对象删除与缓存清除 | `4_content/7_storage` |
-| `preload` | `esa` 1 | 30 s | 缓存预热 | `4_content/7_storage` |
-| `sync` | `notification` 1 | 1 s | 档案 outbox 投递 | 本板块（机制）、`4_content`（表） |
+| `preload` | `esa` 1 | 30 s | 档案和协议图片共用。关闭新提交时继续核对已提交任务 | [预热](../4_content/7_storage/AGENT-DESIGN.md#各后台任务) |
+| `sync` | `notification` 1 | 1 s | 内容 outbox 投递 | 本板块（机制）、`4_content`（表） |
 | `receipts` | 无 | 60 s | 过期命令回执的压缩 | `4_content/4_attachments` |
+| `policies` | 无 | 15 s，积压时 2 s | 通知排期版本已到生效时间，按批次清理失效足迹，每轮最多 500 行。服务端授权直接按数据库时间判断 | [协议](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
+| `action_retention` | 无 | 300 s，积压时 5 s | 按到期时间轮转处理操作、主体、核销和访问审计，默认每轮最多 50 批或 5 秒 | [账号](../1_accounts/AGENT-DESIGN.md#操作记录与核销) |
+| `device_observations` | 无 | 60 s | 清理旧版同意并重试撤回 | [账号](../1_accounts/AGENT-DESIGN.md#认证前设备限流) |
 | `storage_audit` | `oss` 1 | 30 s | 存储审计 | 本板块（怎么查）、`4_content/7_storage`（对档案意味着什么） |
 
 进程总名额为 `image` 1、`oss` 2、`esa` 1、`notification` 1。
 
 - [runner](../../../server/services/background/runner.ts) 按先来后到排队。排在前面的扫描名额不够时，它要的几类资源对后面的扫描也暂时封住，免得后来者一直插队；不用这些资源的扫描照常开始，一类资源堵住不会拖住无关的扫描。
 - `wake_background()` 只唤醒本进程的 runner，是提示不是保证，周期扫描仍兜底。唤醒会合并：扫描已在队列里时不再加；正在跑时记一笔，跑完后排到队尾再跑一次，因为正在跑的这一轮可能已经读完了候选。唤醒也要排队等名额，不会和自己重叠。
-- 上传封口（`seal`）和重试（`resume`）提交后，读回的图片状态是 `queued` 或 `ready` 时才唤醒 `images`，失败的封口和重试不唤醒（[upload-api.service.ts](../../../server/services/content/upload-api.service.ts)）。`images` 扫描在图片采用成功后唤醒 `sync`，不等 outbox 的下一周期（[upload-image.service.ts](../../../server/services/content/upload-image.service.ts)）。
+- 上传封口（`seal`）和重试（`resume`）提交后，读回的图片状态是 `queued` 或 `ready` 时才唤醒 `images`，失败的封口和重试不唤醒（[upload-api.service.ts](../../../server/services/content/attachments/uploads/upload-api.service.ts)）。`images` 扫描在图片采用成功后唤醒 `sync`，不等 outbox 的下一周期（[upload-image.service.ts](../../../server/services/content/attachments/uploads/upload-image.service.ts)）。
 - 每个扫描都包在 `with_upload_context()` 里，以便上传观测能归到具体会话。
 - 扫描抛错时 runner 记 `sweep_failed` 并写日志，下一周期照常再跑；关闭时没在 `shutdownTimeoutMs` 内结束的记 `shutdown_timeout`。独立 worker 遇到关闭超时以退出码 1 结束，且不断开数据库和 MQTT。
 - app 模式下，每个 Nitro 应用只建一个 runner，由第一个登记的插件创建，`close` 钩子负责关闭。
 
 ### 存储审计
 
-存储审计通过 `content_migration_pins`、`content_migration_objects` 和 `content_migration_scopes` 识别迁移仍在使用的对象。五张迁移明细表的用途和退出条件见[迁移明细归档与退役](../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。
+存储审计通过 `content_migration_pins`、`content_migration_objects` 和 `content_migration_scopes` 识别迁移仍在使用的对象。四张 Content 迁移明细表的用途和已退役的 WebP 回执说明见[迁移明细归档与退役](../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。
 
-只读、只报告：扫描不改动存储，发现只写进 `storage_audit_findings`。
+审计检查只读存储对象，进度写入 `storage_audit_targets`，发现写入 `storage_audit_findings`。每批检查后再按开关决定是否登记孤儿对象退役，见 [`sweep_storage_audit()`](../../../server/services/storage-audit/service.ts#L165-L174)。
 
-1. 每个目标按 `phase` 顺序推进：先逐条核对附件、头像、静态资源三类引用（HEAD 看大小，再查 ACL），再分页列出存储里的全部对象找没有引用的，最后逐条复查未解决的旧发现，问题已不存在的才标为已解决。分页列举会漏看翻页期间的变化，所以不按“本轮没看到”批量解决。
+1. 每个目标按 `phase` 顺序推进。先核对附件、头像和静态资源。对各角色对象做 HEAD 检查存在性，存在时查 ACL，有预期大小才比对大小。附件只有匹配 `object_key` 时才用 `file_size`，独立的原图、备用图和头像没有预期大小。随后分页找无引用对象，最后逐条复查历史发现，复核确认问题消失才标为已解决。分页期间引用可能变化，不能按本轮未见批量解决。见[引用查询](../../../server/services/storage-audit/repository.ts)和[检查步骤](../../../server/services/storage-audit/service.ts)。
 2. 每批最多 `batchSize` 项、`batchBudgetMs` 毫秒，期间续租；到时存下游标，`sweepIntervalSeconds` 后接着做。
 3. 一轮完成后 `next_run_at` 设为 `cycleIntervalSeconds` 之后；出错则 `retrySeconds` 之后重试。租约过期后迟到的 HEAD 结果被丢弃，游标不动。
 4. 核对完一个引用后会再读一次引用；引用在核对期间被替换或删除时丢弃这次结果。
@@ -152,11 +156,11 @@
 
 孤儿清理是唯一会导致删除的环节，默认关闭（`orphanCleanup.enabled: false`）。开启后，只有满足以下全部条件的 `orphan_candidate` 才会登记进对象退役队列，由 `retirement` 扫描真正删除：
 
-- 目标的最近一轮已完成且没有错误；
-- 本轮仍看到它，累计看到不少于 `minObservations` 次；
-- 对象修改时间早于 `minAgeSeconds`；
-- 键匹配 [cleanup_key_pattern](../../../server/services/storage-audit/cleanup.ts)，即当前档案写入方生成的不可变键；
-- 尚未登记退役。
+- 目标的最近一轮已完成且没有错误。
+- 本轮仍看到它，累计看到不少于 `minObservations` 次。
+- 距离对象最后修改已满 `minAgeSeconds` 秒，复查时大小和修改时间仍与记录相符。
+- 键匹配 [cleanup_key_pattern](../../../server/services/storage-audit/cleanup.ts)，即当前档案写入方生成的不可变键。
+- 尚未登记退役。[登记事务](../../../server/services/storage-audit/cleanup.ts#L57-L78)复核审计轮次、发现、引用及对象归属，若条件不再满足则回滚。
 
 ### 后台状态
 
@@ -174,8 +178,8 @@
 
 ### sitemap 与 robots
 
-- sitemap 列出全部档案（`/content/<id>`，带 `lastmod`，优先级 0.8）和全部未封禁用户的主页（`/u/<id>`，优先级 0.3），频率都是 weekly。
-- sitemap 排除、robots 禁止 `/admin`、`/content/new`、`/content/*/edit`，见 [nuxt.config.ts](../../../nuxt.config.ts)。
+- sitemap 列出全部档案（`/story/<id>`，带 `lastmod`，优先级 0.8）和全部未封禁用户的主页（`/u/<id>`，优先级 0.3），频率都是 weekly。
+- sitemap 排除、robots 禁止 `/admin`、`/story/*/edit`，见 [nuxt.config.ts](../../../nuxt.config.ts)。
 
 ### 请求标识
 
@@ -191,7 +195,7 @@
 
 `/api` 下返回 JSON `{ message }`，其他路径返回纯文本。Nitro 的 `error` 钩子负责记录一次日志，响应处理器设置相同的状态码并等待正文写完。tRPC 错误的业务字段（`applicationError`）由 `server/shared/api-error.ts` 过滤后返回，只含公开的错误代码和详情。
 
-tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制。生产构建遇到意外异常时，完整 HTTP 响应只含通用提示、错误码和接口路径。[响应回归](../../../server/trpc/router.test.ts)
+一般 tRPC 请求按 Nuxt 构建时的 `import.meta.dev` 决定是否返回意外异常的原文和堆栈。生产环境返回通用提示。[协议与操作日志接口](../../../server/trpc/init.ts)（`policies.*`、`admin.policies.*`、`admin.actions.*`）在开发环境也去掉堆栈。业务异常保留公开提示，参数校验失败统一显示『查询参数无效』，意外异常统一使用通用提示。只有协议预览及发布的 `BAD_REQUEST` 会额外保留 `STML_DIAGNOSTIC` 供编辑器定位。[响应回归](../../../server/trpc/router.test.ts)
 
 ### 公开配置
 
@@ -240,7 +244,7 @@ tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制�
 | --- | --- |
 | runner 遵守资源名额，同类扫描不重叠，唤醒在扫描中到来时补跑一次，关闭时等待并报告超时 | [runner.test.ts](../../../server/services/background/runner.test.ts) |
 | 独立 worker 只在 `worker` 模式启动，关闭超时以非零退出 | [worker.test.ts](../../../scripts/background/worker.test.ts) |
-| 每个插件登记对应扫描 | `server/plugins/*.test.ts` |
+| 每个插件登记对应扫描 | `server/plugins/content-*.test.ts` 和 [storage-audit.test.ts](../../../server/plugins/storage-audit.test.ts)核对各自的登记名称。协议、操作日志清理及设备观察插件无单独的登记测试。[共用执行器测试](../../../server/services/content/background.service.test.ts#L60-L68)直接按清单登记，检查十项扫描均被调用 |
 | outbox 收到确认才删行，未确认时退避并结束本轮 | [sync-outbox.service.test.ts](../../../server/services/content/sync-outbox.service.test.ts) |
 | 断线时进队列，满了丢最早的；带确认的发布在断线或拒绝时报错 | [mqtt.test.ts](../../../server/lib/mqtt.test.ts) |
 | 敏感资源换成 HMAC 频道名，其他原样 | [sync-channel.test.ts](../../../server/lib/sync-channel.test.ts) |
@@ -252,6 +256,6 @@ tRPC 的异常原文和堆栈都由 Nuxt 构建时的 `import.meta.dev` 控制�
 | 生产环境对外不暴露内部错误消息 | [public-message.test.ts](../../../server/errors/public-message.test.ts) |
 | 公开配置按请求隔离 | [public-config-guard.test.ts](../../../server/plugins/public-config-guard.test.ts) |
 | sitemap 列出全部档案与未封禁用户的主页，包括没有填写资料的账号 | [数据源测试](../../../server/api/hooks/sitemap/urls.get.test.ts)、[账号筛选测试](../../../server/services/profile.service.test.ts) |
-| Nuxt 注册 sitemap 数据源，sitemap 和 robots 都排除控制台、新建档案和编辑页 | [Nuxt 配置测试](../../../scripts/verify/nuxt-config.test.ts) |
+| Nuxt 注册 sitemap 数据源，sitemap 和 robots 都排除控制台和档案编辑页 | [Nuxt 配置测试](../../../scripts/verify/nuxt-config.test.ts#L63-L67) |
 | 全站请求首次取得设备身份 cookie，后续请求复用同一身份 | [identity.test.ts](../../../server/middleware/identity.test.ts)，规则见 [账号的身份数据](../1_accounts/AGENT-DESIGN.md#身份数据) |
 | 请求错误只记一条日志，状态码与响应一致，API 返回 JSON、其余路径返回纯文本 | [error-handler.test.ts](../../../server/error-handler.test.ts) |

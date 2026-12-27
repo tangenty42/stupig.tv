@@ -10,7 +10,7 @@ describe('dump target', () => {
     vi.stubEnv('MYSQL_CONTAINER', undefined)
     const command = dump_command()
     expect(command.command).toBe('mysqldump')
-    expect(command.args).toEqual(['-h', 'selected-db', '-P', '13306', '-usample-user', '--single-transaction', '--complete-insert', '--routines', '--triggers', '--default-character-set=utf8mb4', 'selected-database'])
+    expect(command.args).toEqual(['-h', 'selected-db', '-P', '13306', '-usample-user', '--single-transaction', '--complete-insert', '--hex-blob', '--routines', '--triggers', '--default-character-set=utf8mb4', 'selected-database'])
     expect(command.env.MYSQL_PWD).toBe('fixture-only')
     expect(command.args.join(' ')).not.toContain('fixture-only')
   })
@@ -19,7 +19,7 @@ describe('dump target', () => {
     vi.stubEnv('MYSQL_CONTAINER', 'chosen-mysql')
     const command = dump_command()
     expect(command.command).toBe('docker')
-    expect(command.args).toEqual(['exec', '-i', '-e', 'MYSQL_PWD', 'chosen-mysql', 'mysqldump', '-usample-user', '--single-transaction', '--complete-insert', '--routines', '--triggers', '--default-character-set=utf8mb4', 'selected-database'])
+    expect(command.args).toEqual(['exec', '-i', '-e', 'MYSQL_PWD', 'chosen-mysql', 'mysqldump', '-usample-user', '--single-transaction', '--complete-insert', '--hex-blob', '--routines', '--triggers', '--default-character-set=utf8mb4', 'selected-database'])
     expect(command.env.MYSQL_PWD).toBe('fixture-only')
     expect(command.args.join(' ')).not.toContain('fixture-only')
   })
@@ -28,11 +28,35 @@ describe('dump target', () => {
 const dev_hash = '$argon2id$v=19$m=19456,t=2,p=1$devsalt$devalways'
 
 describe('redact_dump_line', () => {
+  it('excludes raw action subjects, receipts, operations and audit records', () => {
+    for (const table of ['action_log_subjects', 'action_search_subjects', 'action_logs', 'auth_challenge_redemptions', 'action_access_audit', 'account_policy_receipts', 'account_policy_decisions', 'policy_versions', 'account_social_privacy'])
+      expect(redact_dump_line(`INSERT INTO \`${table}\` VALUES ('private');`, { phone: 0, password_hash: dev_hash })).toBe('')
+  })
+
+  it.each(['content_story_readers', 'content_story_visits'])('keeps the %s schema but excludes visitor records even for sampled stories', (table) => {
+    const state = { phone: 0, password_hash: dev_hash, story_entries: new Set(['12']) }
+    const schema = `CREATE TABLE \`${table}\` (story_id bigint);`
+    expect(redact_dump_line(schema, state)).toBe(schema)
+    for (const operation of ['INSERT', 'INSERT IGNORE', 'REPLACE'])
+      expect(redact_dump_line(`${operation} INTO \`${table}\` (story_id,user_id) VALUES (12,7),(13,8);`, state)).toBe('')
+  })
+
+  it('retains only archive rows from shared content tables and fails closed without their IDs', () => {
+    const state = { phone: 0, password_hash: dev_hash, story_entries: new Set(['12']) }
+    const prefix = 'INSERT INTO `content_versions` (`id`,`entry_id`,`source`,`source_hash`) VALUES '
+    const archive = String.raw`(22,12,'<p>archive, (literal) \' and newline \n</p>',0xAB)`
+    const legal = `(23,13,'unpublished legal text',0xCD)`
+    expect(redact_dump_line(`${prefix}${legal},${archive};`, state)).toBe(`${prefix}${archive};`)
+    expect(redact_dump_line(`${prefix}${legal};`, state)).toBe('')
+    expect(redact_dump_line(`${prefix}${archive};`, { phone: 0, password_hash: dev_hash })).toBe('')
+    expect(() => redact_dump_line(`${prefix}${archive},(23);`, state)).toThrow('无法安全地筛选内容样本行')
+  })
+
   it('手机号替换为递增假号，保持唯一', () => {
     const state = { phone: 0, password_hash: dev_hash }
     expect(redact_dump_line('INSERT INTO `users` (`id`,`username`,`phone`,`password_hash`) VALUES (1,\'alice\',\'13812345678\',NULL);', state))
       .toContain('\'19900000001\'')
-    expect(redact_dump_line(`INSERT INTO otp_send_logs VALUES (3,'tok','13900001111','login');`, state))
+    expect(redact_dump_line(`INSERT INTO users (id,username,phone,password_hash) VALUES (3,'tok','13900001111',NULL);`, state))
       .toContain('\'19900000002\'')
   })
 

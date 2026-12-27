@@ -1,0 +1,137 @@
+import type { ArchiveNode } from '@stupig/stml'
+import { legalScopeFields, parseArchive } from '@stupig/stml'
+import { parseArchiveReference } from '@stupig/stml/references'
+import { stringify } from 'yaml'
+import * as z from 'zod'
+import { projectContentHtml } from './content-html-view'
+
+export const kinds = ['agreement', 'notice', 'document', 'sharing'] as const
+export type PolicyKind = typeof kinds[number]
+export const policy_key = z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)
+export const policy_id = z.string().regex(/^[1-9]\d{0,19}$/).refine(id => id.length < 20 || id <= '18446744073709551615')
+export const policy_text = z.strictObject({
+  title: z.string().max(120),
+  summary: z.string().max(2000),
+  source: z.string().max(120000),
+  change_summary: z.string().max(2000),
+  scope: z.strictObject({
+    audience: z.string().max(400), fields: z.string().max(800),
+    purpose: z.string().max(800), retention: z.string().max(400),
+  }),
+})
+export type PolicyText = z.infer<typeof policy_text>
+export const answer_labels = {
+  agreement: ['同意本版', '不同意'],
+  notice: ['我已知悉', '稍后查看'],
+  sharing: ['同意并开启', '不开启', '撤回'],
+  document: [],
+}
+export const registration_terms = z.strictObject({
+  version_id: policy_id, content_hash: z.string().regex(/^[a-f0-9]{64}$/), accepted: z.literal(true), submission_id: z.uuidv4(),
+})
+export const policy_answer = z.enum(['accepted', 'acknowledged', 'declined', 'withdrawn'])
+export type Answer = z.infer<typeof policy_answer>
+export const answer_names = { accepted: '已同意', acknowledged: '已知悉', declined: '已拒绝', withdrawn: '已撤回' }
+export const scope_names = { purpose: '用途', audience: '适用对象', fields: '涉及信息', retention: '保留方式' }
+const tags = new Set('p h1 h2 h3 h4 h5 h6 ul ol li strong b i em u s a code pre br hr blockquote table thead tbody tr td th dl dt dd span small mark'.split(' '))
+const policyCards = new Set(['link-card', 'file-card', 'image-card'])
+const prefix = '---\ntitle: 协议\n---\n'
+
+const policy_scope = policy_text.shape.scope
+const empty_scope = { audience: '', fields: '', purpose: '', retention: '' }
+
+export function policy_stml_source(text: PolicyText) {
+  const { title, summary, scope, change_summary, source } = text
+  return `---\n${stringify({ title, description: summary, summary, changes: [change_summary], scope }, { lineWidth: 0, defaultStringType: 'QUOTE_DOUBLE' })}---\n${source}`
+}
+
+export function parse_policy_stml(source: string, kind: PolicyKind, lintFormatting = false) {
+  const document = parseArchive(source, { kind: 'legal', lintFormatting })
+  const meta = document.meta
+  const scope = meta && policy_scope.safeParse({ ... empty_scope, ... meta.scope })
+  function fail(from: number, reason: string): never {
+    const lines = source.slice(0, from).split('\n')
+    throw new Error(`第 ${lines.length} 行第 ${lines.at(- 1)!.length + 1} 列，${reason}`)
+  }
+  const error = document.diagnostics.find(d => d.severity === 'error')
+  if (error)
+    fail(error.from, error.message)
+  if (! meta || ! scope?.success)
+    fail(0, '请填写有效的协议摘要')
+  const summary = meta.summary ?? meta.description ?? ''
+  if (kind !== 'document' && (! summary.trim() || legalScopeFields.some(field => ! scope.data[field].trim())))
+    fail(0, '请填写询问摘要和全部适用范围')
+  let readable = false
+  function visit(nodes: readonly ArchiveNode[], depth: number) {
+    for (const node of nodes) {
+      if (node.type === 'text') {
+        readable ||= Boolean(node.text.trim())
+        continue
+      }
+      const attribute = policyCards.has(node.tag) ? 'src' : node.tag === 'a' ? 'href' : undefined
+      if (depth > 32 || (! tags.has(node.tag) && ! policyCards.has(node.tag)) || node.attributes.some(attr => attr.name !== attribute))
+        fail(node.from, '协议正文不支持此标签、属性或嵌套深度')
+      if (attribute) {
+        const address = node.attrs[attribute] ?? ''
+        const ref = node.tag !== 'a' && parseArchiveReference(address)
+        if (ref) {
+          if (ref.scheme === 'legal' && ref.version === undefined)
+            fail(node.from, '协议正文中的协议引用需要固定版号')
+          if (node.tag !== 'link-card' && ref.scheme !== 'att')
+            fail(node.from, '文件和图片卡片只接受本协议附件')
+          readable = true
+        }
+        else if ((node.tag !== 'a' && node.tag !== 'link-card') || ! is_public_https(address)) {
+          fail(node.from, '请使用公开的 HTTPS 链接')
+        }
+      }
+      visit(node.children, depth + 1)
+    }
+  }
+  visit(document.nodes, 0)
+  if (! readable)
+    fail(document.frontMatter.bodyFrom, '请填写有效的协议正文')
+  return {
+    document,
+    metadata: { ... meta, title: meta.title, summary, scope: scope.data, change_summary: meta.changes.join('\n') },
+  }
+}
+
+function is_public_https(href: string) {
+  const url = URL.parse(href)
+  return /^https:\/\//.test(href) && url && ! url.username && ! url.password && /^[a-z\d.-]+\.[a-z]{2,}$/i.test(url.hostname) && ! /\.(?:local|localhost|internal)$/.test(url.hostname)
+}
+
+/** Frozen legacy signing format, used to compare migrated versions. */
+export function render_policy(source: string) {
+  const document = parseArchive(prefix + source, { lintFormatting: false })
+  function fail(from: number, reason: string): never {
+    const lines = source.slice(0, Math.max(0, from - prefix.length)).split('\n')
+    throw new Error(`第 ${lines.length} 行第 ${lines.at(- 1)!.length + 1} 列，${reason}`)
+  }
+  const error = document.diagnostics.find(d => d.severity === 'error')
+  if (error)
+    fail(error.from, error.message)
+  let readable = false
+  function check(nodes: readonly ArchiveNode[], depth: number) {
+    for (const node of nodes) {
+      if (node.type === 'text') {
+        readable ||= Boolean(node.text.trim())
+        continue
+      }
+      if (depth > 32 || ! tags.has(node.tag) || node.attributes.some(attr => node.tag !== 'a' || attr.name !== 'href'))
+        fail(node.from, '协议正文不支持此标签、属性或嵌套深度')
+      if (node.tag === 'a') {
+        const href = node.attrs.href ?? ''
+        if (! is_public_https(href))
+          fail(node.from, '请使用公开的 HTTPS 链接')
+      }
+      check(node.children, depth + 1)
+    }
+  }
+  check(document.nodes, 0)
+  const view = projectContentHtml(document, { canReadPrivate: false })
+  if (! view || ! readable)
+    throw new Error('请填写有效的协议正文')
+  return view.nodes
+}
