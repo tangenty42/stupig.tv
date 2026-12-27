@@ -1,0 +1,34 @@
+diff --git a/lib/gitWorkflow.js b/lib/gitWorkflow.js
+index 7323405168570b3f3934d715371b3658b0c2b7db..6a89ad10f01d4abc3dd3e55a01479d30e74ffd3f 100644
+--- a/lib/gitWorkflow.js
++++ b/lib/gitWorkflow.js
+@@ -118,7 +118,8 @@ export class GitWorkflow {
+     matchedFiles,
+     topLevelDir,
+   }) {
+-    this.execGit = (args, options = {}) => execGit(args, { ...options, cwd: topLevelDir })
++    this.execGit = (args, options = {}) =>
++      execGit(['--literal-pathspecs', ...args], { ...options, cwd: topLevelDir })
+     this.allowEmpty = allowEmpty
+     this.diff = diff
+     this.diffFilter = diffFilter
+@@ -402,10 +403,7 @@ export class GitWorkflow {
+             )
+           : undefined
+
+-        const filesToAdd =
+-          defaultIndexLock && activeIndexFile !== defaultIndexLock
+-            ? [...addableFiles].filter((file) => this.matchedFiles.has(file))
+-            : [...addableFiles]
++        const filesToAdd = [...addableFiles].filter((file) => this.matchedFiles.has(file))
+
+         if (ctx.shouldFailOnChanges && filesToAdd.length > 0) {
+           ctx.errors.add(FailOnChangesError)
+@@ -501,7 +499,6 @@ export class GitWorkflow {
+         if (stagedPaths) {
+           await this.execGit(
+             [
+-              '--literal-pathspecs',
+               'restore',
+               '--staged',
+               `--source=${postTaskTree}`,

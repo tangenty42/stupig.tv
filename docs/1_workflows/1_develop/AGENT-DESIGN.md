@@ -114,6 +114,10 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml ps
 
 pre-commit 只处理匹配的暂存文件；`.env.prod.gpg` 暂存时才触发 `env:check`。ESLint 自动修复后检查暂存 diff，测试选择见 SID#1.2。实现见 [GPG 工具](../../../scripts/env/gpg.ts)和 [package.json](../../../package.json)。
 
+[提交钩子](../../../package.json)使用 `lint-staged`。它依赖 `tinyexec` 的流式 UTF-8 解码，避免两次读取大段中文差异时把截断的字符误判成新改动。[pnpm 补丁](../../../patches/lint-staged@17.7.1.patch)让 Git 按字面路径处理 `[id]` 等文件名，并把自动暂存限制在本次任务命中的路径。这样，钩子运行时其他程序保存的无关文件也会留在工作区。钩子运行期间应避免同时编辑正在格式化的文件。
+
+升级 `lint-staged` 时，先在无补丁的版本上运行[暂存范围回归](../../../scripts/dev/lint-staged.test.ts)，核对中文差异、方括号文件名、任务期间的无关改动和部分暂存恢复。上游覆盖这些行为后即可移除对应补丁，同时更新 [pnpm 配置](../../../pnpm-workspace.yaml)、锁文件和 [Docker 构建依赖](../../../Dockerfile)。
+
 ## 编写数据库迁移
 
 ### 新版本与在线声明
