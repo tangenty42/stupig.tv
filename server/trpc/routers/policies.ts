@@ -2,6 +2,7 @@ import * as manage from '@server/services/content/kinds/legal/policy-admin.servi
 import { choice, decide_policy, mine, receipt, version_decisions, withdrawal } from '@server/services/policy-decisions.service'
 import { directory, get_managed_version, get_public, public_versions } from '@server/services/policy-store'
 import { permission_procedure, protected_procedure, public_procedure, router } from '@server/trpc/init'
+import { draft_request } from '@server/trpc/schemas'
 import { policy_id } from '@shared/policies'
 import * as z from 'zod'
 
@@ -29,11 +30,10 @@ export const manage_policy_router = router({
   overview: full.input(manage.key_input).query(({ input }) => manage.overview(input.key)),
   authoredSource: full.input(manage.authored_source_input).query(({ input }) => manage.policy_source_for_editing(input)),
   stats: full.input(public_input).query(({ input }) => manage.stats(input.key, input.version)),
-  editLease: full.input(manage.edit_input).mutation(({ ctx, input }) => manage.edit_policy_lease(ctx.auth_user, input)),
-  saveDraft: full.input(manage.draft_input.extend({ source_format: z.literal('stml-id', { error: '协议编辑器已升级，请刷新页面后重试' }) }))
-    .mutation(({ ctx, input }) => manage.save_draft(ctx.auth_user, input)),
-  discardDraft: full.input(manage.discard_input).mutation(({ ctx, input }) => manage.discard_draft(input, ctx.auth_user)),
-  preview: full.input(manage.preview_input).mutation(({ input }) => manage.preview(input)),
-  publish: full.input(manage.publish_input).mutation(({ ctx, input }) => manage.publish(ctx.auth_user, input)),
+  editLease: full.input(draft_request(manage.edit_input.shape)).mutation(({ ctx, input }) => manage.edit_policy_lease(ctx.auth_user, input)),
+  saveDraft: full.input(draft_request(manage.draft_input.shape)).mutation(({ ctx, input }) => manage.save_draft(ctx.auth_user, input)),
+  discardDraft: full.input(draft_request(manage.discard_input.shape)).mutation(({ ctx, input }) => manage.discard_draft(input, ctx.auth_user)),
+  preview: full.input(draft_request(manage.preview_input.shape)).mutation(({ input }) => manage.preview(input)),
+  publish: full.input(draft_request(manage.publish_input.shape)).mutation(({ ctx, input }) => manage.publish(ctx.auth_user, input)),
   cancelSchedule: full.input(manage.key_input.extend({ id: policy_id })).mutation(({ ctx, input }) => manage.cancel(ctx.auth_user, input.key, input.id)),
 })

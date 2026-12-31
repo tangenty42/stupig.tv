@@ -7,39 +7,40 @@ import type { DraftLeaseRow } from '../../drafts/lease.repository'
 import { randomBytes } from 'node:crypto'
 import { runtime_config } from '@config/loader'
 import { ApiError } from '@server/errors/ApiError'
-import { database_now } from '@server/lib/database-time'
 import { db } from '@server/lib/db'
-import { publish_refresh, sync_resource } from '@server/lib/sync'
+import { draft_channel } from '@server/lib/sync-channel'
+import { transaction } from '@server/lib/transaction'
 import { list_scope_attachments, policy_attachment_directory } from '@server/services/content-attachments.service'
-import { draft_lease_ms } from '@shared/content-draft'
+import { draft_identity, draft_lease } from '@shared/content-draft'
 import { projectContentHtml } from '@shared/content-html-view'
 import { parse_policy_draft, parse_policy_stml, policy_id, policy_key, policy_kinds, policy_publication_reason, policy_source, PolicySourceError } from '@shared/policies'
+import { policy_directory_resource } from '@shared/types/sync'
 import { parseArchive } from '@stupig/stml'
 import * as z from 'zod'
-import { active, conflict, current, digest, live_id, lock_item, policy_entries, select_versions, selection, snapshot, transaction } from '../../../policy-store'
+import { active, conflict, current, digest, live_id, lock_item, policy_entries, select_versions, selection, snapshot } from '../../../policy-store'
 import { inspect_folders, version_path } from '../../attachments/version-folders'
 import { enqueue_workspace_change } from '../../attachments/workspace-sync.service'
 import { require_draft_actor } from '../../drafts/draft-auth.service'
-import { acquire_draft_lease, holds_draft_lease } from '../../drafts/lease.repository'
-import { replace_id_reference_index } from '../../id-reference.repository'
+import { enqueue_draft_refresh } from '../../drafts/draft-notifications'
+import { save_draft_version } from '../../drafts/draft-version.repository'
+import { acquire_draft_lease, holds_draft_lease, require_unexpired_lease, update_draft_lease } from '../../drafts/lease.repository'
 import { policy_body_hash } from '../../policy-body-evidence'
 import { lock_title_namespace } from '../../references/reference-history.service'
 import { validate_id_references, version_source_for_editing } from '../../references/targets.repository'
-import { build_stml_version } from '../../stml-version'
 import { enqueue_content_refresh } from '../../sync-outbox.repository'
-import { write_stml_version } from '../../versions/write'
+import { insert_content_version } from '../../versions/write'
 
 export const key_input = z.strictObject({ key: policy_key })
 export const list_input = z.strictObject({
   kind: z.enum(policy_kinds).optional(), status: z.enum(['draft', 'scheduled', 'live', 'empty']).optional(),
   keyword: z.string().trim().max(120).optional(), page: z.number().int().min(1).max(10000),
 })
-const edit_identity = z.strictObject({ page_id: z.uuidv4().transform(id => id.replaceAll('-', '')), token: z.uuidv4() })
-const edit_lease = edit_identity.extend({ epoch: z.number().int().nonnegative() })
-const draft_base = key_input.extend({ revision: z.number().int().nonnegative(), base_id: policy_id.nullable(), draft_id: policy_id.nullable().default(null), lease: edit_lease.optional() })
-export const edit_input = key_input.extend({ ... edit_identity.shape, release: z.boolean().optional() })
+const draft_base = key_input.extend({ revision: z.number().int().nonnegative(), base_id: policy_id.nullable(), draft_id: policy_id.nullable().default(null), lease: draft_lease })
+export const edit_input = key_input.extend({
+  ... draft_identity.shape, release: z.boolean().optional(), renew_epoch: draft_lease.shape.epoch.optional(),
+})
 export const draft_input = draft_base.extend({ source: policy_source, rebase_from: policy_id.nullable().optional(), restored_from: policy_id.optional() })
-export const preview_input = draft_input.extend({ for_publication: z.boolean().optional() })
+export const preview_input = draft_input.extend({ lease: draft_lease.optional(), for_publication: z.boolean().optional() })
 export const authored_source_input = key_input.extend({ id: policy_id })
 export const discard_input = draft_base
 export const publish_input = draft_base.extend({ publication_hash: z.string().regex(/^[a-f0-9]{64}$/), submission_id: z.uuidv4(),
@@ -67,13 +68,17 @@ export async function list_policies(input: z.infer<typeof list_input>) {
   const total = Number(count!.total)
   const page_size = 20
   const page = Math.min(input.page, Math.max(1, Math.ceil(total / page_size)))
-  const pagination = { page, page_size, total }
+  const directory = { pagination: { page, page_size, total }, channel: draft_channel('legal') }
   if (! total)
-    return { pagination, items: [] }
+    return { ... directory, items: [] }
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT e.\`key\` AS policy_key,p.kind,l.metadata->>'$.title' title,l.metadata->>'$.description' description,l.version,l.effective_at,
    d.id IS NOT NULL editing,s.effective_at scheduled
    ${source} ORDER BY p.sort_order,p.id LIMIT ? OFFSET ?`, [... params, String(page_size), String((page - 1) * page_size)])
-  return { pagination, items: rows.map(r => ({ key: String(r.policy_key), kind: r.kind as PolicyKind, title: String(r.title ?? ''), description: String(r.description ?? ''), version: r.version as number | null, effective_at: (r.effective_at as Date | null)?.toISOString(), editing: !! r.editing, scheduled: (r.scheduled as Date | null)?.toISOString() })) }
+  return { ... directory, items: rows.map(r => ({ key: String(r.policy_key), kind: r.kind as PolicyKind, title: String(r.title ?? ''), description: String(r.description ?? ''), version: r.version as number | null, effective_at: (r.effective_at as Date | null)?.toISOString(), editing: !! r.editing, scheduled: (r.scheduled as Date | null)?.toISOString() })) }
+}
+// One subscription survives creation, deletion and replacement of the draft version.
+function managed_item(key: string, entry_id: string, kind: PolicyKind, title: string) {
+  return { key, entry_id, kind, title, channel: draft_channel('legal', entry_id) }
 }
 export async function get_policy_item(key: string) {
   const [[row]] = await db.execute<RowDataPacket[]>(`SELECT CAST(e.id AS CHAR) entry_id,p.kind,l.metadata->>'$.title' title
@@ -81,7 +86,7 @@ export async function get_policy_item(key: string) {
     WHERE e.\`key\`=?`, [key])
   if (! row)
     throw new ApiError(404, '事项不存在')
-  return { key, entry_id: String(row.entry_id), kind: row.kind as PolicyKind, title: String(row.title ?? '') }
+  return managed_item(key, String(row.entry_id), row.kind, String(row.title ?? ''))
 }
 async function version_rows(key: string) {
   const [rows] = await db.execute<Stored[]>(`${select_versions(`(${active}) live, `, 'edit')}
@@ -99,7 +104,8 @@ export async function versions(key: string) {
   return (await version_rows(key)).map(version_item)
 }
 async function draft(c: Connection, key: string) {
-  const [[row]] = await c.execute<Stored[]>(`${selection} WHERE e.\`key\`=? AND v.draft_slot=1`, [key])
+  const columns = select_versions('v.created_by,v.updated_by, ', 'edit')
+  const [[row]] = await c.execute<(Stored & { created_by: number | null, updated_by: number | null })[]>(`${columns} WHERE e.\`key\`=? AND v.draft_slot=1`, [key])
   return row
 }
 
@@ -121,8 +127,8 @@ async function edit_row(c: Connection, entry_id: string) {
 
 async function lock_for_write(c: PoolConnection, key: string, actor: AuthUser) {
   const item = await lock_item(c, key, true)
-  await require_draft_actor(c, actor, 'legal')
-  return item
+  const { session_expires_ms } = await require_draft_actor(c, actor, 'legal')
+  return { ... item, session_expires_ms }
 }
 
 export async function edit_policy_lease(actor: AuthUser, input: z.infer<typeof edit_input>) {
@@ -130,38 +136,38 @@ export async function edit_policy_lease(actor: AuthUser, input: z.infer<typeof e
     const item = await lock_for_write(c, input.key, actor)
     let row = await edit_row(c, item.entry_id)
     if (! row) {
-      if (input.release)
+      if (input.release || input.renew_epoch !== undefined)
         return { owned: false, epoch: 0 }
       await c.execute('INSERT INTO content_story_drafts(id,entry_id,created_by) VALUES(?,?,?)', [randomBytes(16).toString('hex'), item.entry_id, actor.id])
       row = (await edit_row(c, item.entry_id))!
     }
     const epoch = Number(row.lease_epoch)
     const owned = holds_draft_lease(row, actor, { ... input, epoch })
+    // A pagehide release can reach the database before a pending heartbeat.
+    // Released rows retain their identity, so matching the token alone is insufficient.
+    if (input.renew_epoch !== undefined && (! owned || input.renew_epoch !== epoch || row.until_ms === null))
+      return { owned: false, epoch }
     if (input.release) {
-      if (owned)
-        await c.execute('UPDATE content_story_drafts SET lease_until=NULL WHERE id=?', [row.id])
+      if (owned && row.until_ms != null) {
+        await update_draft_lease(c, row.id, true)
+        await enqueue_draft_refresh(c, 'legal', { id: item.entry_id })
+      }
       return { owned: false, epoch }
     }
-    if (Number(row.until_ms ?? 0) <= await database_now(c)) {
-      await acquire_draft_lease(c, row.id, actor, input.page_id, input.token)
+    if (await acquire_draft_lease(c, row, actor, input, { kind: 'legal', id: item.entry_id }))
       return { owned: true, epoch: epoch + 1 }
-    }
     if (owned)
-      await c.execute('UPDATE content_story_drafts SET lease_until=TIMESTAMPADD(MICROSECOND,?,UTC_TIMESTAMP(3)) WHERE id=?', [draft_lease_ms() * 1000, row.id])
+      await update_draft_lease(c, row.id, false)
     return { owned, epoch }
   })
 }
 
-async function check_edit_lease(c: Connection, entry: string, actor?: AuthUser, lease?: DraftLease) {
-  const row = await edit_row(c, entry)
-  const active = row && Number(row.until_ms ?? 0) > await database_now(c)
-  if (actor) {
-    if (! active || ! holds_draft_lease(row, actor, lease))
-      throw new ApiError(409, '编辑权已变更，请保留当前文本并重新取得编辑权')
-  }
-  else if (active) {
-    throw new ApiError(409, '此协议仍在编辑，请先退出编辑页再继续')
-  }
+async function check_edit_lease(c: PoolConnection, item: Awaited<ReturnType<typeof lock_for_write>>, actor: AuthUser, lease: DraftLease) {
+  const row = await edit_row(c, item.entry_id)
+  if (! row || ! holds_draft_lease(row, actor, lease))
+    throw new ApiError(409, '编辑权已变更，请保留当前文本并重新取得编辑权')
+  await require_unexpired_lease(c, row, item.session_expires_ms)
+  return row
 }
 function validate(source: string, kind: PolicyKind) {
   try {
@@ -221,7 +227,7 @@ export async function save_draft(actor: AuthUser, input: z.infer<typeof draft_in
   return transaction(async (c) => {
     await lock_title_namespace(c)
     const item = await lock_for_write(c, input.key, actor)
-    await check_edit_lease(c, item.entry_id, actor, input.lease)
+    const editor = await check_edit_lease(c, item, actor, input.lease)
     const old = await current(c, input.key)
     const existing = await draft(c, input.key)
     if (Number(existing?.draft_revision ?? 0) !== input.revision || (existing?.id ?? null) !== input.draft_id || (old?.id ?? null) !== input.base_id
@@ -241,48 +247,32 @@ export async function save_draft(actor: AuthUser, input: z.infer<typeof draft_in
     const [[workspace]] = await c.execute<RowDataPacket[]>('SELECT entry_id FROM content_legal_workspaces WHERE entry_id=? FOR SHARE', [item.entry_id])
     if (! workspace)
       throw new ApiError(503, '协议附件空间尚未初始化')
-    const index = await validate_id_references(c, item.entry_id, source, document, { kind: 'legal', phase: 'draft', privateRead: false })
     const metadata = document.meta && { ... document.meta, summary: document.meta.summary ?? document.meta.description ?? '',
       scope: { audience: '', fields: '', purpose: '', retention: '', ... document.meta.scope } }
-    // A scheduled publication can leave the live base unchanged. Never reuse its draft revision.
-    const revision = existing
-      ? Number(existing.draft_revision) + 1
-      : Number((await c.execute<RowDataPacket[]>(
-          'SELECT COALESCE(MAX(revision),0)+1 revision FROM content_versions WHERE entry_id=?', [item.entry_id],
-        ))[0][0]!.revision)
-    const source_revision = existing ? (BigInt(existing.source_revision) + BigInt(existing.source !== source)).toString() : '1'
-    await write_stml_version(source, source_revision, document, (cache) => {
-      const analysis = { confidential: false, complete: Boolean(cache.ast), references: index.references.length }
-      const params = [input.base_id, restored_from ?? existing?.restored_id ?? null, revision, source, source_revision, cache.source_hash,
-        JSON.stringify(metadata), JSON.stringify(analysis), cache.ast, cache.ast_public, cache.parser_version, actor.id]
-      if (existing) {
-        return c.execute(`UPDATE content_versions SET base_version_id=?,restored_from=?,revision=?,source=?,source_revision=?,source_hash=?,
-          metadata=?,analysis=?,ast=?,ast_public=?,parser_version=?,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, [... params, existing.id])
-      }
-      return c.execute(`INSERT INTO content_versions (base_version_id,restored_from,revision,source,source_revision,source_hash,metadata,analysis,
-        ast,ast_public,parser_version,updated_by,entry_id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [... params, item.entry_id, actor.id])
+    const { revision, id } = await save_draft_version(c, {
+      kind: 'legal', entry_id: item.entry_id, actor: actor.id, existing, source, document, metadata,
+      base_id: input.base_id, restored_id: restored_from ?? existing?.restored_id ?? null,
     })
-    const saved = await draft(c, input.key)
-    await replace_id_reference_index(c, saved!.id, index)
-    if (! existing)
-      await enqueue_content_refresh(c, ['policies:all'])
-    return { revision, id: saved!.id }
+    await enqueue_draft_refresh(c, 'legal', { id: item.entry_id, list: ! existing })
+    await require_unexpired_lease(c, editor, item.session_expires_ms)
+    return { revision, id }
   })
 }
 
 export async function discard_draft(input: z.infer<typeof discard_input>, auth: AuthUser) {
   await transaction(async (c) => {
     const item = await lock_for_write(c, input.key, auth)
-    await check_edit_lease(c, item.entry_id, auth, input.lease)
+    const editor = await check_edit_lease(c, item, auth, input.lease)
     const row = await draft(c, input.key)
     if (! row || row.id !== input.draft_id || Number(row.draft_revision) !== input.revision)
       throw conflict()
     await c.execute('DELETE FROM content_versions WHERE id=? AND entry_id=? AND draft_slot=1', [row.id, item.entry_id])
-    await enqueue_content_refresh(c, ['policies:all'])
+    await enqueue_draft_refresh(c, 'legal', { id: item.entry_id, list: true })
+    await require_unexpired_lease(c, editor, item.session_expires_ms)
   })
 }
 export async function publish(actor: AuthUser, input: z.infer<typeof publish_input>) {
-  const result = await transaction(async (c) => {
+  return transaction(async (c) => {
     await lock_title_namespace(c)
     const item = await lock_for_write(c, input.key, actor)
     const hash = digest(input)
@@ -296,16 +286,13 @@ export async function publish(actor: AuthUser, input: z.infer<typeof publish_inp
         id: String(prior.id), version: Number(prior.version), effective_at: (prior.effective_at as Date).toISOString(),
       }
     }
-    await check_edit_lease(c, item.entry_id)
+    const editor = await check_edit_lease(c, item, actor, input.lease)
     const row = await draft(c, input.key)
     const old = await current(c, input.key)
     if (! row || row.id !== input.draft_id || Number(row.draft_revision) !== input.revision || row.base_id !== input.base_id || (old?.id ?? null) !== input.base_id)
       throw conflict()
     const { source } = row
     const { document, metadata } = validate(source, item.kind)
-    const cache = build_stml_version(source, row.source_revision, document)
-    if (! cache.ast || ! cache.ast_public)
-      throw new ApiError(400, '正文超过版本缓存限制')
     if ((item.kind === 'document') !== (input.mode === 'document') || (requires_renewal(old, metadata.scope, item.kind) && input.mode !== 'renew'))
       throw new ApiError(400, '请核对是否需要重新回答')
     const [[clock]] = await c.execute<RowDataPacket[]>(`SELECT UTC_TIMESTAMP(3) instant,MAX(version) last_version,
@@ -325,21 +312,21 @@ export async function publish(actor: AuthUser, input: z.infer<typeof publish_inp
     if (publication_hash(row, metadata, state) !== input.publication_hash)
       throw new ApiError(409, '引用或附件已更新，请重新预览后发布')
     const published_metadata = { ... metadata, change_summary: input.reason }
-    await c.execute(`INSERT INTO content_versions (entry_id,version,base_version_id,restored_from,revision,source,source_revision,source_hash,
-      metadata,analysis,ast,ast_public,parser_version,created_by,updated_by,published_by,published_at,effective_at)
-      SELECT entry_id,?,base_version_id,restored_from,revision,source,source_revision,?,?,analysis,?,?,?,created_by,updated_by,?,?,?
-      FROM content_versions WHERE id=?`, [version, cache.source_hash, JSON.stringify(published_metadata), cache.ast, cache.ast_public, cache.parser_version, actor.id, clock!.instant, when, row.id])
-    const [[inserted]] = await c.query<RowDataPacket[]>('SELECT CAST(LAST_INSERT_ID() AS CHAR) id')
-    const id = String(inserted!.id)
     const { index } = state
-    await replace_id_reference_index(c, id, index)
-    const content = digest({ format: 4, key: item.key, kind: item.kind, source: cache.source_hash.toString('hex'),
+    const { id, source_hash } = await insert_content_version(c, {
+      source, source_revision: row.source_revision, document, index, confidential: false,
+      metadata: published_metadata, policy_body_v1: policy_body_hash(document),
+    }, {
+      entry_id: item.entry_id, revision: row.draft_revision, base_id: row.base_id, restored_id: row.restored_id,
+      created_by: row.created_by, updated_by: row.updated_by,
+    }, { version, actor: actor.id, schedule: { published_at: clock!.instant, effective_at: when } })
+    const content = digest({ format: 4, key: item.key, kind: item.kind, source: source_hash.toString('hex'),
       metadata: published_metadata, targets: index.signedTargets }).toString('hex')
+    // Immediate publication and activation share a single directory refresh.
+    const notified_at = when > clock!.instant ? null : clock!.instant
     await c.execute(`INSERT INTO policy_version_settings (version_id,version,policy_id,entry_id,confirmation_epoch,content_hash,
-      hash_version,published_by,publish_id,publish_hash) VALUES (?,?,?,?,?,?,3,?,UUID_TO_BIN(?),?)`,
-    [id, version, item.policy_id, item.entry_id, epoch, content, actor.id, input.submission_id, hash])
-    await c.execute('UPDATE content_versions SET analysis=? WHERE id=?',
-      [JSON.stringify({ confidential: false, complete: true, references: index.references.length, policy_body_v1: policy_body_hash(document) }), id])
+      hash_version,published_by,publish_id,publish_hash,notified_at) VALUES (?,?,?,?,?,?,3,?,UUID_TO_BIN(?),?,?)`,
+    [id, version, item.policy_id, item.entry_id, epoch, content, actor.id, input.submission_id, hash, notified_at])
     if (state.members.length) {
       await c.execute('UPDATE content_attachments SET frozen_at_version=?,updated_at=updated_at WHERE entry_id=? AND parent_id<>0 AND frozen_at_version IS NULL', [version, item.entry_id])
     }
@@ -349,10 +336,12 @@ export async function publish(actor: AuthUser, input: z.infer<typeof publish_inp
     await c.execute('UPDATE content_legal_workspaces SET namespace_revision=namespace_revision+1 WHERE entry_id=?', [item.entry_id])
     await enqueue_workspace_change(c, Number(item.entry_id), { attachments: true })
     await c.execute('DELETE FROM content_versions WHERE id=? AND draft_slot=1', [row.id])
+    await enqueue_draft_refresh(c, 'legal', { id: item.entry_id, list: true })
+    await enqueue_content_refresh(c, [policy_directory_resource])
+    await require_unexpired_lease(c, editor, item.session_expires_ms)
+    await update_draft_lease(c, editor.id, true)
     return { id, version, effective_at: when.toISOString() }
   })
-  publish_refresh({ resource: sync_resource('policies', 'all') })
-  return result
 }
 export async function cancel(actor: AuthUser, key: string, id: string) {
   await transaction(async (c) => {
@@ -360,8 +349,8 @@ export async function cancel(actor: AuthUser, key: string, id: string) {
     const [r] = await c.execute<import('mysql2/promise').ResultSetHeader>('UPDATE content_versions SET cancelled_at=UTC_TIMESTAMP(6),cancelled_by=? WHERE id=CAST(? AS UNSIGNED) AND entry_id=? AND version IS NOT NULL AND cancelled_at IS NULL AND effective_at>UTC_TIMESTAMP(6)', [actor.id, id, item.entry_id])
     if (! r.affectedRows)
       throw conflict()
+    await enqueue_content_refresh(c, [policy_directory_resource])
   })
-  publish_refresh({ resource: sync_resource('policies', 'all') })
 }
 export async function stats(key: string, version?: number) {
   return transaction(async (c) => {
@@ -398,7 +387,7 @@ export async function overview(key: string) {
   const live = rows.find(row => row.live)
   const first = live ?? rows[0]
   const item = first
-    ? { key, entry_id: first.entry_id, kind: first.kind, title: live?.title ?? '' }
+    ? managed_item(key, first.entry_id, first.kind, live?.title ?? '')
     : await get_policy_item(key)
   // Only statistics can fail independently. Keep the cards available for a stats-only retry.
   const currentStats = live && live.kind !== 'document'

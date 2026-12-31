@@ -191,6 +191,10 @@ function validate_policy_document(source: string, kind: PolicyKind, document: Ar
           readable = true
         }
         else if ((node.tag !== 'a' && node.tag !== 'link-card') || ! is_public_https(address)) {
+          // The parser omits malformed addresses from attrs. Keep its field-specific explanation.
+          const issue = document.diagnostics.find(d => d.from === address_from && (d.code === 'W07' || d.code === 'W08'))
+          if (issue)
+            fail(address_from, 'E41', issue.message, 'reference')
           fail(address_from, 'LE08', '请使用公开的 HTTPS 链接')
         }
       }

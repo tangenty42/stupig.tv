@@ -65,12 +65,23 @@ it('accepts numbered editions and explicit latest policy IDs in policy content c
   const check = (src: string) => parse_policy_stml(`---\ntitle: 条款\n---\n<content-card src="${src}" />`, 'document')
   expect(() => check('legal-id://7/2')).not.toThrow()
   expect(() => check('legal-id://7/latest')).not.toThrow()
-  for (const src of ['legal-id://7', 'story-id://7', 'att-id://7'])
+  expect(() => check('legal-id://7/2#scope')).not.toThrow()
+  expect(() => check('legal-id://7/latest#scope?details')).not.toThrow()
+  for (const src of ['legal-id://7', 'legal-id://7#scope', 'story-id://7', 'att-id://7'])
     expect(() => check(src)).toThrow()
+})
+
+it.each(['legal-id://7/latest?x=1#scope', 'legal-id://7/3&#63;x=1', 'legal://terms/latest?', 'att-id://42?download=1'])('explains the unsupported query at %s, without suggesting HTTPS', (address) => {
+  const source = `---\ntitle: 条款\n---\n<p><link-card src="${address}">详情</link-card></p>`
+  expect(() => parse_policy_stml(source, 'document')).toThrow(expect.objectContaining({
+    code: 'E42', from: source.indexOf(address), reason: expect.stringMatching(/查询参数.*# 锚点/u),
+  }))
 })
 
 it.each([
   ['<p><content-card src="|legal-id://8">aaa</content-card></p>', 'LE06'],
+  ['<p><content-card src="|legal-id://8#intro">aaa</content-card></p>', 'LE06'],
+  ['<p><content-card src="|legal-id://8/0#intro">aaa</content-card></p>', 'E41'],
   ['<p>legal-id://8<link-card\n  src=\'|legal-id://8\'>条款</link-card></p>', 'LE06'],
   ['<p><a href="|https://127.0.0.1">内部</a></p>', 'LE08'],
   ['<p><link-card src="|https://example.org/%FF">错误编码</link-card></p>', 'E41'],

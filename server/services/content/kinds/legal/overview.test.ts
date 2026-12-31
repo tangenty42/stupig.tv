@@ -5,7 +5,7 @@ vi.mock('@server/lib/db', () => ({ db: {
   execute,
   getConnection: async () => ({ execute, beginTransaction() {}, commit() {}, rollback() {}, release() {} }),
 } }))
-vi.mock('@server/lib/sync', () => ({}))
+vi.mock('@config/loader', () => ({ runtime_config: () => ({ app: { auth: { jwt: { secret: 'draft-test-secret' } } } }) }))
 vi.mock('@server/services/actions.service', () => ({}))
 vi.mock('@server/services/content-attachments.service', () => ({}))
 const { overview, stats } = await import('./policy-admin.service')
@@ -28,7 +28,7 @@ it('counts only the current version in a single aggregate, without a daily serie
   expect(result.versions[1]).toMatchObject({ id: '20', version: 2, live: true, title: '告知', source: '正文' })
   for (const field of ['publication', 'policy_id', 'entry_id', 'key', 'kind', 'confirmation_epoch', 'content_hash', 'scope', 'summary'])
     expect(result.versions[1]).not.toHaveProperty(field)
-  expect(result.item).toEqual({ key: 'privacy', entry_id: '7', kind: 'notice', title: '告知' })
+  expect(result.item).toEqual({ key: 'privacy', entry_id: '7', kind: 'notice', title: '告知', channel: expect.stringMatching(/^content_draft:legal\/v1\.[\w-]{22}$/) })
   expect(result.currentStats).toEqual({ at: new Date(0).toISOString(), total: 10, confirmed: 3, declined: 1, withdrawn: 0, unanswered: 4, renew: 2 })
   expect(execute).toHaveBeenCalledTimes(2)
   expect(execute).toHaveBeenLastCalledWith(expect.stringContaining('FROM users'), [8, 'notice', 8, '4', null, null, null, null])

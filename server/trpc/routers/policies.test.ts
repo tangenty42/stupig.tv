@@ -1,7 +1,9 @@
 import type { H3Event } from 'h3'
+import { draft_source_format } from '@shared/content-draft'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const mock = vi.hoisted(() => ({ user: vi.fn(), execute: vi.fn(), connection: vi.fn(), audit: vi.fn() }))
+vi.mock('@config/loader', () => ({ runtime_config: () => ({ app: { auth: { jwt: { secret: 'draft-test-secret' } } } }) }))
 vi.mock('@server/services/auth-guards.service', () => ({ require_auth_user: mock.user }))
 vi.mock('@server/lib/db', () => ({ db: { execute: mock.execute, getConnection: mock.connection } }))
 vi.mock('@server/lib/sync', () => ({ publish_refresh: vi.fn(), sync_resource: vi.fn() }))
@@ -13,7 +15,9 @@ const account = policy_router.createCaller(ctx)
 const key = 'terms'
 const submission_id = '00000000-0000-4000-8000-000000000001'
 const source = '---\ntitle: 协议\n---\n<p>测试</p>'
-const draft = { key, revision: 0, base_id: null, source }
+const identity = { page_id: 'a'.repeat(32), token: 'b'.repeat(64) }
+const editor = { source_format: draft_source_format, lease: { ... identity, epoch: 1 } } as const
+const draft = { ... editor, key, revision: 0, base_id: null, source }
 beforeEach(() => {
   vi.resetAllMocks()
   mock.user.mockResolvedValue({ id: 7, is_admin: false, permissions: [{ field: 'admin_access', level: 'readonly' }] })
@@ -28,11 +32,11 @@ it('denies every publishing operation to console readers before access or audit'
     admin.authoredSource({ key, id: '1' }),
     admin.getVersion({ key, version: 1 }),
     admin.stats({ key }),
-    admin.editLease({ key, page_id: submission_id, token: submission_id }),
-    admin.saveDraft({ ... draft, source_format: 'stml-id' }),
-    admin.discardDraft({ key, revision: 1, draft_id: '1', base_id: null }),
+    admin.editLease({ key, ... identity, source_format: draft_source_format }),
+    admin.saveDraft(draft),
+    admin.discardDraft({ ... editor, key, revision: 1, draft_id: '1', base_id: null }),
     admin.preview(draft),
-    admin.publish({ key, revision: 1, base_id: null, publication_hash: 'a'.repeat(64), submission_id, mode: 'renew', effective_at: null, reason: '更新' }),
+    admin.publish({ ... editor, key, revision: 1, base_id: null, publication_hash: 'a'.repeat(64), submission_id, mode: 'renew', effective_at: null, reason: '更新' }),
     admin.cancelSchedule({ key, id: '1' }),
   ]
   await Promise.all(attempts.map(result => expect(result).rejects.toMatchObject({ code: 'FORBIDDEN' })))
@@ -44,13 +48,16 @@ it('denies every publishing operation to console readers before access or audit'
 it('grants the directory to a policy manager without console or story access', async () => {
   mock.user.mockResolvedValue({ id: 7, is_admin: false, permissions: [{ field: 'policy_access', level: 'full' }] })
   mock.execute.mockResolvedValueOnce([[{ total: 0 }]])
-  await expect(admin.list({ page: 1 })).resolves.toEqual({ pagination: { page: 1, page_size: 20, total: 0 }, items: [] })
+  await expect(admin.list({ page: 1 })).resolves.toEqual({
+    pagination: { page: 1, page_size: 20, total: 0 }, items: [], channel: expect.stringMatching(/^content_drafts:legal\/v1\.[\w-]{22}$/),
+  })
 })
 
 it('counts and pages the same filtered directory and clamps a stale page to the last page', async () => {
   mock.user.mockResolvedValue({ id: 7, is_admin: true, permissions: [] })
   mock.execute.mockResolvedValueOnce([[{ total: '41' }]]).mockResolvedValueOnce([[{ policy_key: 'last', kind: 'notice' }]])
   const result = await admin.list({ page: 4, keyword: 'last', kind: 'notice', status: 'draft' })
+  expect(result.channel).toMatch(/^content_drafts:legal\/v1\.[\w-]{22}$/)
   expect(result.pagination).toEqual({ page: 3, page_size: 20, total: 41 })
   expect(result.items.map(item => item.key)).toEqual(['last'])
   expect(mock.execute.mock.calls.map(([, params]) => params)).toEqual([['notice', 'last'], ['notice', 'last', '20', '40']])
@@ -77,9 +84,17 @@ it('keeps item creation, deletion and retired draft operations out of the consol
     expect(manage_policy_router._def.procedures).not.toHaveProperty(name)
 })
 
+it('rejects UUID editor credentials even with a current source format marker', async () => {
+  mock.user.mockResolvedValue({ id: 7, is_admin: true, permissions: [] })
+  const legacy = { page_id: crypto.randomUUID(), token: crypto.randomUUID() }
+  await expect(admin.editLease({ key, source_format: draft_source_format, ... legacy })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  await expect(admin.saveDraft({ ... draft, lease: { ... legacy, epoch: 1 } })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  expect(mock.connection).not.toHaveBeenCalled()
+})
+
 it('rejects a legacy restore id on the current draft endpoint', async () => {
   mock.user.mockResolvedValue({ id: 7, is_admin: true, permissions: [] })
-  const legacy = { ... draft, source_format: 'stml-id' as const, id: '2' }
+  const legacy = { ... draft, id: '2' }
   await expect(admin.saveDraft(legacy)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   expect(mock.connection).not.toHaveBeenCalled()
 })
@@ -123,8 +138,8 @@ it('keeps confirmation epochs internal while showing paused sharing and the actu
 it('does not reserve action logs for publishing operations', async () => {
   mock.user.mockResolvedValue({ id: 7, is_admin: true, permissions: [] })
   mock.connection.mockRejectedValue(new Error('unavailable'))
-  await expect(admin.saveDraft({ ... draft, source_format: 'stml-id', restored_from: '2' })).rejects.toThrow('unavailable')
+  await expect(admin.saveDraft({ ... draft, restored_from: '2' })).rejects.toThrow('unavailable')
   await expect(admin.cancelSchedule({ key, id: '2' })).rejects.toThrow()
-  await expect(admin.publish({ key, revision: 1, base_id: null, publication_hash: 'a'.repeat(64), submission_id, mode: 'renew', effective_at: null, reason: '更新' })).rejects.toThrow()
+  await expect(admin.publish({ ... editor, key, revision: 1, base_id: null, publication_hash: 'a'.repeat(64), submission_id, mode: 'renew', effective_at: null, reason: '更新' })).rejects.toThrow('unavailable')
   expect(mock.audit).not.toHaveBeenCalled()
 })

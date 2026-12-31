@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
+import { draft_source_format, new_draft_identity } from '@shared/content-draft'
 import { login, ready_to_interact, test } from '../support/e2e-browser'
 import { policy_mutation_input, policy_versions, publish_sample, seed_policy } from '../support/policies'
 
@@ -29,7 +29,7 @@ test('confirmed policy restoration is consumed across reloads and browser histor
     await page.getByRole('button', { name: '恢复为新草稿' }).click()
     await page.locator('.p-confirmpopup-accept-button').click()
   }
-  const lease = (data: LeaseRequest) => page.request.post('/api/trpc/admin.policies.editLease', { data })
+  const lease = (data: LeaseRequest) => page.request.post('/api/trpc/admin.policies.editLease', { data: { ... data, source_format: draft_source_format } })
   await page.goto(edit)
   await ready_to_interact(page)
   await page.getByRole('dialog', { name: '隐私与协议' }).getByRole('button', { name: '我已知悉' }).click()
@@ -95,7 +95,7 @@ test('confirmed policy restoration is consumed across reloads and browser histor
   await expect(page).toHaveURL(detail_url)
   expect(await draft()).toEqual(confirmed)
 
-  const other = { key, page_id: randomUUID(), token: randomUUID() }
+  const other = { key, ... new_draft_identity() }
   const held = await lease(other)
   expect(held.ok()).toBe(true)
   const { epoch, owned } = (await held.json()).result.data
@@ -111,7 +111,7 @@ test('confirmed policy restoration is consumed across reloads and browser histor
   const concurrent = official.source.replace('隔离测试正文', '另一编辑权保存的草稿')
   const saved = await page.request.post('/api/trpc/admin.policies.saveDraft', { data: {
     key, draft_id: confirmed!.id, base_id: official.id, revision: confirmed!.revision, source: concurrent,
-    source_format: 'stml-id', lease: { page_id: other.page_id, token: other.token, epoch },
+    source_format: draft_source_format, lease: { page_id: other.page_id, token: other.token, epoch },
   } })
   expect(saved.ok()).toBe(true)
   expect((await lease({ ... other, release: true })).ok()).toBe(true)

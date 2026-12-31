@@ -11,9 +11,8 @@ import { formatIdReference, parseIdReference } from '@stupig/stml/id-references'
 import { referenceOccurrences } from '@stupig/stml/reference-occurrences'
 import { policy_body_hash } from './content/policy-body-evidence'
 import { historical_reference_bindings, resolve_entry_references, verify_historical_reference } from './content/references/targets.repository'
-import { build_stml_version, read_stml_version } from './content/stml-version'
 import { current_content_version, effective_content_version } from './content/versions/selection'
-import { repair_stml_version } from './content/versions/stml-cache-repair'
+import { load_version_body, read_content_version } from './content/versions/stml-cache-repair'
 
 export type Connection = PoolConnection | typeof db
 export interface Item { key: string, kind: PolicyKind, policy_id: string, entry_id: string }
@@ -40,27 +39,6 @@ export interface Stored extends RowDataPacket, Version {
 
 export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest()
 export const conflict = () => new ApiError(409, '内容或选择已更新，请刷新后重试')
-export async function transaction<T>(run: (c: PoolConnection) => Promise<T>) {
-  const c = await db.getConnection()
-  let safe = false
-  try {
-    await c.beginTransaction()
-    const result = await run(c)
-    await c.commit()
-    safe = true
-    return result
-  }
-  catch (error) {
-    await c.rollback()
-    safe = true
-    throw error
-  }
-  finally {
-    if (safe)
-      c.release()
-    else c.destroy()
-  }
-}
 
 export const policy_entries = 'policies p JOIN content_entries e ON e.id=p.entry_id AND e.kind=\'legal\''
 export async function lock_item(c: PoolConnection, key: string, exclusive = false) {
@@ -117,7 +95,7 @@ export function get_managed_version(key: string, version?: number) {
 }
 
 async function read_version(key: string, version: number | undefined, management: boolean) {
-  return transaction(async (c) => {
+  return read_content_version(async (c) => {
     const latest = await current(c, key)
     const number = version ?? latest?.version
     if (! number)
@@ -128,37 +106,22 @@ async function read_version(key: string, version: number | undefined, management
       throw new ApiError(404, '版本不存在')
     const view = await policy_view(c, row, management)
     const { title, summary, scope, change_summary, id, content_hash, effective_at } = snapshot(row)
-    return { key, kind: row.kind, id, title, description: row.description, summary, scope, change_summary, version: row.version, content_hash, effective_at,
+    const data = { key, kind: row.kind, id, title, description: row.description, summary, scope, change_summary, version: row.version, content_hash, effective_at,
       nodes: view.nodes, directory: view.directory, restored: row.restored ?? undefined, current: latest?.version ?? null, current_title: latest?.title ?? null,
       state: row.cancelled_at ? 'cancelled' as const : row.live ? 'live' as const : 'scheduled' as const }
+    return { data, repair: view.repair }
   })
 }
 
 async function policy_view(c: Connection, row: Stored, management: boolean) {
   if (! row.policy_body_v1)
     throw new ApiError(503, '协议正文暂不可用')
-  let body = row.metadata && read_stml_version(row.ast_public, 'public', row.source_revision, row.parser_version, row.metadata)
-  if (body && policy_body_hash(body.document) !== row.policy_body_v1)
-    body = null
-  if (! body) {
-    const [[original]] = await c.execute<RowDataPacket[]>('SELECT source,source_hash FROM content_versions WHERE id=? AND source_revision=?', [row.id, row.source_revision])
-    if (! original)
-      throw new ApiError(503, '协议正文暂不可用')
-    try {
-      const parsed = parse_stored_policy(original.source, row.kind, row.hash_version)
-      if (policy_body_hash(parsed.document) !== row.policy_body_v1)
-        throw new Error('Policy renderer is incompatible with the published body')
-      const repaired = build_stml_version(original.source, row.source_revision, parsed.document)
-      if (! repaired.ast_public || ! repaired.source_hash.equals(original.source_hash))
-        throw new Error('Invalid policy AST')
-      body = read_stml_version(repaired.ast_public, 'public', row.source_revision, repaired.parser_version, parsed.metadata)
-      if (body)
-        await repair_stml_version(c, repaired, row.id, row.source_revision, row.parser_version, 'ast_public', row.ast_public)
-    }
-    catch {
-      throw new ApiError(503, '协议正文暂不可用')
-    }
-  }
+  const body = await load_version_body(c, {
+    id: row.id, source_revision: row.source_revision, parser_version: row.parser_version,
+    cached: row.ast_public, metadata: row.metadata, visibility: 'public',
+    parse: source => parse_stored_policy(source, row.kind, row.hash_version).document,
+    verify: document => policy_body_hash(document) === row.policy_body_v1,
+  }).catch(() => null)
   if (! body)
     throw new ApiError(503, '协议正文暂不可用')
 
@@ -187,5 +150,5 @@ async function policy_view(c: Connection, row: Stored, management: boolean) {
   })
   if (! view)
     throw new ApiError(503, '协议正文暂不可用')
-  return { nodes: view.nodes, directory: policy_attachment_directory(view.nodes, directory.attachments, directory.folderTargets, directory.members) }
+  return { repair: body.repair, nodes: view.nodes, directory: policy_attachment_directory(view.nodes, directory.attachments, directory.folderTargets, directory.members) }
 }

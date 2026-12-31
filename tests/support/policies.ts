@@ -3,6 +3,7 @@ import type { mine } from '@server/services/policy-decisions.service'
 import type { ResultSetHeader } from 'mysql2/promise'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
+import { draft_source_format, new_draft_identity } from '@shared/content-draft'
 import mysql from 'mysql2/promise'
 import { policy_stml_source } from '../../server/shared/policies'
 import { ready_to_interact } from './e2e-browser'
@@ -56,25 +57,25 @@ export async function open_policy_editor(page: Page, key: string) {
 }
 
 export async function publish_sample(page: Page, key: string, title: string, mode: 'renew' | 'document' | 'keep' = 'renew', base_id: string | null = null) {
-  const base = { key, base_id }
+  const base = { key, base_id, source_format: draft_source_format }
   const text = { title, summary: '浏览器测试样稿，仅用于隔离验证', source: '<p>隔离测试正文</p>', change_summary: '首次发布', scope: { audience: '参与者', fields: '访问记录', purpose: '验证', retention: '测试期间' } }
-  const editor = { key, page_id: randomUUID(), token: randomUUID() }
+  const identity = new_draft_identity()
+  const editor = { key, ... identity, source_format: draft_source_format }
   const ownership = await page.request.post('/api/trpc/admin.policies.editLease', { data: editor })
   expect(ownership.ok()).toBe(true)
   const { owned, epoch } = (await ownership.json()).result.data
   expect(owned).toBe(true)
+  const lease = { ... identity, epoch }
   const save = await page.request.post('/api/trpc/admin.policies.saveDraft', {
-    data: { ... base, revision: 0, source_format: 'stml-id', source: policy_stml_source(text), lease: { page_id: editor.page_id, token: editor.token, epoch } },
+    data: { ... base, revision: 0, source: policy_stml_source(text), lease },
   })
   expect(save.ok()).toBe(true)
   const { id, revision } = (await save.json()).result.data
-  const released = await page.request.post('/api/trpc/admin.policies.editLease', { data: { ... editor, release: true } })
-  expect(released.ok()).toBe(true)
   const preview = await page.request.post('/api/trpc/admin.policies.preview', { data: { ... base, draft_id: id, revision,
     source: policy_stml_source(text), for_publication: true } })
   expect(preview.ok()).toBe(true)
   const { publication_hash } = (await preview.json()).result.data
-  const result = await page.request.post('/api/trpc/admin.policies.publish', { data: { ... base, draft_id: id, revision,
+  const result = await page.request.post('/api/trpc/admin.policies.publish', { data: { ... base, lease, draft_id: id, revision,
     publication_hash, reason: '浏览器测试', mode, effective_at: null, submission_id: randomUUID() } })
   expect(result.ok()).toBe(true)
 }

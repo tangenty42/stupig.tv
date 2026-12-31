@@ -3,8 +3,16 @@
     <MyContentEntryToolbar v-if="! story" />
     <MyLoading :active="! story && story_loading" label="正在加载档案" />
     <template v-if="story">
-      <MyContentStoryVisitors :key="story.id" v-slot="{ total, latest_user, viewed_ago }" :story-id="story.id" :active="story.id === story_id" :initial-total="initial_total">
-        <MyContentEntryHeader :title="story.title" :labels="story.labels" :desc="story.desc" :cover="story.cover" :cover-url="story.cover_url" :cover-image="story.cover_image" :date="format_event_range(story.event_precision, story.event_dates, time_context.timezone)">
+      <MyContentStoryVisitors
+        :key="story.id" v-slot="{ total, latest_user, viewed_ago }"
+        :story-id="story.id" :active="story.id === story_id" :initial-total="initial_total"
+        :navigation-visitors="story.id === requested_id && user?.id === viewer_id ? navigation_visitors : null"
+      >
+        <MyContentEntryHeader
+          :title="story.title" :labels="story.labels" :rating="story_rating_rank(story.labels)" :desc="story.desc"
+          :cover="story.cover" :cover-url="story.cover_url" :cover-image="story.cover_image"
+          :date="format_event_range(story.event_precision, story.event_dates, time_context.timezone)"
+        >
           <template #actions="{ text }">
             <Button v-if="can_manage_stories" size="small" severity="secondary" :text="text" label="编辑" @click="navigateTo(story_edit_path(story.id))">
               <template #icon>
@@ -67,6 +75,7 @@ import { content_name_key } from '@shared/content-reference'
 import { attachment_ancestor_folders } from '@shared/content/attachment-path'
 import { story_edit_path } from '@shared/content/story-path'
 import { has_permission } from '@shared/permissions'
+import { story_rating_rank } from '@shared/types/content'
 import { useAttachmentPanel } from '~/features/content/attachments/panel'
 import { content_browser_navigation } from '~/features/content/browser-navigation'
 import { format_event_range } from '~/features/content/kinds/story/event'
@@ -94,7 +103,14 @@ const attachment_panel = useAttachmentPanel({
   readonly: true,
   interaction: content_browser_navigation,
 })
-const [{ refresh: retry_story }] = await Promise.all([story_detail.ready, attachment_panel.ready])
+// Hydration already has the server snapshot. A new navigation only reads here,
+// leaving the actual visit to the mounted, visible story.
+const requested_id = story_id.value
+const viewer_id = user.value?.id
+const visitor_read = import.meta.client && ! useNuxtApp().isHydrating && viewer_id && requested_id
+  ? useApi().content.get_story_visitors(requested_id).catch(() => null)
+  : null
+const [{ refresh: retry_story }, , navigation_visitors] = await Promise.all([story_detail.ready, attachment_panel.ready, visitor_read])
 const attachment_workspace = attachment_panel.catalog
 useBreadcrumbTitle(() => viewer_story.value?.title)
 const can_manage_stories = computed(() => has_permission(user.value, 'story_access', 'full'))

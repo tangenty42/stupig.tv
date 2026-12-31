@@ -1,7 +1,7 @@
 import type { AppRouter } from '@server/trpc/router'
 import type { PolicyDecision } from '@shared/policies'
 import type { inferRouterOutputs } from '@trpc/server'
-import { sync_resource } from '@shared/types/sync'
+import { policy_directory_resource, sync_resource } from '@shared/types/sync'
 import { get_error_status } from '~/composables/useApi'
 import { random_uuid } from '~/utils/random'
 
@@ -26,7 +26,7 @@ export function useChoices() {
   const failed = ref(snapshot?.failed ?? false)
   const pending = ref(false)
   const toast = useMyToast()
-  const ready = useSyncedData(['policies:all', profile], async () => {
+  const ready = useSyncedData([policy_directory_resource, profile], async () => {
     const result = await policies.mine.query()
     if (result.user_id !== user.value?.id)
       throw new Error('账号已切换')

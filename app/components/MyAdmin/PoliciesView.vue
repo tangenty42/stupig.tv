@@ -138,6 +138,7 @@ import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { has_permission } from '@shared/permissions'
 import { new_policy_stml, policy_publication_reason } from '@shared/policies'
 import { settings } from '@shared/settings'
+import { policy_directory_resource } from '@shared/types/sync'
 import * as z from 'zod'
 import { get_error_status } from '~/composables/useApi'
 import { policy_poll_seconds } from '~/features/account/policies'
@@ -325,7 +326,7 @@ async function run(task: (active: () => boolean) => Promise<void>) {
     await task(() => sequence === id)
   }
   catch (e) {
-    if (id !== sequence)
+    if (id !== sequence || session.report_upgrade(e))
       return
     if ([401, 403].includes(get_error_status(e) ?? 0)) {
       reset()
@@ -346,8 +347,10 @@ async function run(task: (active: () => boolean) => Promise<void>) {
       busy.value = false
   }
 }
+const draft_channel = computed(() => full.value ? (props.surface === 'list' ? list.value : item.value)?.channel ?? null : null)
+const resources = [policy_directory_resource, draft_channel]
 const directory = props.surface === 'list'
-  ? useSyncedData('policies:all', () => api.list.query({ page: requested_page.value! }), list, busy, {
+  ? useSyncedData(resources, () => api.list.query({ page: requested_page.value! }), list, busy, {
       server: false,
       share: false,
       query_key: computed(() => requested_page.value === null ? null : `admin-policies:${requested_page.value}`),
@@ -516,7 +519,7 @@ async function publish(event: FormSubmitEvent) {
   const owner = session.owner()
   if (props.surface !== 'edit' || locking.value || busy.value || ! full.value || ! lease.value || ! draft_id.value || scheduled.value || conflicted.value || publish_blocked.value || ! mode.value || dirty.value || schedule_invalid.value || ! reason.value.trim() || ! publication_hash)
     return
-  const input = { ... base(), lease: undefined, publication_hash, mode: mode.value, reason: reason.value, effective_at: when.value?.toISOString() ?? null }
+  const input = { ... base(), lease: lease.value, publication_hash, mode: mode.value, reason: reason.value, effective_at: when.value?.toISOString() ?? null }
   const path = router.currentRoute.value.path
   const same_editor = () => owner === session.owner() && key.value === input.key && user.value?.id === actor && full.value && router.currentRoute.value.path === path
   let refresh_required = false
@@ -526,8 +529,7 @@ async function publish(event: FormSubmitEvent) {
   await run(async (active) => {
     try {
       const submission_id = submission ||= random_uuid()
-      // Publishing requires a saved revision with no active editor.
-      if (! await session.release_for_publish())
+      if (! await session.prepare_publication(input.lease))
         return
       check_schedule()
       // Attachment changes also queue a metadata refresh. Let the locked
@@ -553,6 +555,7 @@ async function publish(event: FormSubmitEvent) {
     }
     if (! active() || ! same_editor())
       return
+    session.confirm_publication()
     published = true
     close_preview()
     toast.ok(input.effective_at ? '已安排发布' : '已发布')
@@ -568,8 +571,12 @@ async function publish(event: FormSubmitEvent) {
     return
   }
   publishing.value = false
+  if (document.visibilityState !== 'visible') {
+    await refresh_lease('release')
+    return
+  }
   if (! refresh_required || dirty.value) {
-    await refresh_lease()
+    await refresh_lease('check')
     return
   }
   if (refresh_required && key.value === input.key && full.value && user.value?.id === actor) {
@@ -581,9 +588,11 @@ async function publish(event: FormSubmitEvent) {
   }
 }
 function discard(event: Event) {
+  if (! lease.value)
+    return
   const captured = session_key.value
   const serial = session.serial()
-  const input = base()
+  const input = { ... base(), lease: lease.value }
   confirm_require(event, '舍弃当前草稿及本地修改？', async () => {
     if (! full.value || ! lease.value || busy.value || locking.value || conflicted.value
       || session_key.value !== captured || serial !== session.serial() || revision.value !== input.revision || draft_id.value !== input.draft_id) {
@@ -642,27 +651,27 @@ function online() {
   if (document.visibilityState === 'visible')
     void refresh_metadata()
 }
-watch(busy, (pending) => {
-  if (! pending && metadata_pending) {
+watch([busy, stats_pending], ([pending, loading_stats]) => {
+  if (! pending && ! loading_stats && metadata_pending) {
     metadata_pending = false
     void refresh_metadata()
   }
 })
 async function refresh_metadata() {
-  if (busy.value && props.surface === 'edit' && source_ready.value) {
-    metadata_pending = true
-    return
-  }
-  if (busy.value || document.visibilityState !== 'visible')
+  if (! full.value || document.visibilityState !== 'visible')
     return
   if (directory)
     return (await directory).refresh()
-  if (load_failed.value && full.value)
+  if (busy.value || stats_pending.value) {
+    metadata_pending = true
+    return
+  }
+  if (load_failed.value)
     return initialize()
-  if (! key.value || ! source_ready.value || stats_pending.value)
+  if (! key.value || ! source_ready.value)
     return
   if (props.surface === 'edit')
-    return refresh_lease(false, true)
+    return refresh_lease('metadata')
   await run(refresh_detail)
 }
 const due = computed(() => {
@@ -690,19 +699,22 @@ const heartbeat = useIntervalFn(() => {
     void refresh_metadata()
   }
 }, 1000, { immediate: false })
-const sync = useDataSync()
-let unsubscribe: (() => void) | undefined
+if (import.meta.client && ! directory) {
+  // open() owns the first read and lease handoff. As in the story editor,
+  // changing the private channel should only update the subscriptions.
+  void useSyncedData(resources, refresh_metadata, {
+    server: false, immediate: false, share: false, retry_on_error: false,
+    query_key: computed(() => full.value ? `admin-policy:${user.value?.id}:${props.policy_key}` : null),
+  })
+}
 onMounted(() => {
   heartbeat.resume()
-  if (! directory)
-    unsubscribe = sync.subscribe('policies:all', refresh_metadata)
   if (props.surface !== 'edit') {
     document.addEventListener('visibilitychange', online)
     window.addEventListener('online', online)
   }
 })
 onBeforeUnmount(() => {
-  unsubscribe?.()
   document.removeEventListener('visibilitychange', online)
   window.removeEventListener('online', online)
 })

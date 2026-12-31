@@ -1,4 +1,4 @@
-import { draft_upgrade_message, story_draft_format } from '@shared/content-draft'
+import { draft_id, draft_identity, draft_lease, draft_source_format, draft_upgrade_message } from '@shared/content-draft'
 import { upload_part_schema, upload_session_schema } from '@shared/content/attachments/upload'
 import { security_actions } from '@shared/device-observation'
 import { is_valid_permission_grant, normalize_permission_grants } from '@shared/permissions'
@@ -31,31 +31,29 @@ const permission_grant_input = z.object({
   level: z.string(),
 }).refine(grant => is_valid_permission_grant(grant.field, grant.level), '权限项不合法')
 
-const draft_id = z.string().regex(/^[a-f0-9]{32}$/)
-const draft_lease = z.object({ page_id: draft_id, epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), token: z.string().regex(/^[a-f0-9]{64}$/) })
-// Validate the editor contract before a stale save could be mistaken for a heartbeat.
-const draft_request = z.strictObject({
-  source_format: z.custom<typeof story_draft_format>(value => value === story_draft_format, { error: draft_upgrade_message }),
-})
-
-function draft_payload<T extends { source_format: typeof story_draft_format }>({ source_format: _format, ... input }: T) {
+function draft_payload<T extends object>({ source_format: _format, ... input }: T & { source_format?: unknown }) {
   return input
 }
 
+// Validate the editor contract before a stale save could be mistaken for a heartbeat.
+export function draft_request<const Shape extends z.ZodRawShape>(shape: Shape) {
+  return z.strictObject({
+    source_format: z.custom<typeof draft_source_format>(value => value === draft_source_format, { error: draft_upgrade_message }),
+    ... shape,
+  }).transform(draft_payload)
+}
+
 export const draft_schema = {
-  create: draft_request.extend({ request_id: draft_id }).transform(draft_payload),
-  get: draft_request.extend({ id: draft_id.optional(), story_id: z.number().int().positive().optional(), lease: draft_lease.optional() })
-    .refine(value => !! value.id !== !! value.story_id, '必须指定一份草稿')
-    .transform(draft_payload),
-  acquire: draft_request.extend({ id: draft_id, expected_epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), page_id: draft_id, token: z.string().regex(/^[a-f0-9]{64}$/) })
-    .transform(draft_payload),
-  command: draft_request.extend({
+  create: draft_request({ request_id: draft_id }),
+  get: draft_request({ id: draft_id.optional(), story_id: z.number().int().positive().optional(), lease: draft_lease.optional() })
+    .refine(value => !! value.id !== !! value.story_id, '必须指定一份草稿'),
+  acquire: draft_request({ id: draft_id, expected_epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), ... draft_identity.shape }),
+  command: draft_request({
     id: draft_id, lease: draft_lease, seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     kind: z.enum(['sync', 'release', 'publish', 'reset', 'delete']),
     source: z.string().max(settings.app.content.kinds.story.sourceMaxBytes * 2).optional(),
     expected_revision: z.number().int().positive().optional(),
-  }).refine(value => (value.source === undefined || ['sync', 'release'].includes(value.kind)) && (! ['publish', 'reset'].includes(value.kind) || value.expected_revision !== undefined), '草稿命令与正文或确认版本不匹配')
-    .transform(draft_payload),
+  }).refine(value => (value.source === undefined || ['sync', 'release'].includes(value.kind)) && (! ['publish', 'reset'].includes(value.kind) || value.expected_revision !== undefined), '草稿命令与正文或确认版本不匹配'),
 }
 
 export const api_schema = {

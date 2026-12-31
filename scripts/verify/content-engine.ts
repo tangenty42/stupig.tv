@@ -8,7 +8,7 @@ import mysql from 'mysql2/promise'
 import { initialize_cli_environment } from '../../config/lib/environment.mjs'
 import { scan_legacy_story_caches } from '../content/cache-preflight'
 import { run_migrations } from '../migration/local'
-import { draft_actor, save_policy_draft } from './draft-actor'
+import { acquire_policy_lease, draft_actor, save_policy_draft } from './draft-actor'
 
 initialize_cli_environment()
 const config = runtime_config()
@@ -240,7 +240,7 @@ try {
   assert.deepEqual(indexed_files.map(r => r.scheme), ['att', 'att'])
   await assert.rejects(policy.preview({ ... mixed_base, source: mixed_source, for_publication: true }), { statusCode: 400 })
   const draft = await save_policy_draft(actor, { ... mixed_base, source: document })
-  const first_base = { key: 'privacy', revision: draft.revision, draft_id: draft.id, base_id: null }
+  const first_base = { key: 'privacy', lease: await acquire_policy_lease(actor, 'privacy'), revision: draft.revision, draft_id: draft.id, base_id: null }
   const preview = await policy.preview({ ... first_base, source: document, for_publication: true })
   assert.deepEqual(preview.directory.files.map(file => file.name), ['current/folder/fixture.txt'])
   await with_namespace_change(workspace, async (c) => {
@@ -290,7 +290,7 @@ try {
   const second = await save_policy_draft(actor, { key: 'privacy', revision: 0, base_id: published.id, draft_id: null, source: second_source })
   const second_base = { key: 'privacy', revision: second.revision, draft_id: second.id, base_id: published.id }
   const schedule_preview = await policy.preview({ ... second_base, source: second_source, for_publication: true })
-  const scheduled = await policy.publish(actor, { ... second_base, publication_hash: schedule_preview.publication_hash!,
+  const scheduled = await policy.publish(actor, { ... second_base, lease: await acquire_policy_lease(actor, 'privacy'), publication_hash: schedule_preview.publication_hash!,
     mode: 'keep', reason: '验证取消排期', effective_at: new Date(Date.now() + 60 * 60_000).toISOString(), submission_id: randomUUID() })
   const scheduled_asset = { ... legalAsset, id: queued_file.insertId, file_name: 'folder/fixture.txt', version: 'queued', frozen_at_version: 2 }
   await assert.rejects(require_delivery_scope(scheduled_asset, null, 'auto', pool, scheduled.id), { statusCode: 404 })
@@ -377,14 +377,16 @@ try {
   assert.equal(await policy.policy_source_for_editing({ key: 'privacy', id: edited.id }), edited_source)
   assert.deepEqual((await connection.execute('SELECT scheme FROM content_references WHERE version_id=?', [edited.id]))[0], [])
   await assert.rejects(policy.preview({ ... edited_base, source: edited_source, for_publication: false }), { statusCode: 400 })
-  await assert.rejects(policy.publish(actor, { ... edited_base, publication_hash: still_valid.publication_hash!, mode: 'keep',
+  const invalidLease = await acquire_policy_lease(actor, 'privacy')
+  await assert.rejects(policy.publish(actor, { ... edited_base, lease: invalidLease, publication_hash: still_valid.publication_hash!, mode: 'keep',
     reason: '拒绝跨类型引用', effective_at: null, submission_id: randomUUID() }), { statusCode: 400 })
+  await policy.edit_policy_lease(actor, { key: 'privacy', page_id: invalidLease.page_id, token: invalidLease.token, release: true })
   const reuse = policy_stml_source({ ... old, source: `<p>复用旧目录</p><file-card src="att-id://${folder_id}" />` })
   const third = await save_policy_draft(actor, { ... edited_base, source: reuse })
   const thirdBase = { ... pending_base, draft_id: third.id, revision: third.revision }
   const reusePreview = await policy.preview({ ... thirdBase, source: reuse, for_publication: true })
   assert(! ('freezing' in reusePreview))
-  const submission = { ... thirdBase, publication_hash: reusePreview.publication_hash!, mode: 'keep' as const,
+  const submission = { ... thirdBase, lease: await acquire_policy_lease(actor, 'privacy'), publication_hash: reusePreview.publication_hash!, mode: 'keep' as const,
     reason: '只引用旧目录', effective_at: null, submission_id: randomUUID() }
   const [v3, replay] = await Promise.all([policy.publish(actor, submission), policy.publish(actor, submission)])
   assert.equal(v3.version, 3)
@@ -392,7 +394,7 @@ try {
   await assert.rejects(require_delivery_scope(scheduled_asset, null, 'auto', pool, v3.id), { statusCode: 404 })
   assert.deepEqual((await store.get_public('privacy', 3)).directory.files.map(file => file.name), ['v1/folder/fixture.txt'])
   const fourth = await save_policy_draft(actor, { key: 'privacy', base_id: v3.id, revision: 0, draft_id: null, source: reuse })
-  const fourthBase = { key: 'privacy', base_id: v3.id, draft_id: fourth.id, revision: fourth.revision }
+  const fourthBase = { key: 'privacy', lease: await acquire_policy_lease(actor, 'privacy'), base_id: v3.id, draft_id: fourth.id, revision: fourth.revision }
   const beforeEmpty = await policy.preview({ ... fourthBase, source: reuse, for_publication: true })
   await mkdir(- 7, 'current', - 7)
   await assert.rejects(policy.publish(actor, { ... submission, ... fourthBase, submission_id: randomUUID(), publication_hash: beforeEmpty.publication_hash! }), { statusCode: 409 })
@@ -405,6 +407,21 @@ try {
   assert(! finalRows.some(row => row.frozen_at_version === 3))
   assert.equal(finalRows.find(row => row.file_name === 'current')?.frozen_at_version, 4)
   assert.equal((await store.get_public('privacy', 1)).content_hash, policyBody.content_hash)
+  // This fits the legal source limit, but its two serialized trees exceed the shared cache budget.
+  const largePolicy = policy_stml_source({ ... old, source: `<p>${'x<br>'.repeat(22_222)}</p>` })
+  const largeBase = { key: 'privacy', base_id: v4.id, lease: await acquire_policy_lease(actor, 'privacy') }
+  const largeDraft = await policy.save_draft(actor, { ... largeBase, draft_id: null, revision: 0, source: largePolicy })
+  const toPublish = { ... largeBase, draft_id: largeDraft.id, revision: largeDraft.revision }
+  const check = await policy.preview({ ... toPublish, source: largePolicy, for_publication: true })
+  const v5 = await policy.publish(actor, { ... submission, ... toPublish, submission_id: randomUUID(), publication_hash: check.publication_hash! })
+  const [[uncached]] = await connection.execute<RowDataPacket[]>('SELECT source,ast,ast_public FROM content_versions WHERE id=?', [v5.id])
+  assert.equal(uncached?.source, largePolicy)
+  assert.deepEqual([uncached.ast, uncached.ast_public], [null, null])
+  assert.deepEqual((await store.get_public('privacy')).nodes, check.nodes)
+  await connection.execute('UPDATE content_versions SET source=CONCAT(source, CHAR(10)) WHERE id=?', [v5.id])
+  await assert.rejects(store.get_public('privacy'), { statusCode: 503 })
+  await connection.execute(`UPDATE content_versions SET source=?,analysis=JSON_SET(analysis,'$.policy_body_v1',REPEAT('0',64)) WHERE id=?`, [largePolicy, v5.id])
+  await assert.rejects(store.get_public('privacy'), { statusCode: 503 })
   console.log('Unified content upgrade, signing evidence, dual caches, reference identity, frozen folder, schedule cancellation and retirement fencing passed')
 }
 finally {

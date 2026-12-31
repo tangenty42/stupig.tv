@@ -4,10 +4,11 @@ import type { Stored } from './policy-store'
 import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { publish_refresh, sync_resource } from '@server/lib/sync'
+import { transaction } from '@server/lib/transaction'
 import { policy_answer, policy_choice_state, policy_id, policy_key } from '@shared/policies'
 import * as z from 'zod'
 import { execute_action, record_registration_answer } from './actions.service'
-import { active, conflict, current, digest, live_id, lock_item, policy_entries, select_versions, transaction } from './policy-store'
+import { active, conflict, current, digest, live_id, lock_item, policy_entries, select_versions } from './policy-store'
 
 const identity = { user_id: z.number().int().positive(), key: policy_key, submission_id: z.uuidv4() }
 export const withdrawal = z.strictObject({

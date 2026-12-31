@@ -88,10 +88,12 @@ beforeEach(() => {
       return [{ insertId: 2 }]
     if (sql.startsWith('SELECT CAST(e.id AS CHAR)'))
       return [[]]
-    if (sql.includes('FROM content_attachments')) {
+    const by_cover_id = sql.includes('requested.source requested')
+    if (sql.includes('FROM content_attachments') || by_cover_id) {
       if (sql.includes('is_folder = 1'))
         return [[]]
       return [[{ id: 4, entry_id: 1, file_name: 'cover.png', object_key: mocks.cover_key, display_key: mocks.cover_key, fallback_key: 'jpeg',
+        ... (by_cover_id ? { requested: mocks.story.cover, reference_id: '4' } : {}),
         image_revision: 1, image_metadata: { width: 60, height: 40 }, lqip: Buffer.from([255, 216, 255, 217]) }]]
     }
     throw new Error(`Unexpected body query: ${sql}`)
@@ -194,6 +196,17 @@ describe('independent viewer-specific story body', () => {
     expect(body).not.toHaveProperty('cover_label')
     expect(mocks.execute.mock.calls.some(([sql]) => /\bcover_label\b/.test(String(sql)))).toBe(false)
   })
+  it('keeps the attachment cover fragment on the same resolved URL in the list and body', async () => {
+    mocks.story.cover = 'att-id://4'
+    const [plain] = await list_stories()
+    expect(plain?.cover_url).toBeTruthy()
+    mocks.story.cover = 'att-id://4#crop?wide'
+    const [anchored] = await list_stories()
+    const body = await get_story_body(1, null)
+    expect(anchored?.cover_url).toBe(`${plain!.cover_url}#crop?wide`)
+    expect(body?.cover_url).toBe(anchored?.cover_url)
+  })
+
   it('returns only the body projection and a scoped cover lookup, without attachment keys or task resources', async () => {
     mocks.story.ast_public = public_cache(String(mocks.story.source), '7')
     const body = await get_story_body(1, null)

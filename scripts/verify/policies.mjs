@@ -5,7 +5,7 @@ import { policy_stml_source } from '@shared/policies'
 import mysql from 'mysql2/promise'
 import { initialize_cli_environment } from '../../config/lib/environment.mjs'
 import { run_migrations } from '../migration/local'
-import { draft_actor, save_policy_draft } from './draft-actor'
+import { acquire_policy_lease, draft_actor, save_policy_draft } from './draft-actor'
 
 initialize_cli_environment()
 const config = runtime_config()
@@ -89,10 +89,31 @@ try {
   }
   const visits = await import('@server/services/content/kinds/story/story-visits.service')
   const { sweep_policies } = await import('@server/services/policy-maintenance.service')
+  async function notifications(resource = 'policies:all') {
+    const [[row]] = await c.execute('SELECT COUNT(*) n FROM content_sync_outbox WHERE resource=?', [resource])
+    return Number(row.n)
+  }
+  async function notified(id) {
+    const [[row]] = await c.execute('SELECT notified_at FROM policy_version_settings WHERE version_id=?', [id])
+    return row.notified_at
+  }
+  async function reject_directory_event(operation) {
+    await c.query(`CREATE TRIGGER qa_reject_directory BEFORE INSERT ON content_sync_outbox FOR EACH ROW
+      BEGIN IF NEW.resource='policies:all' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='qa directory unavailable'; END IF; END`)
+    try {
+      await assert.rejects(operation, /qa directory unavailable/)
+    }
+    finally {
+      await c.query('DROP TRIGGER qa_reject_directory')
+    }
+  }
   const text = { title: '隔离样稿', summary: '仅测试', source: '<p>请阅读</p>', scope: { audience: '本人', purpose: '测试', fields: '参与', retention: '会话' } }
   assert.deepEqual(await pub.directory(), [])
   await assert.rejects(d.check_terms({}), { statusCode: 503 })
   async function publish(key, mode = 'renew', effective_at = null, body = text) {
+    const before = await notifications()
+    const { channel, entry_id } = await a.get_policy_item(key)
+    const draft_events = await notifications(channel)
     const base_id = (await pub.current(pool, key))?.id ?? null
     const input = { key, base_id, source: policy_stml_source(body), revision: 0 }
     const { revision, id } = await save_policy_draft(actor, { ... input, draft_id: null })
@@ -101,9 +122,28 @@ try {
     assert.equal(preview.has_base, base_id !== null)
     assert(! ('base' in preview))
     const { publication_hash } = preview
-    const cmd = { key, base_id, draft_id: id, mode, effective_at, revision, publication_hash, submission_id: randomUUID(), reason: '测试' }
+    const lease = await acquire_policy_lease(actor, key)
+    const cmd = { key, lease, base_id, draft_id: id, mode, effective_at, revision, publication_hash, submission_id: randomUUID(), reason: '测试' }
+    assert.equal(await notifications(), before)
+    assert((await notifications(channel)) > draft_events)
+    const attachments = `content_attachments:${entry_id}`
+    const changed = await notifications(attachments)
+    if (key === 'terms' && ! base_id) {
+      assert(! a.publish_input.safeParse({ ... cmd, lease: undefined }).success)
+      await assert.rejects(a.publish(actor, { ... cmd, lease: { ... lease, epoch: lease.epoch + 1 } }), { statusCode: 409 })
+      await reject_directory_event(() => a.publish(actor, cmd))
+      assert.equal(await notifications(attachments), changed)
+      assert.equal((await a.versions(key)).find(row => ! row.version)?.id, id)
+    }
+    const notifications_before_publish = await notifications(channel)
     const result = await a.publish(actor, cmd)
+    const [[editor]] = await c.execute('SELECT lease_until FROM content_story_drafts WHERE entry_id=?', [entry_id])
+    assert.equal(editor.lease_until, null)
     assert.deepEqual(await a.publish(actor, cmd), result)
+    assert.equal(await notifications(channel), notifications_before_publish + 1)
+    assert.equal(await notifications(), before + 1)
+    assert.equal(await notifications(attachments), changed + 1)
+    assert.equal((await notified(result.id)) === null, !! effective_at)
     return result
   }
   for (const key of ['terms', 'privacy', 'presence', 'story_visits', 'cookies']) await publish(key, key === 'cookies' ? 'document' : 'renew')
@@ -345,7 +385,11 @@ try {
   assert.equal((await pub.get_managed_version('presence', schedule.version)).state, 'scheduled')
   assert.equal((await a.versions('presence')).find(row => ! row.version).restored_id, schedule.id)
   assert.equal((await pub.public_versions('presence')).length, 1)
+  const before_cancel = await notifications()
+  await reject_directory_event(() => a.cancel(actor, 'presence', schedule.id))
+  assert.equal((await pub.get_managed_version('presence', schedule.version)).state, 'scheduled')
   await a.cancel(actor, 'presence', schedule.id)
+  assert.equal(await notifications(), before_cancel + 1)
   const cancelledSource = await a.policy_source_for_editing(origin)
   assert.equal(cancelledSource, source)
   const cancelledDraft = await save_policy_draft(actor, { key: origin.key, base_id: presence.id, draft_id: saved.id, revision: scheduledDraft.revision,
@@ -359,7 +403,7 @@ try {
   const changes = { key: 'presence', base_id: presence.id, draft_id: saved.id, revision: cancelledDraft.revision, source: policy_stml_source(changed) }
   const { revision } = await save_policy_draft(actor, changes)
   const { publication_hash } = await a.preview({ ... changes, revision, for_publication: true })
-  const command = { key: 'presence', base_id: presence.id, draft_id: saved.id, revision, publication_hash, mode: 'keep', reason: '范围测试', submission_id: randomUUID(), effective_at: new Date(Date.now() + 3600000).toISOString() }
+  const command = { key: 'presence', lease: await acquire_policy_lease(actor, 'presence'), base_id: presence.id, draft_id: saved.id, revision, publication_hash, mode: 'keep', reason: '范围测试', submission_id: randomUUID(), effective_at: new Date(Date.now() + 3600000).toISOString() }
   await assert.rejects(a.publish(actor, command), { statusCode: 400 })
   await d.decide_policy(2, await input(2, 'presence', 'declined'))
   const due = await a.publish(actor, { ... command, mode: 'renew' })
@@ -368,6 +412,14 @@ try {
   const [[renewal]] = await c.execute('SELECT confirmation_epoch FROM policy_version_settings WHERE version_id=?', [due.id])
   assert.equal(renewal.confirmation_epoch, 2)
   await c.execute('UPDATE content_versions SET effective_at=UTC_TIMESTAMP(3) WHERE id=?', [due.id])
+  const before_effective = await notifications()
+  await reject_directory_event(() => sweep_policies(new AbortController().signal))
+  assert.equal(await notified(due.id), null)
+  assert.equal(await notifications(), before_effective)
+  await Promise.all([1, 2].map(() => sweep_policies(new AbortController().signal)))
+  assert(await notified(due.id))
+  assert.equal(await notified(schedule.id), null)
+  assert.equal(await notifications(), before_effective + 1)
   assert.equal((await item(1, 'presence')).valid, false)
   await d.decide_policy(1, await withdraw(1, 'presence'))
   assert.equal((await item(1, 'presence')).answer, 'withdrawn')

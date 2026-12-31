@@ -60,6 +60,8 @@ it('renders the pinned pill before ordinary labels and shows the public count on
   expect(card.get('.story-card-title').text()).toBe('A')
   expect(card.get('.story-views [data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('浏览量17')
   expect(card.find('button').exists()).toBe(false)
+  expect(card.find('.story-watermark').exists()).toBe(false)
+  expect(page.get('.story-card[href="/story/2"] .story-watermark-mask').attributes('style')).toContain('/imgs/ratings/1.svg')
   expect(page.get('.story-card[href="/story/2"]').get('[data-icon="lucide:eye"]').element.parentElement?.textContent).toBe('浏览量0')
 })
 
@@ -176,7 +178,7 @@ it('passes list cover geometry and LQIP to the shared frame and switches to its 
     cover_image: { width: 480, height: 240, revision: 1, lqip: 'data:image/jpeg;base64,/9j/2Q==', has_original: false },
   }
   override_stories_query.mockReturnValueOnce({
-    stories: ref([story]),
+    stories: ref(stories.map(item => ({ ... item, cover: story.cover, cover_url: story.cover_url, cover_image: story.cover_image }))),
     loading: ref(false),
     ready: Promise.resolve({ refresh: async () => {} }),
   })
@@ -189,7 +191,10 @@ it('passes list cover geometry and LQIP to the shared frame and switches to its 
   wrappers.push(page)
 
   const frames = page.findAll<HTMLElement>('.story-card .img-frame')
-  expect(frames).toHaveLength(1)
+  expect(frames).toHaveLength(3)
+  const covers = [1, 2, 3].map(id => page.get(`.story-card[href="/story/${id}"] img`))
+  expect(covers.map(image => image.attributes('loading'))).toEqual(['eager', 'eager', 'lazy'])
+  expect(covers.map(image => image.attributes('fetchpriority'))).toEqual(['high', undefined, undefined])
   for (const frame of frames) {
     expect(frame.attributes('data-image-sized')).toBeDefined()
     expect(frame.attributes('data-lqip')).toBeDefined()
@@ -227,6 +232,35 @@ it('shows undated stories first within each pin group in time order and omits th
 })
 
 const calendar_stories = [... stories, { ... stories[1]!, id: 4, event_dates: [] }]
+
+it('keeps the same underline across weeks and highlights every segment on hover or focus', async () => {
+  const calendar = await mountSuspended(Calendar, {
+    props: { stories: calendar_stories, initial_month: '2026-10' },
+    global: { stubs: { MyIcon: true } },
+  })
+  wrappers.push(calendar)
+  const links = calendar.findAll('a[href="/story/2"]')
+  expect(links.length).toBeGreaterThan(1)
+  const lines = links.map(link => link.get('span[aria-hidden="true"]'))
+  expect(links.every(link => link.classes().includes('text-sky-500'))).toBe(true)
+  for (const line of lines) {
+    expect(line.classes()).toEqual(expect.arrayContaining(['bottom-0', 'h-0.5', 'bg-current']))
+    expect(line.classes().some(name => name.startsWith('rounded'))).toBe(false)
+  }
+  expect(lines[0]!.classes()).not.toContain('continues-left')
+  expect(lines.slice(1).every(line => line.classes().includes('continues-left'))).toBe(true)
+  expect(lines.at(- 1)!.classes()).toContain('continues-right')
+  await links[0]!.trigger('mouseenter')
+  expect(lines.every(line => line.classes().includes('h-1'))).toBe(true)
+  await links[0]!.trigger('mouseleave')
+  expect(lines.every(line => line.classes().includes('h-0.5'))).toBe(true)
+  await links[1]!.trigger('focus')
+  expect(lines.every(line => line.classes().includes('h-1'))).toBe(true)
+  await links[1]!.trigger('blur')
+  await calendar.setProps({ highlight_id: 2 })
+  expect(links.every(link => link.classes().includes('text-sky-500'))).toBe(true)
+  expect(lines.every(line => line.classes().includes('h-0.5'))).toBe(true)
+})
 
 it.each([
   { props: { stories: calendar_stories }, months: [12, 11, 10, 9], direction: '上个月', other: '下个月' },

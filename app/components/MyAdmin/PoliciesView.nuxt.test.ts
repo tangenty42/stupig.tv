@@ -1,5 +1,7 @@
 import type { RestoreIntent } from '~/features/content/kinds/legal/draft'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { DraftUpgradeError } from '@shared/content-draft'
+import { settings } from '@shared/settings'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -19,7 +21,7 @@ const api = vi.hoisted(() => ({
   cancelSchedule: { mutate: vi.fn() },
   versions: { query: vi.fn() },
   overview: { query: vi.fn() },
-  item: { query: vi.fn().mockResolvedValue({ kind: 'notice', title: '告知', entry_id: '1' }) },
+  item: { query: vi.fn().mockResolvedValue({ kind: 'notice', title: '告知', entry_id: '1', channel: 'content_draft:legal/v1.opaque' }) },
   preview: { mutate: vi.fn().mockResolvedValue({ metadata: { title: '新版' }, publication_hash: 'hash' }) },
   stats: { query: vi.fn(({ version }) => Promise.resolve({ confirmed: version === 1 ? 9 : 3, total: 10, declined: 0, withdrawn: 0, at: '2026-12-01T00:00:00Z' })) },
   publish: { mutate: vi.fn() },
@@ -42,6 +44,7 @@ mockNuxtImport('useMyToast', () => () => ({ error: toast_error, ok: toast_ok }))
 const confirm_require = vi.hoisted(() => vi.fn<(_event: Event, _message: string, accept: () => Promise<void>) => void>())
 mockNuxtImport('useMyConfirm', () => () => ({ confirm_require }))
 
+const { saveThrottleMs, keepaliveIntervalMs } = settings.app.content.draft
 const format_for_save = vi.fn()
 const ctrlS = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
 const wrappers: { unmount: () => void }[] = []
@@ -56,7 +59,7 @@ afterEach(async () => {
 })
 
 function overview(versions: unknown[], kind = 'notice', currentStats: object | null = { confirmed: 3, total: 10, at: '2026-12-01T00:00:00Z' }) {
-  return { item: { kind, title: '告知', entry_id: '1' }, versions, currentStats }
+  return { item: { kind, title: '告知', entry_id: '1', channel: 'content_draft:legal/v1.opaque' }, versions, currentStats }
 }
 
 async function open(surface: 'edit' | 'detail' | 'list', base_id: string | null = '2', editor_ready = true) {
@@ -202,6 +205,71 @@ it('recovers the directory on a policy event without a retry action', async () =
   await flushPromises()
   expect(wrapper.text()).toContain('暂无协议事项')
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('refreshes the draft badge on a private directory notice and unsubscribes on permission loss', async () => {
+  const channel = 'content_drafts:legal/v1.directory'
+  const page = { pagination: { page: 1, page_size: 20, total: 1 }, channel }
+  const item = { key: 'privacy', kind: 'notice', title: '告知', version: 2 }
+  api.list.query.mockResolvedValueOnce({ ... page, items: [{ ... item, editing: false }] })
+    .mockResolvedValueOnce({ ... page, items: [{ ... item, editing: true }] })
+  const wrapper = await open('list')
+  expect(wrapper.text()).not.toContain('有草稿')
+  const index = sync.subscribe.mock.calls.findIndex(([resource]) => resource === channel)
+  expect(index).toBeGreaterThanOrEqual(0)
+  await sync.subscribe.mock.calls[index]![1]()
+  await flushPromises()
+  expect(wrapper.text()).toContain('有草稿')
+  try {
+    viewer.value = { ... viewer.value, is_admin: false }
+    await flushPromises()
+    expect(sync.subscribe.mock.results[index]!.value).toHaveBeenCalledOnce()
+    expect(wrapper.text()).not.toContain('有草稿')
+  }
+  finally {
+    wrapper.unmount()
+    viewer.value = { ... viewer.value, is_admin: true }
+  }
+})
+
+it('picks up a new draft from a private notice received while the version list is being refreshed', async () => {
+  const wrapper = await open('detail')
+  const pending = Promise.withResolvers<ReturnType<typeof overview>>()
+  api.overview.query.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(overview([
+    { id: '8', title: '外部新建的草稿', version: null, revision: 1, source: '外部正文', base_id: null },
+  ]))
+  const refresh = sync.subscribe.mock.calls.find(([resource]) => resource === 'content_draft:legal/v1.opaque')![1]
+  const first = refresh()
+  const next = refresh()
+  pending.resolve(overview([]))
+  await Promise.all([first, next])
+  await flushPromises()
+  expect(api.overview.query).toHaveBeenCalledTimes(3)
+  expect(wrapper.get('a[href="/legal/privacy/edit"]').text()).toContain('外部新建的草稿')
+})
+
+it('follows remote edits on a private draft notification without overwriting unconfirmed typing', async () => {
+  const wrapper = await open('edit')
+  const index = sync.subscribe.mock.calls.findIndex(([resource]) => resource === 'content_draft:legal/v1.opaque')
+  const refresh = sync.subscribe.mock.calls[index]![1]
+  const remote = (revision: number, source: string) => [
+    { id: '2', version: 2, live: true, source: '新生效正文' },
+    { id: '3', version: null, revision, base_id: '2', source },
+  ]
+  api.versions.query.mockResolvedValueOnce(remote(4, '其他页面已保存'))
+  await refresh()
+  await flushPromises()
+  const input = wrapper.get<HTMLInputElement>('input[data-editor]')
+  expect(input.element.value).toBe('其他页面已保存')
+  await input.setValue('本地尚未保存')
+  api.versions.query.mockResolvedValueOnce(remote(5, '其他页面又改了'))
+  await refresh()
+  await flushPromises()
+  expect(input.element.value).toBe('本地尚未保存')
+  expect(wrapper.text()).toContain('其他页面又改了')
+  expect(api.saveDraft.mutate).not.toHaveBeenCalled()
+  wrapper.unmount()
+  expect(sync.subscribe.mock.results[index]!.value).toHaveBeenCalledOnce()
 })
 
 it('refreshes again when a policy event arrives during the initial request', async () => {
@@ -353,16 +421,50 @@ it.each([false, true])('restores a scheduled version into the draft (cancelled: 
   ]
   api.versions.query.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows)
   api.authoredSource.query.mockResolvedValueOnce('排期版本')
+  api.saveDraft.mutate.mockResolvedValueOnce({ id: '44', revision: 4 })
   const wrapper = await open('edit')
   expect(api.authoredSource.query).toHaveBeenCalledWith({ key: 'privacy', id: '43' })
   expect(wrapper.get<HTMLInputElement>('input[data-editor]').element.value).toBe('排期版本')
-  api.saveDraft.mutate.mockResolvedValueOnce({ id: '44', revision: 4 })
   format_for_save.mockClear()
   ctrlS()
   await flushPromises()
   expect(format_for_save).toHaveBeenCalledOnce()
   expect(api.saveDraft.mutate.mock.calls[0]![0]).toMatchObject({ restored_from: '43', base_id: '2', source: '排期版本' })
   expect(api.cancelSchedule.mutate).not.toHaveBeenCalled()
+})
+
+it.each(['open', 'save', 'publish'])('stops retrying an outdated policy editor on %s and preserves its text', async (phase) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  try {
+    const error = new DraftUpgradeError()
+    if (phase === 'open')
+      api.editLease.mutate.mockRejectedValueOnce(error)
+    const wrapper = phase === 'publish' ? (await prepare_publication()).wrapper : await open('edit')
+    const input = wrapper.get<HTMLInputElement>('input[data-editor]')
+    const original = input.element.value
+    if (phase === 'save') {
+      api.saveDraft.mutate.mockRejectedValueOnce(error)
+      await input.setValue('尚未确认的源码')
+      ctrlS()
+    }
+    if (phase === 'publish') {
+      api.publish.mutate.mockRejectedValueOnce(error)
+      await wrapper.get('aside form').trigger('submit')
+    }
+    await flushPromises()
+    expect(input.element.readOnly).toBe(true)
+    expect(wrapper.get('[aria-label="草稿操作"]').text()).toContain(error.notice(phase === 'save'))
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(3 * keepaliveIntervalMs)
+    expect(api.editLease.mutate).toHaveBeenCalledOnce()
+    expect(api.saveDraft.mutate).toHaveBeenCalledTimes(phase === 'save' ? 1 : 0)
+    expect(api.publish.mutate).toHaveBeenCalledTimes(phase === 'publish' ? 1 : 0)
+    expect(input.element.value).toBe(phase === 'save' ? '尚未确认的源码' : original)
+    expect(toast_error).not.toHaveBeenCalled()
+  }
+  finally {
+    vi.useRealTimers()
+  }
 })
 
 it('shows only the status bar while another editor holds the lease', async () => {
@@ -373,6 +475,29 @@ it('shows only the status bar while another editor holds the lease', async () =>
   expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
   expect(status.find('button').exists()).toBe(false)
   expect(api.saveDraft.mutate).not.toHaveBeenCalled()
+})
+
+it('reads a release notification without competing with publication or cancelling the normal handoff', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    api.editLease.mutate.mockResolvedValueOnce({ owned: false, epoch: 1 }).mockResolvedValueOnce({ owned: true, epoch: 2 })
+    const wrapper = await open('edit')
+    const input = wrapper.get<HTMLInputElement>('input[data-editor]')
+    const refresh = sync.subscribe.mock.calls.find(([resource]) => resource === 'content_draft:legal/v1.opaque')![1]
+    api.versions.query.mockResolvedValue([{ id: '2', version: 2, live: true }, { id: '3', revision: 4, base_id: '2', source: '发布前保存' }])
+    await refresh()
+    await flushPromises()
+    expect(input.element.value).toBe('发布前保存')
+    expect(input.element.readOnly).toBe(true)
+    expect(api.editLease.mutate).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(api.editLease.mutate).toHaveBeenCalledTimes(2)
+    expect(input.element.readOnly).toBe(false)
+  }
+  finally {
+    vi.useRealTimers()
+  }
 })
 
 it('retries a close handoff once and reads the latest draft before enabling edits', async () => {
@@ -411,7 +536,7 @@ it.each(['cancel', 'error'])('stops renewals during navigation and resumes after
   const router = wrapper.vm.$router
   const stop = router.beforeResolve(async () => {
     expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, true])
-    await vi.advanceTimersByTimeAsync(9000)
+    await vi.advanceTimersByTimeAsync(keepaliveIntervalMs + 1000)
     window.dispatchEvent(new Event('online'))
     await flushPromises()
     expect(api.editLease.mutate).toHaveBeenCalledTimes(2)
@@ -536,7 +661,7 @@ it('waits for the editor before saving an intentional empty draft', async () => 
 })
 
 it.each(['automatic', 'manual'])('confirms an invalid reference on %s save and only blocks publication', async (mode) => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const wrapper = await open('edit')
     const source = '<content-card src="legal://privacy/" />'
@@ -547,7 +672,7 @@ it.each(['automatic', 'manual'])('confirms an invalid reference on %s save and o
     if (mode === 'manual')
       ctrlS()
     else
-      await vi.advanceTimersByTimeAsync(900)
+      await vi.advanceTimersByTimeAsync(saveThrottleMs)
     await flushPromises()
     expect(api.saveDraft.mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ source, revision: 3 }))
     expect(wrapper.get('[role="status"]').text()).toBe('草稿已保存，尚未发布')
@@ -566,7 +691,7 @@ it.each(['automatic', 'manual'])('confirms an invalid reference on %s save and o
 })
 
 it('shows autosave diagnostics in the editor without a duplicate toast', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const wrapper = await open('edit')
     const source = '<file-card src="att-id://42" />'
@@ -576,7 +701,7 @@ it('shows autosave diagnostics in the editor without a duplicate toast', async (
     const input = wrapper.get('input[data-editor]')
     await input.setValue(source)
     wrapper.getComponent({ name: 'MyContentStmlEditor' }).vm.$emit('references', { source, text: source, problem: null, targets: [] })
-    await vi.advanceTimersByTimeAsync(900)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs)
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
     expect(input.attributes('data-message')).toBe(message)
     expect(input.attributes('data-from')).toBe(String(from))
@@ -882,21 +1007,23 @@ async function prepare_publication() {
   return { wrapper, button }
 }
 
-it.each(['offline', 'conflict', 'published'])('releases the editor and handles publication outcome %s', async (outcome) => {
+it.each(['offline', 'conflict', 'published'])('submits the held lease without a separate release and handles publication outcome %s', async (outcome) => {
   const { wrapper, button } = await prepare_publication()
   const replace = vi.spyOn(wrapper.vm.$router, 'replace').mockResolvedValue(undefined)
   if (outcome !== 'published')
     api.publish.mutate.mockRejectedValueOnce({ status: outcome === 'conflict' ? 409 : 500 })
   await wrapper.get('aside form').trigger('submit')
   await flushPromises()
-  expect(api.publish.mutate).toHaveBeenCalledWith(expect.objectContaining({ mode: 'renew' }))
-  expect(api.editLease.mutate.mock.calls.map(call => call[0].release)).toEqual(outcome === 'published' ? [false, true] : [false, true, false])
-  expect(api.publish.mutate.mock.invocationCallOrder[0]).toBeGreaterThan(api.editLease.mutate.mock.invocationCallOrder[1]!)
+  const { page_id, token } = api.editLease.mutate.mock.calls[0]![0]
+  expect(api.publish.mutate).toHaveBeenCalledWith(expect.objectContaining({ mode: 'renew', lease: { page_id, token, epoch: 1 } }))
+  expect(api.editLease.mutate.mock.calls.map(call => call[0].release)).toEqual(outcome === 'published' ? [false] : [false, false])
+  expect(api.publish.mutate.mock.invocationCallOrder[0]).toBeGreaterThan(api.editLease.mutate.mock.invocationCallOrder[0]!)
   if (outcome === 'published') {
     expect(replace).toHaveBeenCalledWith('/legal/privacy')
     return
   }
-  expect(api.publish.mutate.mock.invocationCallOrder[0]).toBeLessThan(api.editLease.mutate.mock.invocationCallOrder[2]!)
+  expect(api.publish.mutate.mock.invocationCallOrder[0]).toBeLessThan(api.editLease.mutate.mock.invocationCallOrder[1]!)
+  expect(wrapper.get<HTMLInputElement>('input[data-editor]').element.readOnly).toBe(false)
   if (outcome === 'conflict') {
     expect(button('确认发布')).toBeUndefined()
     await button('发布').trigger('click')
@@ -922,13 +1049,13 @@ it.each(['cancel', 'error'])('reopens the published policy without replaying the
     api.versions.query.mockResolvedValue([{ id: '3', version: 3, revision: 3, live: true }])
     api.authoredSource.query.mockResolvedValue('发布后的正文')
     await wrapper.get('aside form').trigger('submit')
-    await vi.waitFor(() => expect(api.editLease.mutate).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(api.editLease.mutate).toHaveBeenCalledTimes(2))
     expect(api.publish.mutate).toHaveBeenCalledOnce()
     expect(toast_ok).toHaveBeenCalledExactlyOnceWith('已发布')
     if (outcome === 'error')
       expect(toast_error).toHaveBeenCalledExactlyOnceWith(error)
     expect(button('确认发布')).toBeUndefined()
-    expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, true, false])
+    expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, false])
     const input = wrapper.get<HTMLInputElement>('input[data-editor]')
     expect(input.element.value).toBe('发布后的正文')
     expect(input.element.readOnly).toBe(false)
@@ -955,7 +1082,7 @@ it('ignores a late navigation failure after another account has opened the edito
     await flushPromises()
     expect(toast_error).not.toHaveBeenCalled()
     expect(wrapper.get<HTMLInputElement>('input[data-editor]').element.value).toBe('新账号未保存的输入')
-    expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, true, false])
+    expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, false])
   }
   finally {
     viewer.value = { ... viewer.value, id: 7 }
@@ -990,7 +1117,9 @@ it('retries a failed lease identity and publishes without native randomUUID', as
     window.dispatchEvent(new Event('online'))
     await flushPromises()
     const uuid = expect.stringMatching(/^[a-f0-9-]{36}$/u)
-    expect(api.editLease.mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ release: false, page_id: uuid, token: uuid }))
+    expect(api.editLease.mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      release: false, page_id: expect.stringMatching(/^[a-f0-9]{32}$/u), token: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    }))
     const button = wrapper.findAll('button').find(el => el.text() === '发布')!
     await button.trigger('click')
     await flushPromises()
@@ -1214,6 +1343,32 @@ it.each(['unchanged', 'diverged', 'skipped'] as const)('checks an unknown save b
   expect(api.saveDraft.mutate).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'B', revision: state === 'unchanged' ? 3 : 5 }))
 })
 
+it('sends the pagehide release before a pending renewal completes and ignores its late receipt', async () => {
+  const wrapper = await open('edit')
+  const input = wrapper.get<HTMLInputElement>('input[data-editor]')
+  const renewal = Promise.withResolvers<unknown>()
+  api.editLease.mutate.mockReturnValueOnce(renewal.promise).mockResolvedValueOnce({ owned: false, epoch: 1 })
+  const refresh = sync.subscribe.mock.calls.find(([resource]) => resource === 'content_draft:legal/v1.opaque')![1]
+  const pending = refresh()
+  await flushPromises()
+  expect(api.editLease.mutate).toHaveBeenCalledTimes(2)
+  window.dispatchEvent(new Event('pagehide'))
+  await flushPromises()
+  expect(api.editLease.mutate.mock.calls.map(([request]) => request.release)).toEqual([false, false, true])
+  expect(api.editLease.mutate.mock.calls[1]![0]).toMatchObject({ renew_epoch: 1 })
+  expect(api.editLease.mutate.mock.calls[2]![0]).toEqual({ ... api.editLease.mutate.mock.calls[0]![0], release: true })
+  // Another tab acquired the lease while this page was hidden.
+  api.editLease.mutate.mockResolvedValueOnce({ owned: false, epoch: 2 })
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(api.editLease.mutate).toHaveBeenCalledTimes(4)
+  expect(api.editLease.mutate.mock.calls[3]![0]).not.toHaveProperty('renew_epoch')
+  renewal.resolve({ owned: true, epoch: 1 })
+  await pending
+  await flushPromises()
+  expect(input.element.readOnly).toBe(true)
+})
+
 it('serializes a late release with a fast return and ignores duplicate pagehide', async () => {
   const wrapper = await open('edit')
   const pending = Promise.withResolvers<unknown>()
@@ -1231,45 +1386,67 @@ it('serializes a late release with a fast return and ignores duplicate pagehide'
   expect(wrapper.get<HTMLInputElement>('input[data-editor]').element.readOnly).toBe(true)
 })
 
-it('invalidates the publication preview if text changes while releasing', async () => {
-  const wrapper = await open('edit')
-  const button = (name: string) => wrapper.findAll('button').find(el => el.text() === name)!
-  await button('发布').trigger('click')
-  await flushPromises()
-  await wrapper.get('textarea').setValue('修订')
-  const pending = Promise.withResolvers<unknown>()
-  api.editLease.mutate.mockReturnValueOnce(pending.promise)
-  await wrapper.get('aside form').trigger('submit')
-  await flushPromises()
-  expect(api.editLease.mutate).toHaveBeenLastCalledWith(expect.objectContaining({ release: true }))
-  await wrapper.get('input[data-editor]').setValue('新输入')
-  pending.resolve({ owned: false, epoch: 1 })
-  await flushPromises()
-  expect(api.publish.mutate).not.toHaveBeenCalled()
+it('invalidates the publication preview if text changes during an in-flight renewal', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const { wrapper } = await prepare_publication()
+    const pending = Promise.withResolvers<unknown>()
+    api.editLease.mutate.mockReturnValueOnce(pending.promise)
+    await vi.advanceTimersByTimeAsync(keepaliveIntervalMs)
+    await wrapper.get('aside form').trigger('submit')
+    await flushPromises()
+    expect(api.editLease.mutate).toHaveBeenLastCalledWith(expect.objectContaining({ release: false }))
+    await wrapper.get('input[data-editor]').setValue('新输入')
+    pending.resolve({ owned: true, epoch: 1 })
+    await flushPromises()
+    expect(api.publish.mutate).not.toHaveBeenCalled()
+  }
+  finally {
+    vi.useRealTimers()
+  }
 })
 
-it('renews independently of continuous typing, suppresses rejected input and resumes after repair', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+it('saves the latest source during continuous typing and renews on the shared keepalive interval', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const wrapper = await open('edit')
     const input = wrapper.get('input[data-editor]')
-    for (let i = 0; i < 10; i ++) {
+    api.saveDraft.mutate.mockImplementation(async ({ revision }) => ({ id: '3', revision: revision + 1 }))
+    await input.setValue('第一稿')
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 1; i <= 4; i ++) {
       await input.setValue(String(i))
-      await vi.advanceTimersByTimeAsync(800)
+      await vi.advanceTimersByTimeAsync(saveThrottleMs / 4)
     }
+    expect(api.saveDraft.mutate.mock.calls.map(([request]) => request.source)).toEqual(['第一稿', '4'])
+    await vi.advanceTimersByTimeAsync(keepaliveIntervalMs - saveThrottleMs - 1)
+    expect(api.editLease.mutate).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
     expect(api.editLease.mutate).toHaveBeenCalledTimes(2)
-    expect(api.saveDraft.mutate).not.toHaveBeenCalled()
+    expect(api.saveDraft.mutate).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('suppresses rejected input and resumes after repair', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  try {
+    const wrapper = await open('edit')
+    const input = wrapper.get('input[data-editor]')
     api.saveDraft.mutate.mockRejectedValueOnce({ status: 422 })
-    await vi.advanceTimersByTimeAsync(100)
+    await input.setValue('被拒绝的输入')
+    await vi.advanceTimersByTimeAsync(0)
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
     expect(toast_error).toHaveBeenCalledWith({ status: 422 })
     window.dispatchEvent(new Event('online'))
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs * 2)
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
     api.saveDraft.mutate.mockResolvedValueOnce({ id: '3', revision: 4 })
     await input.setValue('修复')
-    await vi.advanceTimersByTimeAsync(900)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs)
     expect(api.saveDraft.mutate).toHaveBeenCalledTimes(2)
   }
   finally {
@@ -1346,7 +1523,7 @@ it('reloads the editor after discard if navigation is blocked', async () => {
 })
 
 it('does not accept a skipped revision as the receipt for the very first save', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const live = { id: '2', version: 2, revision: 2, live: true }
     api.versions.query.mockResolvedValueOnce([live]).mockResolvedValueOnce([live])
@@ -1368,7 +1545,7 @@ it('does not accept a skipped revision as the receipt for the very first save', 
     await flushPromises()
     expect(input.element.value).toBe('C')
     api.saveDraft.mutate.mockResolvedValueOnce({ id: '4', revision: 6 })
-    await vi.advanceTimersByTimeAsync(950)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs)
     expect(api.saveDraft.mutate.mock.calls.map(([v]) => [v.source, v.draft_id, v.revision])).toEqual([['B', null, 0]])
     expect(wrapper.find('[aria-label="采用最新修订号并保留本地文本"]').exists()).toBe(true)
   }
@@ -1400,13 +1577,13 @@ it('accepts the exact first revision after a cancelled version and catches up to
 })
 
 it('does not let a heartbeat started before a save failure bypass version reconciliation', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const wrapper = await open('edit')
     const input = wrapper.get<HTMLInputElement>('input[data-editor]')
     const renewal = Promise.withResolvers<unknown>()
     api.editLease.mutate.mockReturnValueOnce(renewal.promise)
-    await vi.advanceTimersByTimeAsync(8000)
+    await vi.advanceTimersByTimeAsync(keepaliveIntervalMs)
     expect(api.editLease.mutate).toHaveBeenCalledTimes(2)
     api.versions.query.mockClear()
     api.saveDraft.mutate.mockRejectedValueOnce(new Error('timeout'))
@@ -1418,14 +1595,14 @@ it('does not let a heartbeat started before a save failure bypass version reconc
     api.saveDraft.mutate.mockRejectedValueOnce({ status: 409 })
     renewal.resolve({ owned: true, epoch: 1 })
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(910)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs)
     const retry = api.saveDraft.mutate.mock.invocationCallOrder[1]
     if (retry !== undefined)
       expect(api.versions.query.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(retry)
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
     ctrlS()
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(8000)
+    await vi.advanceTimersByTimeAsync(keepaliveIntervalMs)
     expect(api.versions.query).toHaveBeenCalledOnce()
     expect(input.element.readOnly).toBe(false)
     expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
@@ -1441,7 +1618,7 @@ it.each([
   { previous: null, observed: null, conflict: false },
   { previous: '1', observed: '1', conflict: false },
 ])('checks existing draft attribution after a lost ordinary save ($previous -> $observed)', async ({ previous, observed, conflict }) => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
   try {
     const history = [
       { id: '2', version: 2, live: true, revision: 2, source: 'A' },
@@ -1468,7 +1645,7 @@ it.each([
     await flushPromises()
     expect(input.element.value).toBe('C')
     api.saveDraft.mutate.mockResolvedValueOnce({ id: '3', revision: 5 })
-    await vi.advanceTimersByTimeAsync(950)
+    await vi.advanceTimersByTimeAsync(saveThrottleMs)
     expect({
       writes: api.saveDraft.mutate.mock.calls.map(([v]) => [v.source, v.revision]),
       merge: wrapper.find('[aria-label="采用最新修订号并保留本地文本"]').exists(),
@@ -1488,15 +1665,16 @@ it.each([
 ])('uses the confirmed restore before any list refresh (read back $observed)', async ({ observed, conflict }) => {
   const intent = useState<RestoreIntent | null>('policy-restore-intent')
   intent.value = { actor: 7, key: 'privacy', id: '1', draft_id: '3', revision: 3, base_id: '2' }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   try {
     api.authoredSource.query.mockResolvedValueOnce('恢复正文')
+    api.saveDraft.mutate.mockResolvedValueOnce({ id: '3', revision: 4 })
     const wrapper = await open('edit')
     const input = wrapper.get<HTMLInputElement>('input[data-editor]')
     expect(input.element.value).toBe('恢复正文')
     const reads = api.versions.query.mock.calls.length
-    api.saveDraft.mutate.mockResolvedValueOnce({ id: '3', revision: 4 })
-    ctrlS()
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.saveDraft.mutate).toHaveBeenCalledOnce()
     expect(api.saveDraft.mutate.mock.calls[0]![0]).toMatchObject({ restored_from: '1', revision: 3 })
     const lost = Promise.withResolvers<unknown>()
     api.saveDraft.mutate.mockReturnValueOnce(lost.promise)
@@ -1529,6 +1707,7 @@ it.each([
     expect(api.saveDraft.mutate.mock.calls[2]![0].restored_from).toBeUndefined()
   }
   finally {
+    vi.useRealTimers()
     intent.value = null
   }
 })
@@ -1536,7 +1715,7 @@ it.each([
 for (const scenario of ['clean', 'merge', 'lost restore', 'deleted draft']) {
   it.each([true, false])(`uses the correct baseline after ${scenario} (same origin %s)`, async (same) => {
     const intent = useState<RestoreIntent | null>('policy-restore-intent')
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
     try {
       const history = [
         { id: '2', version: 2, live: true, revision: 2, source: 'A' },
@@ -1594,7 +1773,7 @@ for (const scenario of ['clean', 'merge', 'lost restore', 'deleted draft']) {
       await refresh([... history, { ... draft, id, revision, source: 'B', restored_id: same ? expected : '2' }])
       expect(input.element.value).toBe('C')
       api.saveDraft.mutate.mockResolvedValueOnce({ id, revision: revision + 1 })
-      await vi.advanceTimersByTimeAsync(950)
+      await vi.advanceTimersByTimeAsync(saveThrottleMs)
       expect(merge().exists()).toBe(! same)
       expect(api.saveDraft.mutate).toHaveBeenCalledTimes(same ? 2 : 1)
       if (same) {

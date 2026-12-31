@@ -1,4 +1,4 @@
-import { draft_upgrade_message, story_draft_format } from '@shared/content-draft'
+import { draft_source_format, draft_upgrade_message } from '@shared/content-draft'
 import { workspace_command_schema } from '@shared/content-workspace'
 import { upload_batch_schema } from '@shared/content/attachments/upload'
 import { settings } from '@shared/settings'
@@ -60,10 +60,10 @@ describe('workspace request boundaries', () => {
 
 describe('cloud draft command boundaries', () => {
   const lease = { page_id: 'a'.repeat(32), token: 'b'.repeat(64), epoch: 1 }
-  const command = { id: 'c'.repeat(32), lease, seq: 1, kind: 'sync', source_format: story_draft_format }
+  const command = { id: 'c'.repeat(32), lease, seq: 1, kind: 'sync', source_format: draft_source_format }
   const acquire = { id: command.id, expected_epoch: 1, page_id: lease.page_id, token: lease.token }
   it('strips the checked editor version from service inputs', () => {
-    const format = { source_format: story_draft_format }
+    const format = { source_format: draft_source_format }
     expect(draft_schema.create.parse({ request_id: command.id, ... format })).toEqual({ request_id: command.id })
     expect(draft_schema.create.safeParse(format).success).toBe(false)
     expect(draft_schema.get.parse({ story_id: 1, ... format })).toEqual({ story_id: 1 })
@@ -97,8 +97,8 @@ describe('cloud draft command boundaries', () => {
     expect(draft_schema.command.safeParse({ ... command, seq: 0 }).success).toBe(false)
     expect(draft_schema.command.safeParse({ ... command, seq: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false)
     expect(draft_schema.acquire.safeParse({ ... acquire, expected_epoch: Number.MAX_SAFE_INTEGER, source_format: command.source_format }).success).toBe(false)
-    expect(draft_schema.get.safeParse({ id: command.id, story_id: 1, source_format: story_draft_format }).success).toBe(false)
-    expect(draft_schema.get.safeParse({ source_format: story_draft_format }).success).toBe(false)
+    expect(draft_schema.get.safeParse({ id: command.id, story_id: 1, source_format: draft_source_format }).success).toBe(false)
+    expect(draft_schema.get.safeParse({ source_format: draft_source_format }).success).toBe(false)
   })
   it('never strips a legacy save into a heartbeat, even with the new format marker', () => {
     for (const kind of ['sync', 'release']) {

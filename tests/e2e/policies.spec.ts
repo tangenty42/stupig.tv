@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { settings } from '@shared/settings'
 import { content_mutation, content_query, create_story, expect_reference_path, local_storage, login, place_editor_caret, ready_to_interact, test } from '../support/e2e-browser'
-import { answer_pending_terms, answer_sample, policy_choices, policy_versions, publish_sample, seed_policy } from '../support/policies'
+import { answer_pending_terms, answer_sample, policy_choices, policy_draft, policy_versions, publish_sample, seed_policy } from '../support/policies'
 
 test('a policy manager can jump to the third directory page on a narrow screen', async ({ page }) => {
   await login(page, undefined, undefined, ready_to_interact)
@@ -32,14 +32,16 @@ test('a policy manager can jump to the third directory page on a narrow screen',
   const buttons = nav.locator('.p-paginator-page')
   await expect(buttons).toHaveText(['1', '2', '3'])
   await expect(nav).not.toHaveAttribute('inert')
-  // Subscription acknowledgement can refresh page 1 before the user navigates.
-  const before_jump = requests.length
   expect([... new Set(requests)]).toEqual([1])
   await buttons.nth(2).click()
   await expect(nav.locator('.p-paginator-current')).toHaveText('41 ~ 41 / 41')
+  await expect(buttons.nth(2)).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('a[href="/legal/pager_41"]')).toBeVisible()
-  expect(requests.slice(before_jump)).toEqual([3])
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.unrouteAll({ behavior: 'wait' })
+  // SUBACK can refresh the current page even while click() waits for actionability.
+  // Check the actual page transitions, including any detour or return to page 1.
+  expect(requests.filter((requested, index) => requested !== requests[index - 1])).toEqual([1, 3])
 })
 
 test('a policy editor saves, previews and publishes a document without an account decision', async ({ page, browser, baseURL }) => {
@@ -106,7 +108,10 @@ test('a policy editor saves, previews and publishes a document without an accoun
   await page.keyboard.insertText('att://current')
   await expect(folder).toHaveText('att://current')
   await expect(folder).toHaveClass(/cm-reference-issue/)
-  await expect(page.locator('.editor-diagnostic-message').filter({ hasText: '版本目录不能直接引用' })).toHaveCount(0)
+  const directory_error = page.locator('.editor-diagnostic-message').filter({ hasText: '版本目录不能直接引用' })
+  const publish = page.getByRole('button', { name: '首次发布', exact: true })
+  await expect(directory_error).toHaveText('版本目录不能直接引用，请选择目录内的文件或文件夹')
+  await expect(publish).toBeDisabled()
   await expect(page.getByText('请使用公开的 HTTPS 链接')).toHaveCount(0)
   await page.keyboard.press('Alt+/')
   const root = page.getByRole('option').filter({ hasText: 'current' })
@@ -115,10 +120,12 @@ test('a policy editor saves, previews and publishes a document without an accoun
   await page.keyboard.press('Escape')
   await editor.blur()
   await expect(folder).toHaveClass(/cm-reference-issue/)
-  await expect(status).toHaveText('修改尚未保存')
-  await expect(page.getByText('版本目录不能直接引用，请选择目录内的文件或文件夹', { exact: true })).toHaveCount(0)
+  await expect.poll(async () => (await policy_draft(page, 'cookies'))?.source).toContain('src="att://current"')
+  await expect(status).toHaveText('草稿已保存，尚未发布')
+  await expect(directory_error).toBeVisible()
   await editor.press('Control+z')
   await expect(folder).toHaveText(address)
+  await expect(directory_error).toHaveCount(0)
   await expect(page.getByText(/Front Matter 需要填写 title|标题不能为空/)).toHaveCount(0)
   if (! await page.locator('html.dark').count())
     await page.getByRole('button', { name: '切换浅色 / 深色模式' }).click()
@@ -128,12 +135,14 @@ test('a policy editor saves, previews and publishes a document without an accoun
   await page.screenshot({ path: test.info().outputPath('editor.png'), animations: 'disabled' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(page.getByText(/修改尚未保存/)).toBeVisible()
+  await expect.poll(async () => (await policy_draft(page, 'cookies'))?.source).toContain(`src="${address}"`)
   await expect(page.getByRole('button', { name: '保存草稿', exact: true })).toHaveCount(0)
-  await expect(status).toHaveText('修改尚未保存')
+  await expect(status).toHaveText('草稿已保存，尚未发布')
+  await expect(publish).toBeDisabled()
   await expect(page.getByRole('button', { name: /^第 \d+ 行 ·/ })).toHaveCount(0)
   await expect(status.getByRole('button')).toHaveCount(0)
-  await expect(page.locator('.editor-diagnostic-row').filter({ hasText: '引用格式无效或没有匹配目标' })).toHaveCount(0)
+  const missing_edition = page.locator('.editor-diagnostic-row').filter({ hasText: 'LE06' })
+  await expect(missing_edition).toContainText('需指定版号或 /latest')
   await expect(legalReference).toHaveText(`legal://${prefix}`)
   await place_editor_caret(legalReference, `legal://${prefix}`)
   await page.keyboard.press('Alt+/')
@@ -141,14 +150,15 @@ test('a policy editor saves, previews and publishes a document without an accoun
   await expect(legalReference).toHaveText(`legal://${guide}/`)
   await page.getByRole('option').filter({ hasText: '第 1 版' }).click()
   await expect(legalReference).toHaveText(`legal-id://${guideId}/1`)
-  await expect(page.getByText(/修改尚未保存/)).toHaveCount(0)
+  await expect(missing_edition).toHaveCount(0)
+  await expect(publish).toBeEnabled()
   await editor.press('Control+s')
   await expect(page.getByRole('group', { name: '草稿操作' }).getByRole('status')).toContainText('已保存')
   const visitor = await browser.newContext({ baseURL })
   try {
     const before = await visitor.request.get('/api/trpc/policies.getPublic', { params: { input: JSON.stringify({ key: 'cookies' }) } })
     expect(before.status()).toBe(404)
-    await page.getByRole('button', { name: '首次发布' }).click()
+    await publish.click()
     await expect(page.locator('.story-body:visible')).toContainText('仅用于浏览器验证')
     await page.getByRole('button', { name: '在附件中展开：docs', exact: true }).click({ timeout: 15_000 })
     await expect(page.getByRole('dialog', { name: 'current/docs' })).toContainText('example.txt')
@@ -179,7 +189,7 @@ test('a policy editor saves, previews and publishes a document without an accoun
     await page.getByRole('button', { name: '确认发布' }).click()
     expect((await rejected).status()).toBe(409)
     await expect(page.getByRole('button', { name: '确认发布' })).toHaveCount(0)
-    await page.getByRole('button', { name: '首次发布' }).click()
+    await publish.click()
     await expect(reason).toHaveValue('浏览器集成验证')
     await expect(mode).toHaveText('纯展示')
     await page.getByRole('button', { name: '确认发布' }).click()

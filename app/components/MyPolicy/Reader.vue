@@ -58,6 +58,7 @@
 
 <script setup lang="ts">
 import type { RestoreIntent } from '~/features/content/kinds/legal/draft'
+import { policy_directory_resource } from '@shared/types/sync'
 import { get_error_status } from '~/composables/useApi'
 import { policy_poll_seconds } from '~/features/account/policies'
 import { usePolicyCenter } from '~/features/account/policy-center'
@@ -184,7 +185,7 @@ if (import.meta.client) {
 onMounted(() => {
   window.addEventListener('online', revalidate)
   document.addEventListener('visibilitychange', revalidate)
-  unsubscribe = sync.subscribe('policies:all', () => refresh())
+  unsubscribe = sync.subscribe(policy_directory_resource, () => refresh())
 })
 onUnmounted(() => {
   unsubscribe?.()

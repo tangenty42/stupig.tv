@@ -167,6 +167,61 @@ it('does not mount a cached private view after access changes', async () => {
   }
 })
 
+it('starts the visitor read alongside the story and waits for both before displaying the page', async () => {
+  const detail = setup_story_detail(saved_story)
+  signed_in_user.value = { id: 8 }
+  const body = Promise.withResolvers<typeof detail.refresh>()
+  detail.ready = body.promise.then(refresh => ({ refresh }))
+  const snapshot = Promise.withResolvers<unknown>()
+  get_story_visitors.mockReturnValueOnce(snapshot.promise)
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  const mounting = mount_detail()
+  try {
+    await vi.waitFor(() => expect(get_story_visitors).toHaveBeenCalledExactlyOnceWith(1))
+    body.resolve(detail.refresh)
+    await flushPromises()
+    expect(record_story_visit).not.toHaveBeenCalled()
+    snapshot.resolve({ total: 23, sharing: true, latest_user: {
+      id: 7, username: '小明', last_viewed_at: new Date().toISOString(),
+    } })
+    const page = await mounting
+    try {
+      expect(page.get('h1').text()).toBe(saved_story.title)
+      expect(page.get('.story-header .story-views').text()).toBe('浏览量23')
+      expect(page.get('.story-visitors').text()).toContain('小明')
+      signed_in_user.value = { id: 9 }
+      await nextTick()
+      expect(page.find('.story-visitors').exists()).toBe(false)
+      expect(record_story_visit).not.toHaveBeenCalled()
+    }
+    finally {
+      page.unmount()
+    }
+  }
+  finally {
+    visibility.mockRestore()
+  }
+})
+
+it('keeps the story and list count when the navigation visitor read fails', async () => {
+  setup_story_detail(saved_story)
+  signed_in_user.value = { id: 8 }
+  get_story_visitors.mockRejectedValueOnce(new Error('offline'))
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  const page = await mount_detail()
+  try {
+    expect(get_story_visitors).toHaveBeenCalledExactlyOnceWith(1)
+    expect(page.get('h1').text()).toBe(saved_story.title)
+    expect(page.get('.story-header .story-views').text()).toBe('浏览量11')
+    expect(page.find('.story-visitors').exists()).toBe(false)
+    expect(record_story_visit).not.toHaveBeenCalled()
+  }
+  finally {
+    page.unmount()
+    visibility.mockRestore()
+  }
+})
+
 it('polls for the latest other reader without recording another visit', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const detail = setup_story_detail({ ... saved_story, event_dates: ['2026-11-24'] })
@@ -188,7 +243,10 @@ it('polls for the latest other reader without recording another visit', async ()
   const page = await mount_detail()
   try {
     expect(record_story_visit).not.toHaveBeenCalled()
-    expect(page.get('.story-header .story-views').text()).toBe('浏览量11')
+    expect(page.get('.story-header .story-views').text()).toBe('浏览量13')
+    expect(page.get('.story-visitors').text()).toContain('小明')
+    expect(get_story_visitors).toHaveBeenCalledExactlyOnceWith(1)
+    get_story_visitors.mockClear()
     visibility = 'visible'
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
@@ -249,7 +307,7 @@ it.each([true, false])('shows just the count when the latest reader is absent (s
     expect(count.attributes('title')).toBe('12345')
     expect(page.find('time').exists()).toBe(false)
     expect(record_story_visit).toHaveBeenCalledExactlyOnceWith(1, expect.any(AbortSignal))
-    expect(get_story_visitors).not.toHaveBeenCalled()
+    expect(get_story_visitors).toHaveBeenCalledTimes(signed_in ? 1 : 0)
   }
   finally {
     page.unmount()
