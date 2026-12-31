@@ -52,6 +52,7 @@ OSS、短信、CAPTCHA 仅替换供应商边界。上传仍经过真实 API、�
 编写场景时复用 [e2e-browser.ts](../../../tests/support/e2e-browser.ts)：
 
 - `page` 夹具记录未捕获异常和同源 5xx。`ready()` 核对 hydration 和主动关闭遮罩均早于 15 秒兜底时刻，并在浏览器内观察遮罩节点，确认检查开始后 2 秒内已移除。
+- 主文档 GET 成功后，若当次导航的同源 `/_nuxt/` 脚本因 `net::ERR_NETWORK_CHANGED` 中断，且页面尚未完成 hydration、未观察到非 GET 请求，夹具会记录警告和测试注解，重新加载一次该文档。普通 hydration 超时、HTTP 错误及业务操作不触发这项恢复。
 - `login()` 等登录弹窗入场结束，再正常输入，检查失焦后字段值和认证响应；不绕过真实登录。
 - `content_query()` 只为 GET 的连接重置重试一次，HTTP 错误仍失败；mutation 不自动网络重试。
 - 跨浏览器使用独立 context；headless 标签页的 focus 不代表 hidden，用现有 visibility 边界模拟隐藏。网络失败用实际请求阻断或提交后丢包验证。
@@ -113,9 +114,9 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/verify/migration-runtime.
 | --- | --- |
 | [migration-runtime.ts](../../../scripts/verify/migration-runtime.ts) | 维护门禁、检查点、连接丢失、双执行者、部分 SQL 恢复、空库 WebP 结构、基线后失败续跑和独立生产包。会构建临时验证产物 |
 | [deployment.ts](../../../scripts/verify/deployment.ts) | 验证空库初始化与正文版本触发器，以及两种历史切换回执的存量库升级。对照新旧表结构、迁移回执和档案、草稿、附件数据，验证维护准入、过期审批和回退条件。只接受 `127.0.0.1`，会重建 `.output/server/maintenance/` 工具 |
-| [cloud-drafts.ts](../../../scripts/verify/cloud-drafts.ts) | 草稿协议、失效引用保存与严格发布、回执回滚和实际锁等待。`--mqtt` 增加临时 broker，`--capacity` 增加有界负载测量 |
-| [content-engine.ts](../../../scripts/verify/content-engine.ts) · [id-references.ts](../../../scripts/verify/id-references.ts) | 旧稿容量与回填、版本与引用归属、协议附件冻结、历史绑定及迁移重试。协议草稿使用隔离库内的登录会话和编辑租约，核对含错误的草稿可保存、只索引合法引用、发布前严格校验。核对[分段演练顺序](../4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换) |
-| [policies.mjs](../../../scripts/verify/policies.mjs) | 协议编辑租约与发布、阅读、签署材料、决定与回执、社交授权和旧字段清理 |
+| [cloud-drafts.ts](../../../scripts/verify/cloud-drafts.ts) | 草稿协议、失效引用保存与严格发布、回执回滚和实际锁等待。`--mqtt` 用临时 broker 核对两类草稿按权限订阅、跨类型订阅被拒及凭据过期。`--capacity` 增加有界负载测量 |
+| [content-engine.ts](../../../scripts/verify/content-engine.ts) · [id-references.ts](../../../scripts/verify/id-references.ts) | 旧稿容量与回填、版本与引用归属、两类正文超出缓存容量后的发布与读取、源码与协议正文摘要校验、协议附件冻结、历史绑定及迁移重试。协议草稿使用隔离库内的登录会话和编辑租约，核对含错误的草稿可保存、只索引合法引用、发布前严格校验。核对[分段演练顺序](../4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换) |
+| [policies.mjs](../../../scripts/verify/policies.mjs) | 协议持权发布、事务内让权、同次发布重试、阅读、签署材料、决定与回执、社交授权和旧字段清理。模拟 outbox 写入失败，核对发布、取消排期和生效通知回滚，再并发扫描同一批到期版本 |
 | [auth-device-limits.mjs](../../../scripts/verify/auth-device-limits.mjs) | 当日短信和跨日冷却、旧设备窗口与凭证的迁移保护，以及切换后的认证限流。默认本机验证，主站来源为 `https://localhost:3042`。仅接入独立本地 ThirdSword 时加 `--thirdsword`，会请求开发服务并消耗开发额度 |
 
 一次性 Content／WebP 转换的独立验证脚本（`content-migration.ts`、`webp-migration.ts`、`reference-history.ts`）已随基线退役。存量引用批次转换、WebP 对象转换及其中断恢复仍用保留这些脚本的历史版本验证。入口与证据在 git tag `docs-legacy-final` 的 `docs-legacy/operations/migrations.md`。

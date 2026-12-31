@@ -1,4 +1,4 @@
-# AGENT-DESIGN：档案 STML 的实现
+# AGENT-DESIGN：档案和协议的 STML 实现
 
 - 本文档状态：DONE
 - 覆盖范围：STML 解析与校验、正文投影与渲染、卡片与轮播、机密内容、编辑器与预览器
@@ -11,8 +11,8 @@
 | 位置 | 内容 |
 | --- | --- |
 | `packages/stml/src/` | `front-matter.ts` 解析 YAML。`core.ts` 用 Lezer 解析 HTML 片段并校验标签、属性和结构。`editor.ts` 提供 CodeMirror 语言与编辑操作，`editor-archive.ts` 汇集编辑器的格式检查 |
-| `server/shared/content-story-html.ts` | 前后端共用的发布校验、摘要提取与引用诊断 |
-| `server/shared/content-html-view.ts`、`server/services/content/versions/stml-cache-repair.ts` | 正文按阅读权限投影、解析资源、缓存可公开的正文树 |
+| `server/shared/content-story-html.ts`、`server/shared/policies.ts` | 档案和协议各自的摘要规则、发布校验与诊断 |
+| `server/shared/content-html-view.ts`、`server/services/content/versions/stml-cache-repair.ts` | 正文按阅读权限投影、解析资源、读取和修复完整与公开两份缓存 |
 | `app/components/MyContent/Html/` | `DraftPreview.vue` 投影草稿，`Preview.vue` 将正文树渲染为 Vue 节点。卡片、轮播和占位组件同目录维护 |
 | `app/features/content/stml/editor.ts`、`app/features/content/stml/editor/` | 产品编辑器接线、诊断、补全数据、查找替换和视图状态 |
 | `app/features/content/stml/preview/` | 轮播交互、滚动位置采样、表格限宽和吸顶标题 |
@@ -20,13 +20,19 @@
 
 ## 语法范围
 
-STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。摘要字段为 `title`、`labels`、`time`、`description` 和 `cover`。档案和协议只接受 `description`，`desc` 按未知字段报 E18。旧档案由[维护迁移](../../../../migrations/20261217000000_story_description.ts)转换，遇到两种写法并存时先阻止迁移，保留原文供核对。`labels` 使用 YAML 序列，每项占一行，受支持的特殊标签以 `/` 开头。[摘要解析](../../../../packages/stml/src/front-matter.ts) · [特殊标签](../../../../packages/stml/src/labels.ts)
+STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。档案摘要字段为 `title`、`labels`、`time`、`description` 和 `cover`。档案和协议的说明都写作 `description`，`desc` 按未知字段报 E18。旧档案由[维护迁移](../../../../migrations/20261217000000_story_description.ts)转换，遇到两种写法并存时先阻止迁移，保留原文供核对。`labels` 使用 YAML 序列，每项占一行，受支持的特殊标签以 `/` 开头。[摘要解析](../../../../packages/stml/src/front-matter.ts) · [特殊标签](../../../../packages/stml/src/labels.ts)
 
-标题、强调、链接、图片、代码和换行均使用 HTML 或档案专用标签。正文里的裸网址和 Markdown 标记按文本显示。表格支持 `caption`、多个 `tbody`、`colspan` 和 `rowspan`。跨行和跨列的检查按实际行组及单元格占位计算。[正文解析](../../../../packages/stml/src/core.ts) · [表格跨度](../../../../packages/stml/src/table-spans.ts)
+协议的摘要字段为 `title`、`description`、`summary` 和 `scope`。两类内容都要有标题。协议的询问摘要和适用范围按[事项类型](../../../../server/shared/policies.ts#L92-L109)检查。
+
+- 纯展示（`document`）可以省略 `summary` 和 `scope`。
+- 用户协议、告知和可选共享在发布预览及发布时都要有询问摘要。省略 `summary` 时取 `description`。显式填了空字符串或全是空白时仍报 `LE01`。`scope` 的 `audience`、`fields`、`purpose`、`retention` 四项都须有内容，缺项报 `LE02`。
+- 上述错误不拦[草稿保存](../1_drafts/AGENT-DESIGN.md#档案和协议共用的草稿会话)。发布说明单独填在[发布预览](../0_pages/1_policy/AGENT-DESIGN.md#协议发布)里。
+
+标题、强调、链接、图片、代码和换行均使用 HTML 或 STML 专用标签。正文里的裸网址和 Markdown 标记按文本显示。表格支持 `caption`、多个 `tbody`、`colspan` 和 `rowspan`。跨行和跨列的检查按实际行组及单元格占位计算。[正文解析](../../../../packages/stml/src/core.ts) · [表格跨度](../../../../packages/stml/src/table-spans.ts)
 
 ## HTML 白名单
 
-原生标签和档案专用标签都在 `core.ts` 注册。每个标签分别声明是否需要成对书写、允许哪些属性和直属子元素。全局属性包括 `id`、`class`、`title`、`lang`、`dir`、`aria-label` 和 `aria-hidden`。不受支持的标签或属性报错。渲染器从解析后的正文树生成节点。[语法表](../../../../packages/stml/src/core.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
+原生标签和 STML 专用标签都在 `core.ts` 注册。协议可用链接卡、附件卡、图片卡和内容卡，不能用轮播、嵌入视频或 `<good>`。每个标签分别声明是否需要成对书写、允许哪些属性和直属子元素。全局属性包括 `id`、`class`、`title`、`lang`、`dir`、`aria-label` 和 `aria-hidden`。不受支持的标签或属性报错。渲染器从解析后的正文树生成节点。[语法表](../../../../packages/stml/src/core.ts) · [正文渲染](../../../../app/components/MyContent/Html/Preview.vue)
 
 嵌入视频使用受支持的 HTTPS 播放器地址。视频卡保留作者所写的查询参数和片段，按浏览器原生的懒加载处理。图注用 STML 正文语法，可含独立链接。播放器加载完成后淡入，加载遮罩淡出。[地址规则](../../../../packages/stml/src/urls.ts) · [视频卡片](../../../../app/components/MyContent/Html/MediaCard.vue) · [媒体框](../../../../app/components/MyContent/Story/ImageFrame.vue)
 
@@ -58,7 +64,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 成对的 `<carousel>…</carousel>` 创建轮播，可独立成块或放在段落里。独立轮播内的列表、表格、引用、代码块和内层轮播各自保留结构。放在段落内时，子内容遵循行内约束。经校验的 `id`、`class`、`title` 等属性加到轮播外框。整排超出宽度时横向滚动。源码中的空格或换行会在相邻轮播项目间产生 `0.5em` 的间隔，紧挨着写时连排。正文里的文字空格用 `word-spacing: 0.25em` 加宽，普通换行按 HTML 折叠规则处理，显式换行用 `<br>`。[项目分组](../../../../packages/stml/src/carousel-items.ts) · [轮播组件](../../../../app/components/MyContent/Html/Carousel.vue)
 
-轮播里的普通、机密和删减版图片按完整卡片底边对齐，机密标条不另加竖向外边距。轮播直属链接卡和行内占位保留自身宽度。正文里的图片、视频和对应占位留上下间距。图片附件须指向图片文件，`<image-card src="att://文件夹" />` 显示『渲染失败：图片无效』，`<file-card src="att://文件夹" />` 显示文件夹卡片。
+轮播里的普通、机密和删减版图片按完整卡片底边对齐，机密标条不另加竖向外边距。轮播直属链接卡和行内占位保留自身宽度。正文里的图片、视频和对应占位留上下间距。若编号 42 是普通文件夹，可用 `<file-card src="att-id://42" />`。`image-card` 只能引用图片文件，选文件夹不能通过发布校验。
 
 正文和预览栏共用滚动条样式。轨道透明，滑块沿用明暗主题的中性色，覆盖代码块、轮播和全屏预览栏。优先用 `scrollbar-color`，旧版 Chromium 和 Safari 用 `::-webkit-scrollbar` 系列样式。[共用样式](../../../../app/assets/css/global.css)
 
@@ -107,7 +113,13 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 机密边界由 STML 解析树中的 `<good>` 元素确定。HTML 注释、属性值及以字符实体写出的字面标签不参与配对。服务端公开投影和编辑器『微服私访』将整个机密子树替换成占位。摘要、正文结构或标签属性有错误时，公开视角省略整份正文。标签配对和结构错误也会在编辑器和发布校验中报告。[正文投影](../../../../server/shared/content-html-view.ts) · [草稿预览](../../../../app/components/MyContent/Html/DraftPreview.vue)
 
-服务端公开读取可复用按正文修订号和解析版本校验的公开正文树。缓存内容已去除机密子树，保留排版所需信息。附件及档案目标按当前阅读权限重新解析。缓存缺失或不匹配时重新解析源码，再按修订号尝试回填。[公开正文缓存](../../../../server/services/content/versions/stml-cache-repair.ts) · [详情读取](../../../../server/services/content/kinds/story/story.service.ts)
+## 正文投影
+
+档案和协议共用[版本写入](../AGENT-DESIGN.md#实体与版本)和[正文读取](../../../../server/services/content/versions/stml-cache-repair.ts)。[档案](../../../../server/services/content/kinds/story/story.service.ts)按查看权限选择完整或公开的正文树。公开树已去掉机密子树，保留排版所需信息。[协议](../../../../server/services/policy-store.ts)使用公开树，另核对 `analysis.policy_body_v1` 中的正文树摘要。
+
+1. 命中缓存时核对可见性、源码修订号和解析器版本。协议的正文树摘要也须匹配。附件和条目目标按当前权限重新解析。
+2. 缓存缺失或核对不通过时，按版本 ID 和源码修订号取回源码，核对源码哈希后重新解析、投影。协议再次核对正文树摘要。两份缓存超过大小限制时也能从源码读取。若仍无法核实正文，档案不给出正文，协议返回 503。
+3. 读取事务成功提交后才尝试回填。用版本 ID、源码修订号、源码哈希和原解析器版本防止覆盖并发更新。解析器版本变了就同时更新两份缓存，否则只补本次读取的一份，且须与读到的旧缓存相符。回填失败不影响本次阅读。
 
 ## 正文里的机密附件
 
@@ -146,7 +158,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 ### 特殊引用的编辑显示
 
-[引用扩展](../../../../packages/stml/src/reference-editor.ts)在档案和协议中保留稳定 ID。悬停在卡片 `src` 或档案封面 `cover` 中已解析的 `att-id://`、`story-id://`、`legal-id://` 地址上时，显示附件路径、档案标题或协议英文键，保留查询、锚点和所选版号或 `/latest`。普通网址、未解析的目标和示例文字没有路径提示。目标改名后刷新悬停内容，源码、选区和撤销历史保持不变。
+[引用扩展](../../../../packages/stml/src/reference-editor.ts)在档案和协议中保留稳定 ID。悬停在卡片 `src` 或档案封面 `cover` 中已解析的 `att-id://`、`story-id://`、`legal-id://` 地址上时，显示附件路径、档案标题或协议英文键，保留锚点和所选版号或 `/latest`。待修正的查询参数仍照原文显示。普通网址、未解析的目标和示例文字没有路径提示。目标改名后刷新悬停内容，源码、选区和撤销历史保持不变。
 
 手输的名称链接经唯一匹配后转换为 ID。草稿中的未完成名称在重新打开或接收远端更新时保留原文，修改引用地址或主动重选后再绑定，避免自动指向后来出现的同名目标。失效的 ID 保留原文并标记问题，作者可在 `src` 中按 Alt+/ 重选。跨空间粘贴仍须核对附件身份。加载旧编辑器的恢复文本时，只在实际引用位置移除有效 ID 后同协议的旧辅助路径，保留原 ID。诊断、预览和草稿恢复共用同一份正文。[交互测试](../../../../app/features/content/stml/editor/inline-reference.test.ts)
 
@@ -176,13 +188,13 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 档案和协议共用 [YAML 字符串解析](../../../../packages/stml/src/front-matter.ts)。双引号内的转义若解出孤立的 Unicode 代理项，如 `"\uD83D"`，解析器在对应字段值处报 `E06`。草稿保留源码，跳过无效的摘要元数据。补全成对的 `"\uD83D\uDE00"` 后可正常读出 😀。[解析回归](../../../../packages/stml/src/core.test.ts)
 
-`description` 读取 YAML 字符串，保留其中的尖括号、字符实体写法和 Markdown 记号。摘要按原文字面显示。说明长度以 UTF-8 字节为单位检查。[摘要解析](../../../../packages/stml/src/core.ts)
+`description` 读取 YAML 字符串，保留其中的尖括号、字符实体写法和 Markdown 记号。摘要按原文字面显示。[档案](../../../../server/shared/content-story-html.ts)的说明长度按 UTF-8 字节检查，协议的 `description` 和 `summary` 则按字符串长度分别检查 `summaryMaxLength`。[摘要解析](../../../../packages/stml/src/core.ts)
 
-正文和封面的外部地址使用 `https://`。原生链接和链接卡都可以写页内锚点，例如 `<a href="#规则">规则</a>` 和 `<link-card src="#规则">规则</link-card>` 都会在本页定位到 `id="规则"`。完整网址和内部引用也可带 `#片段`。不支持的地址形式或对当前档案的自我引用会阻止发布。远端资源的实际加载由预览或详情页的浏览器处理。[地址规则](../../../../packages/stml/src/urls.ts)
+正文和封面的外部地址使用 `https://`。档案正文里的原生链接和链接卡都可以写页内锚点，例如 `<a href="#规则">规则</a>` 和 `<link-card src="#规则">规则</link-card>` 都会在本页定位到 `id="规则"`。完整网址和三类[内部引用](../3_references/AGENT-DESIGN.md#写法细则)都可带 `#片段`。能否定位取决于目标页或文件查看器。协议正文的属性白名单仍不允许作者自定义 `id`。不支持的地址形式或对当前档案的自我引用会阻止发布。远端资源的实际加载由预览或详情页的浏览器处理。[地址规则](../../../../packages/stml/src/urls.ts)
 
 自动保存保留有错误的 STML，草稿只索引合法引用。输入或修改 `src` 时在编辑器内标注位置。编辑器会按可用的目录快照提示目标问题，诊断可隐藏或暂时缺少，均不改变[服务端校验](../../../../server/services/content/references/targets.repository.ts)。
 
-- 附件引用只支持锚点，不接受查询串。卡片 `src` 和档案 `cover` 里的 `att-id://2?download=1#part` 都报 `E42`，删除查询串后可写成 `att-id://2#part`。普通网址和档案链接仍可带查询参数。[源码诊断](../../../../packages/stml/src/core.test.ts) · [编辑与撤销](../../../../app/features/content/stml/editor/inline-reference.test.ts)
+- 内部引用带查询串时，在卡片 `src` 或档案 `cover` 的地址处报 `E42`，提示删去查询串、保留锚点。例如 `legal-id://6/latest?a=1#intro` 应改成 `legal-id://6/latest#intro`。普通网址仍可带查询参数。[源码诊断](../../../../packages/stml/src/core.test.ts) · [编辑与撤销](../../../../app/features/content/stml/editor/inline-reference.test.ts)
 - 发布前须把内部地址绑定为合法 ID。失效、不可读或不适用于当前位置的附件会被拒绝（`E46`），失效条目或版本同理（`E47`）。已发布内容的目标**后来**才失效时，阅读页保留占位。
 - 带文字的 `link-card` 指向有效目录时，[档案编辑器](../../../../app/features/content/kinds/story/diagnostics.ts)报 `W44`，仍可发布。协议的严格预览与发布报 `LE14`，应改用 `file-card` 或无文字的 `link-card`。目录不能作为图片或封面。
 - 草稿和已发布正文都不随目标改名回写。引用查询失败、没有匹配目标、目标不可访问分别处理。[删除影响](../3_references/AGENT-DESIGN.md#删除前的引用确认)按现有索引反查。
@@ -193,13 +205,9 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 媒体来源 `<source>` 必须直接放在 `<audio>` 或 `<video>` 内。需要遮盖时，用 `<good>` 包住整个播放器，使浏览器能在有权阅读时选取音源或视频源，访客则看到遮盖提示。[结构校验](../../../../packages/stml/src/core.ts)
 
-档案引用写成 `story-id://编号`，指向当前发布内容。选中档案即完成补全。悬停显示 `story://档案标题`。档案不接受 `/latest` 或数字版号，旧源码不自动改写。
+档案引用写成 `story-id://编号`，指向当前发布内容。档案不接受 `/latest` 或数字版号，旧源码不自动改写。[选择目标](#补全)时按内容类型决定是否继续选版。
 
-正文 `@`、空的卡片 `src` 和档案 `cover` 只显示「可用协议」。`@` 和链接卡在档案里列出 `story://` 和 `att://`，在协议里列出 `legal://` 和 `att://`。内容卡只列出与正文同类的协议，附件卡、图片卡和封面只列出 `att://`。按光标左侧的路径逐级补全，回删到空值时回到协议列表。选中或手动输入完整协议头后，展开对应目标。浏览期间按名称筛选，选到最终目标才写入 ID 链接。编辑 `*-id://` 链接时，补全始终展开对应协议的根目录，不按 ID 或版号筛选。选目录时统一写入 `att://目录名/` 并继续导航，选文件时直接写入 `att-id://编号`。`att://123/` 表示名为 `123` 的目录，`att-id://123` 表示编号为 `123` 的附件。逐层补全保留原有后缀。附件地址中的查询串会继续标错，需由作者删除。普通网址和嵌入卡不提供这组补全。
-
-协议正文的 `@`、`link-card` 和 `content-card` 的 `src` 都可补全「协议与政策」。第一级按当前生效版标题或协议键搜索，每份协议显示标题和英文键。选中后立即写入 `legal://英文键/`，光标留在斜杠后。手输完整路径时按英文键精确查找，区分大小写，与标题搜索的结果顺序和条数无关。第二级首行显示当前生效版标题和「最新版」，选中后填入 `latest`。其下按版号从新到旧列出所有已生效版本，包括当前版，显示各版标题和「第 N 版」。可输入 `latest` 或版号的前缀筛选。选完版本后写入 `legal-id://编号/latest` 或 `legal-id://编号/版号`，保留已有卡片文字。按 Esc 关闭列表会保留已填路径，按 Alt+/ 可重新展开版本列表。
-
-协议正文中的协议 ID 必须显式填写 `/latest` 或数字版号。前者跟随当前生效版，后者固定引用指定版本并提示 W48。跨类型链接在地址位置报 E41，旧正式版仍可读取。
+协议正文中的协议 ID 必须显式填写 `/latest` 或数字版号。前者跟随当前生效版，后者固定引用指定版本，编辑器提示 `W48` 核对版号。若带查询参数，先报 `E42`，修正后再提示核对版号。跨类型链接在地址位置报 E41，旧正式版仍可读取。
 
 正文卡片只在 `src` 中识别特殊协议。附件卡、图片卡和链接卡用 `att-id://`，档案封面同样可以使用所属条目的图片 ID。内容卡和链接卡引用档案用 `story-id://`，协议引用协议用 `legal-id://`。名称形式只用于编辑选择，普通元素的 `href`、`src`、`poster` 各有自己的地址限制。[地址投影](../../../../server/shared/content-html-view.ts)
 
@@ -213,11 +221,13 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 冻结的 Markdown 切换迁移生成的提示框在正文投影时转为以上属性形式，保存的正文源码保留原样。[正文投影](../../../../server/shared/content-html-view.ts)
 
-正式版详情重新解析时跳过 YAML 和正文的排版检查，继续校验结构、标签属性和地址。代码块仍扣除结构缩进，机密内容按阅读权限投影。编辑器会显示排版警告并在发布前尝试修复。[详情读取](../../../../server/services/content/kinds/story/story.service.ts)
+正式版详情重新解析时跳过 YAML 和正文的排版检查，继续校验结构、标签属性和地址。代码块仍扣除结构缩进，机密内容按阅读权限投影。编辑器会显示排版警告并在发布前尝试修复。[档案读取](../../../../server/services/content/kinds/story/story.service.ts) · [协议读取](../../../../server/services/policy-store.ts)
 
 ### 发布格式化
 
 发布时源码统一使用 LF。编辑器按 LF 试算自动修复，服务端核对目标和发布条件后用 LF 文本生成正式正文和公开投影。[编辑器发布入口](../../../../app/features/content/stml/editor.ts) · [档案发布](../../../../server/services/content/kinds/story/story.service.ts)
+
+下文的保存格式化由手动保存触发。自动保存和离页追存保留当前输入，插入卡片时也不顺带格式化全文。见[共用草稿会话](../1_drafts/AGENT-DESIGN.md#档案和协议共用的草稿会话)。
 
 保存格式化保持已抑制的格式警告与其指令同行。YAML 标签列表须统一缩进，如果其中一项抑制了 `SW02`，保存时保留整个列表的缩进。
 
@@ -243,7 +253,7 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 正文根层和普通正文容器的直属文字、行内内容应组成显式 `<p>`。只含行内内容的卡片和 `<good>` 独占源码一行时也遵循此规则。包含段落、列表等块级内容的卡片或 `<good>` 可以独立，独立的 `<carousel>` 同样可以。编辑器对裸段落提示 warning，发布前按真实空行和同级块分段，优先给能安全处理的段落补标签，再整理空白。仅含空行内标签的段落也会补 `<p>`。标题、图注、卡片内容、轮播直属项和紧凑列表项或表格单元格可以保留直属文字和行内节点。给仅含行内轮播的内容包段可能改变放置方式，编辑器保留提示。发布格式化可一步撤销。[裸段落诊断](../../../../packages/stml/src/paragraph-lint.ts) · [发布格式化](../../../../packages/stml/src/format-fixes.ts)
 
-保存时把自闭合标签的 `/>` 前统一成一个空格。块级元素之间补空行。相邻的列表项和同一行的表格单元格只需一次换行。独立轮播的项目间距按 `SW05` 检查。块后间距跨过多行注释时，`W31` 标在实际需要补换行的位置。包裹下方段落后，原来写在前一块闭标签同行的 `W31` 抑制继续作用于这处间距。块间修复先比较排版，可能改变轮播间距或行内卡片位置时保留警告。整批块间修复未通过时，在原有容器结构内逐处试算间隙，再把筛选后的改动送入整篇校验。其余标签排版可按顶层元素拆开试算，合并后仍须通过整篇校验。保存的格式改动可一起撤销。[保存格式化](../../../../packages/stml/src/format-fixes.ts)
+手动保存时把自闭合标签的 `/>` 前统一成一个空格。块级元素之间补空行。相邻的列表项和同一行的表格单元格只需一次换行。独立轮播的项目间距按 `SW05` 检查。块后间距跨过多行注释时，`W31` 标在实际需要补换行的位置。包裹下方段落后，原来写在前一块闭标签同行的 `W31` 抑制继续作用于这处间距。块间修复先比较排版，可能改变轮播间距或行内卡片位置时保留警告。整批块间修复未通过时，在原有容器结构内逐处试算间隙，再把筛选后的改动送入整篇校验。其余标签排版可按顶层元素拆开试算，合并后仍须通过整篇校验。保存的格式改动可一起撤销。[保存格式化](../../../../packages/stml/src/format-fixes.ts)
 
 正文投影与格式试算共用块级后代、行内约束、独占源码行和轮播项目的判断。试算覆盖完整内容和机密占位、附件不可访问时的排版，保留已有的正文分隔、轮播间距和读屏文字。`W21` 至 `W23`、`W31` 和 `SW05` 的发布自动修复须通过这项排版比较。`W27` 可按行内规则补词间空格，`W30` 只添加段落包裹并保留其中的内容。[共享块级排版](../../../../packages/stml/src/archive-layout.ts) · [格式试算](../../../../packages/stml/src/format-layout.ts)
 
@@ -255,7 +265,22 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 Enter 按换行后的源码选择新标签的位置。连续三个空行时填中间一行。连续两个空行且下一行没有同级内容时填下方一行。文件末尾和父级闭标签都算同级内容的结束。段落、列表、引用和表格按所在容器生成允许的标签，已有段落、列表项或单元格的拆分仍走各自的编辑操作。[Enter 处理](../../../../packages/stml/src/editor.ts)
 
-正文输入 `@` 和拖放附件共用插槽判断和原位插入逻辑。标签内部、注释、代码、字符实体及只接受指定子标签的位置不能用 `@` 召唤卡片。正文输入 `@` 后先选协议。选到最终目标前保留可编辑的查询文本，如 `@story://标题`、`@att://资料/` 或 `@legal://privacy/`。选中档案、文件或协议版本后才将查询替换为卡片。选中档案或协议版本时插入同类内容的 `<content-card>`，图注留空。卡片插入或 `src` 补全后，光标在地址末尾、结束引号前。协议附件从 `current` 和已有的 `vN` 版本目录进入，系统目录仅供导航。按名称浏览附件时只列当前目录的直属文件和子目录。选择子目录会写入 `att://目录名/` 并打开下一层。选中文件后写入 `att-id://编号`。在允许引用目录的卡片中离开普通目录时，可解析为目录 ID。`<content-card>` 的 `src` 只补全同类内容，已有 `<link-card>` 补全地址时保留标签及内容。
+正文输入 `@` 和[拖放附件](../4_attachments/AGENT-DESIGN.md#复制和插入-stml)共用插槽判断和原位插入逻辑。标签内部、注释、代码、字符实体及只接受指定子标签的位置不能用 `@` 召唤卡片。选到最终目标前保留可编辑的查询文本，如 `@story://标题`、`@att://资料/` 或 `@legal://privacy/`。选中档案、文件或协议版本后才将查询替换为卡片。档案和协议版本用图注留空的 `<content-card>`。插入卡片或补全 `src` 后，光标在地址末尾、结束引号前。
+
+刚输入 `@`、卡片 `src` 为空或档案 `cover` 为空时，按下表列出『可用协议』。普通网址和嵌入卡不提供这组补全。
+
+| 位置 | 档案 | 协议 |
+| --- | --- | --- |
+| 正文 `@`、链接卡 | `story://`、`att://` | `legal://`、`att://` |
+| 内容卡 | `story://` | `legal://` |
+| 附件卡、图片卡 | `att://` | `att://` |
+| 封面 | `att://` | 没有封面 |
+
+选中或手动输入完整协议头后，按光标左侧的路径逐级补全。浏览时按名称筛选，到最后一级才写入 ID 链接。回删到空值时回到协议列表。编辑 `*-id://` 链接时始终从对应协议的根目录重新选，不按 ID 或版号筛选。逐层补全保留原有后缀，包括选协议条目后再选版本。三类内部地址中的查询串都会继续标错，需由作者删除。补全已有 `<link-card>` 的地址时保留标签及内容。
+
+- **附件。** 协议附件从 `current` 和已有的 `vN` 版本目录进入，系统目录仅供导航。每级只列直属文件和子目录。选目录时写入 `att://目录名/` 并打开下一层，选文件时写入 `att-id://编号`。在允许引用目录的卡片中离开普通目录时，可解析为目录 ID。`att://123/` 是名为 `123` 的目录，`att-id://123` 是编号为 `123` 的附件。
+- **档案。** 选中档案即填入 `story-id://编号`，悬停显示 `story://档案标题`。
+- **协议与政策。** 第一级按当前生效版标题或协议键搜索，每份协议显示标题和英文键。选中后立即写入 `legal://英文键/`，光标留在斜杠后。手输完整路径时按英文键精确查找，区分大小写，与标题搜索的结果顺序和条数无关。第二级首行显示当前生效版标题和「最新版」，选中后填入 `latest`。其下按版号从新到旧列出所有已生效版本，包括当前版，显示各版标题和「第 N 版」。可输入 `latest` 或版号的前缀筛选。选完版本后写入 `legal-id://编号/latest` 或 `legal-id://编号/版号`，保留已有卡片文字。按 Esc 关闭列表会保留已填路径，按 Alt+/ 可重新展开版本列表。
 
 正文中未完成的 `@story://`、`@legal://` 和 `@att://` 查询保留原文，在可插入卡片的位置提示 W49。可在同一行添加 `<!-- suppress: W49 -->` 忽略提示。普通 `@`、代码、属性和注释中的示例不会触发此警告。[查询规则](../../../../packages/stml/src/resource-query.ts)
 
@@ -283,7 +308,7 @@ HTML 属性名和 YAML 字段名的补全选项共用滑块图标。
 
 | 条目 | 测试 |
 | --- | --- |
-| YAML 摘要、标签与属性、地址、发布规则 | [解析器测试](../../../../packages/stml/src/core.test.ts) · [发布校验测试](../../../../server/shared/content-story-html.test.ts) |
+| YAML 摘要、标签与属性、地址、发布规则 | [解析器测试](../../../../packages/stml/src/core.test.ts) · [档案发布校验](../../../../server/shared/content-story-html.test.ts) · [协议摘要与发布校验](../../../../server/shared/policies.test.ts) |
 | 行内间距、裸段落与发布格式化 | [间距测试](../../../../packages/stml/src/card-spacing.test.ts) · [段落测试](../../../../packages/stml/src/paragraph-lint.test.ts) · [格式化测试](../../../../packages/stml/src/format-fixes.test.ts) |
 | 标签、属性及资源补全、编辑器状态 | [补全测试](../../../../app/features/content/stml/editor/html-completion.test.ts) · [编辑命令测试](../../../../packages/stml/src/editor.test.ts) · [视图状态测试](../../../../app/features/content/stml/editor/view-state.test.ts) |
 | 机密投影、附件显示范围、缓存回填 | [正文投影测试](../../../../server/shared/content-html-view.test.ts) · [详情服务测试](../../../../server/services/content/kinds/story/story.service.test.ts) |

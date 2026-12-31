@@ -82,14 +82,15 @@
 - 按访问条件选用 [公开、登录或权限 procedure](DESIGN.md#前后端协作)，使用 Zod 校验，交给 service 处理。预期业务错误使用 `ApiError`，保留中文提示与传输状态。业务查询、事务放在 services，底层 lib 按 DESIGN 的方向提供设施能力。
 - 服务端导入使用 `@server/`。公开 API 数据及同步标识放 `@shared/types/*`，服务端认证／JWT 类型放 `server/types/`，service 私有类型就近维护。共享运行时代码遵守 DESIGN 的浏览器边界，`@config/loader` 留在服务端，专项工具只校验所需配置子树。
 
-## 账号与档案接线
+## 账号与内容接线
 
-这里只留跨模块接线的概要。细节已由各领域接收：前两条见 [SID#2.1.AGENT-DESIGN](../../2_domains/1_accounts/AGENT-DESIGN.md)，第三条见 `SID#2.4`，通知与后台任务见 [SID#2.5.AGENT-DESIGN](../../2_domains/5_operations/AGENT-DESIGN.md)。
+这里只留跨模块接线的概要。身份与代操作见[账号](../../2_domains/1_accounts/AGENT-DESIGN.md)，档案与协议见[内容](../../2_domains/4_content/AGENT-DESIGN.md)，通知和后台任务见[运行设施](../../2_domains/5_operations/AGENT-DESIGN.md)。
 
 - 前端身份由 `useAuth()` 读取展示 cookie。账号 feature 在此基础上编排刷新和操作，不另建身份 store。401 和跨标签页退出沿用底层 auth 通道。身份敏感的 HTTP 读取由服务端根据当前令牌 cookie 鉴权，浏览器展示用的 user ref 不决定是否发起这些请求。
 - 支持管理员代操作的接口接收 `operate_for`，统一用 [resolve_operate_target](../../../server/services/auth-guards.service.ts) 解析目标。仅当契约不同才需要另一套资料 API。用户查询复用 [资料查询与格式化](../../../server/services/profile.service.ts) 的 `select_profile_row_sql` 和 `format_profile_row()`，沿用手机号可见性。登录、最近活动与在线状态来自 `user_login_sessions`，已移除的用户活动与会话版本字段不恢复到 `users`。
+- 档案和协议共用[草稿会话](../../2_domains/4_content/1_drafts/AGENT-DESIGN.md#档案和协议共用的草稿会话)、[编辑权](../../2_domains/4_content/1_drafts/AGENT-DESIGN.md#编辑权)和[版本与引用写入](../../2_domains/4_content/AGENT-DESIGN.md#实体与版本)。写入结果不明时，档案按命令序号和载荷查最后一次回执。协议按修订回读草稿，[发布重试](../../2_domains/4_content/0_pages/1_policy/AGENT-DESIGN.md#协议发布)按提交编号和载荷取结果。
 - 档案草稿的可序列化文字／状态与上传 `File` 分开管理。[档案增量数据](../../../server/shared/types/content.ts) 由服务端将 `viewer_key` 与正文展示数据一并计入 `representation_version`。客户端回传 `base_representation_version`，与当前结果相同才可复用。业务操作及发布阶段均在服务端核对权限，路径预约、节点版本与事务约束见 [SID#2.4.4.AGENT-DESIGN](../../2_domains/4_content/4_attachments/AGENT-DESIGN.md#提交与回执)。
-- 档案写入在业务事务的同一连接内通过 `enqueue_workspace_change`／`enqueue_content_refresh` 记录精确通知，其他领域使用 [publish_refresh](../../../server/lib/sync.ts)。页面复用通知与失效机制。资料、会话及管理列表仍需安静期轮询来读取随时间变化、没有对应写事件的状态。
+- 档案和协议的变更通知随业务事务在同一连接写入 [outbox](../../../server/services/content/sync-outbox.repository.ts)。[草稿](../../../server/services/content/drafts/draft-notifications.ts)和[附件工作区](../../../server/services/content/attachments/workspace-sync.service.ts)各自选定要刷新的资源，两类内容共用。账号等操作仍用 [publish_refresh](../../../server/lib/sync.ts)。各页复用通知与失效机制，资料、会话及管理列表仍需轮询随时间变化的状态。
 - [后台任务](DESIGN.md#后台任务)的租约、检查点与外部操作回执由所属领域保存，runner 负责有界调度，进程资源名额不承担集群互斥。关闭时遵循协作取消并保留在途外部操作的核对依据。
 
 ## 共用确认与提示

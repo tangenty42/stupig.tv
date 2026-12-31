@@ -36,7 +36,7 @@
 
 ## 其他出入
 
-1. **扫描清单挂在档案名下。** 清单、runner 的创建和登记函数都在 `server/services/content/background.service.ts`，名字也叫 `content_background_*`，但其中的 `storage_audit` 不是档案业务。`background/status.service.ts` 反过来依赖它取周期。可以把清单移到 `server/services/background/`，档案只提供自己的几项。这是重构，没有动。
+1. **跨领域的扫描清单仍在内容目录。** [清单、runner 的创建和登记](../../../server/services/content/background.service.ts)都用 `content_background_*`，其中还有操作日志、设备观察和存储审计等任务。`background/status.service.ts` 也从这里取周期。可把清单移到 `server/services/background/`，各领域只提供自己的任务。尚未调整。
 2. **请求错误曾重复记日志。** 2026-11-19 在 Nitro 2.13.4 的本地隔离应用中复现：同一次 418 请求在插件中记为 500，在响应处理器中记为 418。响应处理器未等 `send()` 完成，非 API 路径的纯文本还被默认处理器标成 JSON。人类已批准修复，复验见下。
 3. **应用的 Redis 依赖已移除。** 旧客户端没有业务读写，唯一用途是独立 worker 退出时断开连接。人类确认服务没有共用者，旧版本退出回退范围。[运行环境生成](../../../scripts/deploy/runtime-env.ts)会滤掉旧密文中的 Redis 变量。停用结果见[落实与验证](#落实与验证)。
 4. **`publish_refresh()` 的通知可能丢。** 断线队列只在内存里、上限 100 条。这是 `SID#0.1.DESIGN` 已接受的取舍，靠前端的失效机制兜底，这里只记录。
@@ -76,7 +76,7 @@
 | 旧后台手册『运行模式』『调度和退出』 | 概念在 `SID#0.1.DESIGN`『后台任务』；生产模式和切换操作归 `SID#1.4`。排队、唤醒合并和两条唤醒接线在 AGENT-DESIGN『扫描清单』 |
 | 旧后台手册『状态与排障』 | AGENT-DESIGN『后台状态』，控制台展示归 `SID#2.3`；观测项里的 `db_acquire` 以 [upload-observation.ts](../../../server/lib/upload-observation.ts) 为准 |
 | 旧后台手册『账本保留与压缩』 | 回执压缩归 `SID#2.4.7`『各后台任务』；2026-11-01 的 EXPLAIN 和计数是历史快照 |
-| 旧同步手册（`docs-legacy/modules/realtime.md`）『同步链路』『两类发布方式』 | AGENT-DESIGN『通知送达』和 `SID#0.1.DESIGN`『数据更新』。HMAC 换钥、私有凭据 30 秒、前端连接和订阅确认的细节都在『通知送达』。已过时：“双权限校验”，现为草稿 `content_access:full` 加有效会话 |
+| 旧同步手册（`docs-legacy/modules/realtime.md`）『同步链路』『两类发布方式』 | AGENT-DESIGN『通知送达』和 `SID#0.1.DESIGN`『数据更新』。HMAC 换钥、私有凭据 30 秒、前端连接和订阅确认的细节都在『通知送达』。草稿连接核对有效会话，按档案和协议各自的『完全』权限授权 |
 | 两份手册的『源码与验证』 | `SID#1.2` |
 
 ## 文档、注释和遗留代码盘点

@@ -53,7 +53,7 @@
 
 ## 页面加载
 
-- **首屏遮罩**。`nuxt.config.ts` 把样式和脚本内联进 SSR 文档，首帧就盖住整页，带呼吸动画和转圈。`app.vue` 等 Nuxt 水合完成，再让遮罩用 500 毫秒缓入缓出淡出，揭开已就绪的页面。脚本另设 15 秒兜底。系统开启减少动态效果时立即移除。
+- **首屏遮罩**。`nuxt.config.ts` 把样式和脚本内联进 SSR 文档，首帧就盖住整页，带呼吸动画和转圈。`app.vue` 等 Nuxt 水合完成，在下一渲染帧从当前呼吸透明度开始淡出，500 毫秒动画结束后移除遮罩。水合未完成时，脚本在第 15 秒启动退场。若浏览器暂停渲染或动画，第 16 秒强制移除。系统开启减少动态效果时立即移除。
 - **切页转圈**：用 Nuxt 的 `useLoadingIndicator()`，它自带节流，切得快时不出现。转圈图标占 Logo 的位置；导航栏收起后占面包屑行左侧，面包屑让出位置。
 - **页面切换**。`app.vue` 的 `NuxtPage` 等下一页的异步内容就绪，旧页用 180 毫秒淡出，新页用 300 毫秒淡入。渐变作用于页面根元素。页面标识沿用 Nuxt 的规则，查询参数或锚点变化可复用原页面。系统开启减少动态效果时直接切换。
 
@@ -118,7 +118,7 @@ LAW 要求页面上的数据随变更自动刷新，做不到时至少轮询；�
 | 登录身份 | 30 s | `app.auth.syncPollIntervalSeconds` |
 | 个人主页、本人登录记录 | 4 s | `app.online.pollIntervalSeconds`，管理员代查登录记录只手动读取 |
 | [本人协议状态](../1_accounts/AGENT-DESIGN.md#通知与轮询)、当前协议正文 | 60 s | `policy_poll_seconds`。登录后所有页面都查本人状态，到期、重新可见和恢复联网时另刷新。指定版正文无独立定时轮询 |
-| 可见的已发布档案列表、详情统计 | 10 s | [`app.content.kinds.story.visitorPollIntervalSeconds`](../4_content/0_stories/AGENT-DESIGN.md#访客统计)，详情复用列表数据时不启动列表轮询 |
+| 可见的已发布档案列表、详情统计 | 10 s | [`app.content.kinds.story.visitorPollIntervalSeconds`](../4_content/0_pages/0_story/AGENT-DESIGN.md#访客统计)，详情复用列表数据时不启动列表轮询 |
 | 控制台用户列表 | 2 s | `app.admin.pollIntervalSeconds` |
 | 控制台后台状态 | 5 s | `app.admin.statusPollIntervalSeconds` |
 | 草稿列表、编辑页保活 | `app.content.draft.keepaliveIntervalMs` | 同左 |

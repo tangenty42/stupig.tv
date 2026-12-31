@@ -11,6 +11,10 @@
 
 ## 人类裁定
 
+2026-12-29，人类要求控制台和「大手发力」都默认遮盖手机号，只有管理员能点击号码查看原号，号码后标注「（受审计）」。[个人主页权限](LAW.md#个人主页)中的手机号可见范围保留，控制台只读所见限于遮盖值。本人在自己的主页仍能看到完整号码。查阅与筛选见[控制台记录](../3_admin/AGENT.md#人类裁定)。
+
+同日人类确认控制台在线和活跃信息也要双向授权，查他人最近登录走现有受审计的登录记录。个人主页和列表共用授权批次与开启时间判断。
+
 2026-12-27，交叉复审后确认以下三项，沿用现有身份和限流校验。
 
 - 主动退出时，断网或服务错误保留本次登录，提示重试。401 直接清理本次登录。新登录不受旧响应影响。[退出回归](../../../app/composables/useAuth.nuxt.test.ts)
@@ -151,6 +155,8 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 
 ## 代码与 LAW 的出入
 
+[协议与政策](LAW.md#协议与政策)开头的『这里只登录后的协议回答问题』漏字，建议写作『这里只讲登录后怎么回答协议。』注册时的同意另见[成为蠢猪](LAW.md#成为蠢猪)。
+
 2026-11-19 已落实“当前设备除外”。[登录记录](../../../app/components/MyAccount/ProfileSessions.vue)只给其他设备显示按钮。[资料接口](../../../server/trpc/routers/profile.ts)把认证所得的会话 ID 传给[服务](../../../server/services/profile.service.ts)，服务核对会话归属后，若目标就是当前会话，返回 400。普通退出仍走 `auth.logout`。
 
 以下两处是 LAW 没有细写的实现，保留早期盘点及后续处理记录。
@@ -158,7 +164,7 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 | 事项 | 现状 |
 | --- | --- |
 | 附件操作里的“涉及机密时再查机密权限” | 『完全』已包含『机密可读』，早期的额外判断[已清理](../4_content/AGENT.md#其他出入)。[`require_workspace_actor`](../../../server/services/content/attachments/workspace-auth.service.ts#L9) 按内容类型重新核对账号和对应的完全权限 |
-| 权限说明的文案 | 主页和控制台共用[权限定义](../../../server/shared/permissions.ts)。早期盘点提到的 `content-private.ts` 已移除。新增权限见[待同步条文](#账号规则待同步)。 |
+| 权限说明的文案 | 主页和控制台共用[权限定义](../../../server/shared/permissions.ts)。早期盘点提到的 `content-private.ts` 已移除。新增权限见[账号规则核对](#账号规则核对)。 |
 
 ## 其他出入
 
@@ -184,7 +190,7 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 | --- | --- |
 | 全仓本地复验 | 已按人类要求收尾。`pnpm check` 通过。默认套件最近一次完整运行通过 39/40 项，唯一失败的权限页用例经单独复验通过。[全仓本地复验](../../AGENT.md#2026-11-21-全仓本地复验) |
 | 账号专项验收 | 已完成。[第 17、18、29 条](#2026-11-21-账号专项验收)分别覆盖设备退出、跨标签页退出和四组旧授权迁移。第 19 条封禁与解封见[控制台的浏览器验收](../3_admin/AGENT.md#2026-11-21-用户操作与异常明细) |
-| 承接总体文档里的本板块内容 | 已完成。2026-11-19 人类确认保留[账号与档案接线](../../0_overall/1_architecture/AGENT-DESIGN.md#账号与档案接线)的跨模块概要，细节归各领域 |
+| 承接总体文档里的本板块内容 | 已完成。2026-11-19 人类确认保留跨模块概要，细节归各领域。现见[账号与内容接线](../../0_overall/1_architecture/AGENT-DESIGN.md#账号与内容接线) |
 
 ## 传统与工作经验
 
@@ -217,7 +223,7 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 | 旧账号手册『源码与验证』 | `SID#1.2` |
 | 旧账号手册『用户资料与控制台』 | 资料、头像、代操作在 AGENT-DESIGN；控制台部分归 `SID#2.3` |
 | `SID#0.1.DESIGN` 注释掉的『用户身份』（2026-11-19 人类已删） | AGENT-DESIGN『身份数据』『认证与令牌换发』『通知与轮询』 |
-| `SID#0.1.AGENT-DESIGN`『账号与档案接线』前两条 | AGENT-DESIGN『身份数据』『代操作』『资料查询』 |
+| `SID#0.1.AGENT-DESIGN`『账号与内容接线』前两条 | AGENT-DESIGN『身份数据』『代操作』『资料查询』 |
 | LAW 草稿 `TMP-LAW.md` | 人类据此写了正式 LAW；答复抄入本文『人类裁定』，验收标准在 AGENT-DESIGN，草稿已删除 |
 
 旧账号手册不作为现行依据。
@@ -226,9 +232,9 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 
 核对基线为 2026-12-04 22:30:23 +08:00（Asia/Shanghai），工作区起始提交 `52c936a0b2be980360c4834d95adfd517779b182`，与 PR #92 合入提交 `fb379525dcb6fcdf71758d59ef9be46aa4db501f` 的树相同，基线无未提交改动。本节为 LAW、技术说明、tRPC 路由、Nuxt 入口、通知配置、脚本及测试的静态复核。线上端点访问量和外部客户端未经核对。[全站待办](../../TODO.md)
 
-- **`require_admin_user` 已清理（2026-12-08）。** 盘点时只找到[原函数](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/services/auth-guards.service.ts#L173-L179)、[专属单测](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/services/auth-guards.service.test.ts#L236-L246)和[路由测试的旧 mock](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/trpc/router.test.ts#L198)，#102 已全部删除。管理入口仍经 [`permission_procedure`](../../../server/trpc/init.ts#L122) 调用 `require_auth_user` 后用 `has_permission` 判定。[管理路由测试](../../../server/trpc/routers/admin.test.ts#L109)检查只读用户和持有旧完全授权的普通用户均不能修改账号。
+- **`require_admin_user` 已清理（2026-12-08）。** 盘点时只找到[原函数](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/services/auth-guards.service.ts#L173-L179)、[专属单测](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/services/auth-guards.service.test.ts#L236-L246)和[路由测试的旧 mock](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/trpc/router.test.ts#L198)，#102 已全部删除。管理入口仍经 [`permission_procedure`](../../../server/trpc/init.ts#L125) 调用 `require_auth_user` 后用 `has_permission` 判定。[管理路由测试](../../../server/trpc/routers/admin.test.ts#L109)检查只读用户和持有旧完全授权的普通用户均不能修改账号。
 - **同步资源类型 `user_login_sessions` 已清理（2026-12-08）。** 盘点时[原类型](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/shared/types/sync.ts#L4)没有发布或订阅调用，#104 已将其从 [`SyncResourceType`](../../../server/shared/types/sync.ts#L4) 移除。实际用于[本人登录记录](../../../app/features/account/profile.ts#L226)和[强制下线通知](../../../server/services/admin.service.ts#L30)的是 `profile_sessions:<UID>`。会话表 `user_login_sessions` 仍用于[登录与复用](../../../server/services/session.service.ts#L102)、[退出](../../../server/services/session.service.ts#L310)、[在线状态](../../../server/services/session.service.ts#L266)和[草稿鉴权](../../../server/services/content/drafts/draft-auth.service.ts#L12)。
-- **`system.me` 已退役。** 原路由在盘点时仍可由 Nitro 的 tRPC 入口分发。人类确认没有仓外旧脚本，生产日志观察窗口内未见调用，#94 移除了该端点。网页的 [`useAccountIdentity`](../../../app/features/account/auth.ts#L40) 仍经 `profile.get_me()` 调用 [`profile.getMe`](../../../app/composables/useApi.ts#L70)。[退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定)
+- **`system.me` 已退役。** 原路由在盘点时仍可由 Nitro 的 tRPC 入口分发。人类确认没有仓外旧脚本，生产日志观察窗口内未见调用，#94 移除了该端点。网页的 [`useAccountIdentity`](../../../app/features/account/auth.ts#L40) 仍经 `profile.get_me()` 调用 [`profile.getMe`](../../../app/composables/useApi.ts#L75)。[退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定)
 - **JWT 注释和技术说明已更新（2026-12-08）。** 盘点时[旧注释](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/lib/session.ts#L29-L32)写 `JWT_EXPIRES_IN_DAYS`，[旧说明](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/docs/2_domains/1_accounts/AGENT-DESIGN.md#L92)只列 `sub` 与 `jti`。现行 [`sign_auth_token`](../../../server/lib/session.ts#L22) 读取 [`config.app.auth.jwt.expiresInDays`](../../../config/app-settings.yaml#L6)，签发后读取该 JWT 的 `exp` 作为令牌行的到期时间。[身份数据](AGENT-DESIGN.md#身份数据)已注明应用填写 `sub` 和 `jti`，库写入 `iat` 和 `exp`，校验要求四项齐全。另请保留 `MyFormField.vue` 内[受保护的验证码问题复现步骤](../../../app/components/MyFormField.vue#L204)。
 
 ## 2026-12-14 双向共享验收
@@ -247,7 +253,7 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 
 本地隔离库 [policies.mjs](../../../scripts/verify/policies.mjs) 已验证旧三态、建号和回执原子性、并发决定、撤回与访问竞态、草稿修订冲突、范围变化、排期及日志清理后的历史。脚本仅使用回环地址的临时数据库，刻意断开消息代理以检验主库独立判断。浏览器样稿不进入正式迁移。发布前须人工核实运营资料、正文、范围和按钮含义，并先发布用户协议。切换期间停止旧实例对外提供社交信息，回退仍须执行批次检查。
 
-统一引擎将协议正文与草稿存入内容版本，保留账号决定、回执、确认批次及协议业务配置。首版草稿可上传附件，提交发布即按首次版号冻结。排期取消后保持冻结。已签署的旧版 ID、算法输入和回执归属在隔离库重放验证。注册短信也要求存在生效的用户协议。 [管理与发布](../3_admin/AGENT-DESIGN.md#协议发布) · [维护切换](../../1_workflows/4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换)
+统一引擎将协议正文与草稿存入内容版本，保留账号决定、回执、确认批次及协议业务配置。首版草稿可上传附件，提交发布即按首次版号冻结。排期取消后保持冻结。已签署的旧版 ID、算法输入和回执归属在隔离库重放验证。注册短信也要求存在生效的用户协议。 [管理与发布](../4_content/0_pages/1_policy/AGENT-DESIGN.md#协议发布) · [维护切换](../../1_workflows/4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换)
 
 ## 2026-12-19 协议与政策入口
 
@@ -319,18 +325,18 @@ LAW 用大白话写，下面是落到实现时我取的读法。读错了请指�
 
 ThirdSword 从未上线。004 到 005 只涉及开发库，旧测试观察按原期限过期，不增加线上兼容路径。
 
-## 账号规则待同步
+## 账号规则核对
 
-以下是已确认的规则，供人类更新 [账号 LAW](LAW.md) 时采用。
+2026-12-28 对照工作区的[账号 LAW](LAW.md)，以下裁定已有相应条文。
 
 - [注册](LAW.md#成为蠢猪)及注册短信以用户协议已生效为前提。建号需明确同意该版本，账号建成后自动登录失败时可直接登录。已注册用户仍能登录。
-- [权限](LAW.md#权限)补『协议与政策·完全』，允许单独授予，不要求控制台权限。另列敏感主体排查与控制台只读的组合条件，详见[管理权限](../3_admin/AGENT.md#管理权限待同步)。
+- [权限](LAW.md#权限)中的『协议与政策·完全』允许单独授予，不要求控制台权限。敏感主体排查须同时有控制台只读权限，详见[管理权限](../3_admin/AGENT.md#管理权限核对)。
 - [登录记录](LAW.md#登录记录)允许本人查看自己的设备。仅管理员可手动查阅他人记录，每次读取都要审计，不能由后台轮询代查。
 - [手机验证码](LAW.md#手机验证码)的预约对实际目标号码、本站设备以及可取得的可信 ThirdSword 身份分别匹配，每次预约只计一次。冷却预览只用本站设备和可选手机号。预约完成后供应商失败或超时仍占次数。
 
 ## 协议与登录走查
 
-配合[全站走查入口](../3_admin/AGENT.md#新增界面走查)复核。服务端历史证据见[协议专项](#2026-12-14-协议与隐私裁定)，下列客户端分支不据此勾选。
+配合[协议各页](../4_content/0_pages/1_policy/AGENT.md#待办)和[跨页走查](../3_admin/AGENT.md#新增界面走查)复核。服务端历史证据见[协议专项](#2026-12-14-协议与隐私裁定)，下列客户端分支不据此勾选。
 
 - [ ] 无生效用户协议时登录可用，注册与注册短信暂停。注册过程中换版需重新确认，表单保留。验证建号后会话建立失败能直接切到登录，账号、接受记录和回执不重复。
 - [ ] 登录、设密和验证弹窗结束后逐项询问。验证弹窗锁、跨标签稍后查看、刷新、退出再登录、换号和新确认批次。仅从询问打开的指定版本暂避弹窗，不代答。

@@ -1,6 +1,6 @@
 # AGENT-DESIGN：领域文档的组织方式
 
-- 本文档状态：PENDING（六个一级目录和档案八个子目录均已写完，各目录的审阅与验收进度见 SID#2.AGENT）
+- 本文档状态：PENDING（各目录的审阅与验收进度见 SID#2.AGENT）
 - 覆盖范围：`docs/2_domains/` 的目录划分、三类文档各写什么、与总体及流程文档的分工、数据表归属
 - 旧文档：`docs-legacy/` 已于 2026-11-19 删除；本文提到的旧手册、旧台账以及“留在原文”的内容，原文都在 git tag `docs-legacy-final`
 - 上位依据：[SID#README](../README.md)、[SID#0.1.LAW](../0_overall/1_architecture/LAW.md)
@@ -8,7 +8,7 @@
 
 ## 目录
 
-一级目录与 `SID#0.1.LAW` 板块表的六个板块一一对应，顺序相同。蠢猪档案按业务对象拆成八个子目录。
+一级目录与 `SID#0.1.LAW` 板块表的六个板块一一对应，顺序相同。内容板块按业务对象拆成八个子目录。页面再分档案和协议。
 
 ```text
 docs/2_domains/
@@ -16,15 +16,17 @@ docs/2_domains/
 ├── 1_accounts/       账号与权限
 ├── 2_pages/          平凡页面
 ├── 3_admin/          管理控制台
-├── 4_content/        蠢猪档案
-│   ├── 0_stories/     档案的元数据、列表、详情页、事件日历
+├── 4_content/        内容
+│   ├── 0_pages/       列表分栏、卡片、页头与操作栏
+│   │   ├── 0_story/   档案摘要、列表、详情、访客和事件日历
+│   │   └── 1_policy/  协议目录、版本列表、阅读、编辑、发布与统计
 │   ├── 1_drafts/      云端草稿、编辑权、发布、舍弃、删除档案
-│   ├── 2_STML/        档案摘要与正文语法、机密标记、编辑器、预览
+│   ├── 2_STML/        档案和协议的摘要与正文语法、机密标记、编辑器、预览
 │   ├── 3_references/  稳定 ID 引用、改名记录、反向查询、删除影响
 │   ├── 4_attachments/ 附件目录、上传与替换、整理、命名与冲突、机密标记
 │   ├── 5_images/      图片处理、原图、删减版、图片编辑器
 │   ├── 6_access/      附件的打开与下载、链接与授权
-│   └── 7_storage/     存储、延迟删除、预热、存储审计、档案的后台任务
+│   └── 7_storage/     存储、延迟删除、预热、存储审计、内容板块的后台任务
 └── 5_operations/     运行与维护设施
 ```
 
@@ -39,19 +41,23 @@ docs/2_domains/
 | `0_framework` | 顶栏与面包屑、明暗主题、首屏遮罩、提示与确认浮层、时间显示、页面自动更新的可见效果、出错时看到什么 | `app/app.vue`、`app/composables/`、`app/utils/`、`app/plugins/` |
 | `1_accounts` | 注册登录、设备检查、操作与限流、个人资料、会话、权限、协议决定与社交隐私 | `server/services/{auth,auth-guards,session,profile}.service.ts`、`server/shared/permissions.ts`、`app/features/account/`、`server/services/policy-decisions.service.ts` |
 | `2_pages` | 首页、联系方式页 | `app/pages/index.vue`、`app/pages/contact.vue` |
-| `3_admin` | 控制台的用户列表与筛选、封禁、强制下线、认证、管理员身份、权限编辑、批量操作，操作日志、权限审计、协议管理，以及运行状态里的后台任务和存储审计 | `app/pages/admin/`、`app/pages/legal/`、`app/features/admin/`、`server/services/admin.service.ts`、`server/services/content/kinds/legal/` |
-| `4_content` | 档案的角色与机密总则，档案和协议共用的内容引擎、编辑与附件工作区 | `server/trpc/routers/{content,policies}.ts`、`server/shared/content/`、`app/components/MyContent/EditorWorkspace.vue` |
+| `3_admin` | 控制台的用户列表与筛选、封禁、强制下线、认证、管理员身份、权限编辑、批量操作，操作日志、查阅审计，以及运行状态里的后台任务和存储审计 | `app/pages/admin/`、`app/features/admin/`、`server/services/admin.service.ts` |
+| `4_content` | 档案与协议各自的页面和发布规则，以及共用的内容引擎、编辑与附件工作区 | `server/trpc/routers/{content,policies}.ts`、`server/shared/content/`、`app/components/MyContent/EditorWorkspace.vue` |
 | `5_operations` | 通知的资源清单与送达、后台扫描清单与状态、存储审计、健康检查、sitemap、请求标识、对外的错误输出、外部回调入口；设备身份 cookie 归 `1_accounts` | `server/lib/{sync,sync-channel,mqtt}.ts`、`server/services/background/`、`server/api/hooks/`、`server/errors/` |
 
 ### 源码与领域对照
 
-改某项业务的代码前，先按下表找到它所属的目录，读该目录已有的 LAW、AGENT-DESIGN 和 AGENT；蠢猪档案的子目录还要读 `4_content` 的三份总则。上表的“主要源码”列管一级目录，本表补蠢猪档案的子目录。协议与档案共用的服务见 [4_content 的入口](4_content/AGENT-DESIGN.md#入口)。有些行为由配置或云端设置决定，代码里看不出来，见“配置与云端”列。
+改某项业务的代码前，先按下表找到它所属的目录，读该目录已有的 LAW、AGENT-DESIGN 和 AGENT。内容板块各子目录共用 [4_content 的总则](4_content/LAW.md)。改页面时再看[共用页面](4_content/0_pages/AGENT-DESIGN.md)及所属的[档案](4_content/0_pages/0_story/LAW.md)或[协议](4_content/0_pages/1_policy/LAW.md)。
+
+上表的“主要源码”列管一级目录，本表补内容板块的子目录。协议与档案共用的服务见 [4_content 的入口](4_content/AGENT-DESIGN.md#入口)。有些行为由配置或云端设置决定，见“配置与云端”列。
 
 | 目录 | 源码 | 配置与云端 |
 | --- | --- | --- |
-| `4_content/0_stories` | `server/services/content/kinds/story/story.service.ts`、`server/shared/content-story-html.ts` 的摘要校验、`app/features/content/kinds/story/{stories,event,story-cover}.ts`、`app/pages/story/index.vue`、`app/pages/story/[id]/index.vue`、`app/components/MyContent/Story/` | — |
-| `4_content/1_drafts` | `server/services/content/drafts/`、`server/services/content/kinds/story/draft*.ts`、`server/shared/content-draft.ts`、`server/shared/types/content-draft.ts`、`app/features/content/drafts/`、`app/features/content/kinds/legal/draft.ts`、`app/features/content/kinds/story/{draft.store,draft-list,editing}.ts`、`app/pages/story/[id]/edit.vue`、`app/pages/story/index.vue`、`app/components/MyContent/Story/DraftList.vue` | — |
-| `4_content/2_STML` | `packages/stml/src/` 的语法、诊断和编辑操作、`server/shared/content-{story-html,html-view,placeholder}.ts`、`server/services/content/stml-version.ts`、`app/features/content/stml/editor.ts` 与 `editor/`、`app/components/MyContent/Stml/Editor.vue`、`app/components/MyContent/Html/` | — |
+| `4_content/0_pages` | `app/components/MyContent/Entry{Card,Header,Summary,Toolbar,Waterfall}.vue` | — |
+| `4_content/0_pages/0_story` | `server/services/content/kinds/story/{story,story-visits}.service.ts`、`server/shared/content-story-html.ts` 的摘要校验、`app/features/content/kinds/story/{stories,event,story-cover}.ts`、`app/pages/story/index.vue`、`app/pages/story/[id]/index.vue`、`app/components/MyContent/Story/` | `app.content.kinds.story` |
+| `4_content/0_pages/1_policy` | `app/pages/legal/`、`app/components/MyPolicy/`、`app/components/MyAdmin/PoliciesView.vue`、`app/components/MyAdmin/Policy*.vue`、`app/features/content/kinds/legal/`、`server/trpc/routers/policies.ts`、`server/services/policy-store.ts`、`server/services/content/kinds/legal/` | `app.content.kinds.legal` |
+| `4_content/1_drafts` | `server/services/content/drafts/`、`server/services/content/kinds/story/draft*.ts`、`server/services/content/kinds/legal/policy-admin.service.ts`、`server/services/content/versions/write.ts`、`server/shared/content-draft.ts`、`server/shared/types/content-draft.ts`、`app/features/content/drafts/`、`app/features/content/kinds/legal/draft.ts`、`app/features/content/kinds/story/{draft.store,draft-list,editing}.ts`、`app/pages/story/[id]/edit.vue`、`app/pages/story/index.vue`、`app/components/MyContent/Story/DraftList.vue` | `app.content.draft` |
+| `4_content/2_STML` | `packages/stml/src/` 的语法、诊断和编辑操作、`server/shared/content-{story-html,html-view,placeholder}.ts`、`server/shared/policies.ts`、`server/services/content/stml-version.ts`、`server/services/content/versions/stml-cache-repair.ts`、`app/features/content/stml/editor.ts` 与 `editor/`、`app/components/MyContent/Stml/Editor.vue`、`app/components/MyContent/Html/` | `app.content.kinds.story`、`app.content.kinds.legal` |
 | `4_content/3_references` | `packages/stml/src/{references,id-references,reference-occurrences}.ts`、`server/shared/content/references/`、`server/shared/types/content-delete-impact.ts`、`server/services/content/references/`、`app/components/MyContent/DeleteImpact.vue` | — |
 | `4_content/4_attachments` | `app/components/MyContent/Attachment/`、`app/features/content/{attachments,uploads}/`、`server/services/content/attachments/` 下的工作区、`version-folders.ts` 及 `uploads/`、`server/shared/content-workspace.ts` | `app.content.attachment.{workspace,upload}` |
 | `4_content/5_images` | `server/lib/oss-image-processing.ts`（生产唯一的图片处理，在阿里云上转换）、`server/services/content/attachments/images/`、`server/services/content/attachments/uploads/upload-image.service.ts`、[图片扫描适配器](../../server/services/content/background.service.ts)、`server/shared/content/attachments/image-format.ts`、`app/features/content/image-editor/`、`app/components/MyContent/Attachment/ImageEditor.vue`。`server/lib/webp-image-processing.ts` 只供离线性能脚本，生产不走 | `app.content.attachment.{image,redact,imageEditor}`；`contentImages`（`config/shared.yaml`） |
@@ -67,6 +73,7 @@ docs/2_domains/
 - `5_operations` 与 `SID#1`：怎么执行迁移、部署、排障归流程文档，`5_operations` 写这些设施对业务承诺什么。数据迁移和版本交付已由 `SID#1.1`、`SID#1.3`、`SID#1.4` 覆盖，`5_operations` 不重复。
 - `5_operations` 与各业务目录：通知和后台扫描的通用机制在 `5_operations`，某项业务何时发通知、扫描处理什么待办，写在该业务自己的目录。
 - `4_content` 与它的子目录：角色和机密规则各子目录都要用，统一写在 `4_content`，子目录只写自己的差异。
+- [协议页](4_content/0_pages/1_policy/AGENT-DESIGN.md)管版本、阅读、编辑、发布和统计。[账号](1_accounts/AGENT-DESIGN.md#协议与本人决定)管注册同意、登录询问、本人决定和共享。[控制台](3_admin/AGENT-DESIGN.md#操作日志排查)管查阅他人回答时的权限与审计。
 
 ## 三类文档的骨架
 
@@ -126,9 +133,10 @@ Agent 提供草稿时照这个写法来，宁短勿长，另在末尾列出『�
 
 | 表 | 归属 |
 | --- | --- |
-| `users`、`user_login_sessions`、`user_login_session_tokens`、`device_observation_consents`（旧授权的撤回和清理）、`action_logs`、`action_log_subjects`、`auth_challenge_redemptions`、`action_access_audit`、`action_search_subjects`、`policies`、`policy_version_settings`、`account_policy_decisions`、`account_policy_receipts`、`account_social_privacy` | `1_accounts` |
+| `users`、`user_login_sessions`、`user_login_session_tokens`、`device_observation_consents`（旧授权的撤回和清理）、`action_logs`、`action_log_subjects`、`auth_challenge_redemptions`、`action_access_audit`、`action_search_subjects`、`account_policy_decisions`、`account_policy_receipts`、`account_social_privacy` | `1_accounts` |
 | `content_entries`、`content_versions` | `4_content`，档案和协议共用的实体、草稿与正式版 |
-| `content_stories`、`content_story_views`、`content_story_readers` | `4_content/0_stories` |
+| `content_stories`、`content_story_views`、`content_story_readers` | `4_content/0_pages/0_story` |
+| `policies`、`policy_version_settings` | [`4_content/0_pages/1_policy`](4_content/0_pages/1_policy/AGENT-DESIGN.md#事项与版本) |
 | `content_story_drafts` | `4_content/1_drafts`，档案编辑附表并供协议租约复用 |
 | `content_title_namespace`、`content_reference_journals`、`content_references` | `4_content/3_references` |
 | `content_attachments`、`content_legal_workspaces` | `4_content/4_attachments`；图片相关的列由 `5_images` 说明，读取授权相关的列由 `6_access` 说明 |
@@ -152,6 +160,6 @@ Agent 提供草稿时照这个写法来，宁短勿长，另在末尾列出『�
 2. `2_pages`（三份文档齐）
 3. `3_admin`（三份文档齐，用户、操作日志和运行状态的待验场景见[界面走查](3_admin/AGENT.md#新增界面走查)）
 4. `0_framework`、`5_operations`
-5. `4_content` 及其子目录，按 0 到 7 的顺序
+5. `4_content` 及其子目录，按 0 到 7 的顺序，其中 `0_pages` 再分 `0_story` 和 `1_policy`
 
-先写账号，是因为其他板块都依赖它的角色和权限定义。档案放最后，是因为它的角色一节要引用账号的权限，通知和后台任务要引用 `5_operations`。
+先写账号，是因为其他板块都依赖它的角色和权限定义。内容放最后，是因为它的角色一节要引用账号的权限，通知和后台任务要引用 `5_operations`。

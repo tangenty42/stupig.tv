@@ -1,18 +1,22 @@
 # AGENT-DESIGN：草稿机制的实现
 
 - 本文档状态：PENDING（初稿，待人类审阅）
-- 覆盖范围：云端草稿表、编辑权（租约）、草稿命令、发布、舍弃、删除档案、未发布草稿列表、编辑页
+- 覆盖范围：档案和协议共用的保存、编辑权与通知，档案的草稿命令、发布、舍弃、删除、列表和编辑页。协议的预览、发布与排期另见[协议页](../0_pages/1_policy/AGENT-DESIGN.md#协议发布)
 - 对应 LAW：[SID#2.4.1.LAW](LAW.md)；总则见 [SID#2.4.AGENT-DESIGN](../AGENT-DESIGN.md)
 
 ## 入口
 
 | 位置 | 内容 |
 | --- | --- |
-| `server/services/content/kinds/story/draft.service.ts` | 新建、读取、列表、取得编辑权、草稿命令 |
-| `server/services/content/drafts/draft-auth.service.ts` | 事务内重读身份和权限 |
+| `server/services/content/kinds/story/draft.service.ts` | 档案的新建、读取、列表、取得编辑权、草稿命令 |
+| `server/services/content/kinds/legal/policy-admin.service.ts` | 协议的草稿基线、预览、发布、排期及恢复来源 |
+| `server/services/content/drafts/draft-auth.service.ts`、`lease.repository.ts` | 档案和协议在事务内复核身份、权限及编辑权，取得、续期或交还租约 |
+| `server/services/content/drafts/draft-version.repository.ts`、`server/services/content/versions/write.ts` | 两类草稿共用的正文修订、版本和引用写入 |
 | `server/services/content/kinds/story/draft.repository.ts`、`draft-summary.ts` | 读取草稿行、从正文前 4096 字符取标题 |
-| `server/services/content/drafts/draft-sync.service.ts` | 草稿通知的 MQTT 读取凭据 |
-| `server/shared/content-draft.ts`、`server/shared/types/content-draft.ts` | 租约时长、命令和回执的类型 |
+| `server/services/content/drafts/draft-notifications.ts`、`draft-sync.service.ts` | 两类草稿共用的通知入队、MQTT 读取凭据与订阅权限 |
+| `server/shared/content-draft.ts`、`server/shared/types/content-draft.ts` | 编辑身份、版本标记、租约时长、命令和回执的类型 |
+| `app/features/content/drafts/draft-session.ts` | 两边共用的保存调度和待确认状态 |
+| `app/features/content/kinds/legal/draft.ts` | 协议版本核对、恢复来源、编辑权交接及发布前复核 |
 | `app/features/content/kinds/story/draft.store.ts` | 档案租约、命令回执、正文快照、恢复区 |
 | `app/features/content/kinds/story/editing.ts` | 档案状态文字、发布、舍弃、删除和上传许可 |
 | `app/features/content/kinds/story/draft-list.ts`、`app/components/MyContent/Story/DraftList.vue` | 未发布草稿列表 |
@@ -26,7 +30,7 @@
 | --- | --- |
 | `id` | 32 位十六进制随机串 |
 | `entry_id` | 统一的内容实体 ID，可关联未发布档案和协议租约；实体删除时级联 |
-| `story_id` | 对应的档案；未发布时为空。唯一键，所以一篇档案最多一份草稿；外键 `ON DELETE CASCADE`，删档案时草稿一起删 |
+| `story_id` | 已绑定的档案 ID，唯一且删除时级联。未发布的档案和协议租约都为空 |
 | `created_by`、`create_request_id` | 创建者和请求 ID 组成唯一键，用于识别新建请求的重试 |
 | `namespace_revision`、`title_revision` | 保存时记录的附件命名空间和档案标题修订号。快照优先返回当前修订号 |
 | `published_main_revision` | 草稿基于的正式版版本号；未发布时为空 |
@@ -36,23 +40,27 @@
 | `lease_until` | 编辑权到期时间；让出时置空 |
 | `last_command_seq`、`last_command_hash`、`last_command_result` | 最近一条命令的序号、指纹和回执，用于重放 |
 
-草稿的 STML 源码、修订及双 AST 保存于 `content_versions` 中的无版号版本。档案草稿的 `source` 直接取版本源码，API 的 `draft_revision` 取版本行的 `revision`，用于确认发布和舍弃。草稿附表原有的同名列在[维护迁移](../../../../migrations/20261227000000_retire_story_snapshots.ts)中移除。版本行的 `source_revision` 只在源码改变时递增，用于核对 AST。协议租约复用附表和共享的授权检查，协议正文也存入内容版本。 [草稿仓储](../../../../server/services/content/kinds/story/draft.repository.ts)
+草稿的 STML 源码、修订及可选的双 AST 保存于 `content_versions` 中的无版号版本。档案草稿的 `source` 直接取版本源码，API 的 `draft_revision` 取版本行的 `revision`，用于确认发布和舍弃。草稿附表原有的同名列在[维护迁移](../../../../migrations/20261227000000_retire_story_snapshots.ts)中移除。版本行的 `source_revision` 只在源码改变时递增，用于核对 AST。档案和协议通过[同一份草稿仓储](../../../../server/services/content/drafts/draft-version.repository.ts)写入版本。没有草稿时取该实体所有版本的最大修订加一，从未有过版本时从 1 开始。更新时每次保存增加一次 `revision`，即使正文没有改变。
 
 草稿创建时间、更新时间和更新人保存在 `content_versions`。租约续期不改变正文更新时间。
+
+协议第一次申请编辑权时即可有 `content_story_drafts` 行，第一次保存才有草稿版本。发布或舍弃后仍保留租约行。判断有没有草稿查 `content_versions.draft_slot`，不能看租约行是否存在。协议编辑接口的 `draft_id` 是草稿版本 ID。档案的草稿 ID 则是附表的 `id`，首次发布后继续沿用。
 
 ## 编辑权
 
 - 租约时长 `draft_lease_ms()` = 保活间隔 + 2 × 请求超时 + 余量，按当前配置是 10 + 2 × 5 + 3 = 23 秒。
-- 取得编辑权时，`acquireDraft` 核对 `expected_epoch` 和数据库时间。仅在租约空闲且代数一致时增加代数、清空命令记录并授予新租约。其他情况只返回快照。`occupied` 取决于剩余租期，过期但代数落后时它也为假。若原取权回包丢失，用相同页面、令牌和预期代数重试，仍在原租期内的持有者能从 `owned` 认出上次成功。重试不续期。
-- 持有者必须同时匹配用户、登录会话、页面、代数和令牌。换了标签页或重新登录都算别人。
-- 页面一侧把截止时间算得比服务端早一个余量，到点就停止编辑，状态变为“连接中断”，不等网络报错。
-- 续期按命令回执处理，见下表。编辑页无输入时仍按保活间隔发送不带 `source` 的 `sync`。
-- 让出：页面隐藏、`pagehide` 或离开时，先等在途命令结束。结果未知的命令按原序号和载荷重放。`release` 可携带未确认的最新正文，但已被明确拒绝且未修复的正文留在恢复区，只发不带正文的 `release`。如果 `release` 首次触发正文校验失败，服务端会续租，此时再用下一序号让权一次。成功后 `lease_until` 置空。
-- 关页时的 `release`：请求体小于 64 KiB 时 fetch 带 `keepalive`，页面关掉后浏览器仍会送出（`app/composables/useTrpcClient.ts`）。更大的、被强关或断网没送到的，靠租约到期兜底。
-- 草稿的六个接口（`createDraft`、`listDrafts`、`getDraft`、`acquireDraft`、`commandDraft`、`draftSyncCredentials`）不走批量请求，直接单发。
-- 创建、读取、取得租约和发送命令都带 [`source_format: 'stml-id-v2'`](../../../../server/shared/content-draft.ts)。[输入校验](../../../../server/trpc/schemas.ts)拒绝旧版本及未声明的参数，校验后去掉标记。版本不符时提示刷新。编辑器收到缺少 `source` 的旧快照时也停止同步，保留本地输入供复制。
+- 档案取得编辑权时，`acquireDraft` 核对 `expected_epoch` 和数据库时间。仅在租约空闲且代数一致时增加代数、清空命令记录并授予新租约。其他情况只返回快照。`occupied` 取决于剩余租期，过期但代数落后时它也为假。若原取权回包丢失，用相同页面、令牌和预期代数重试，仍在原租期内的持有者能从 `owned` 认出上次成功。重试不续期。
+- 两类草稿共用[编辑身份](../../../../server/shared/content-draft.ts)。`page_id` 和 `token` 分别用 16 和 32 个随机字节，编码为 32 和 64 位小写十六进制字符串。持有者必须同时匹配用户、登录会话、页面、代数和令牌。
+- [协议](../0_pages/1_policy/AGENT-DESIGN.md#编辑与恢复)的 `editLease` 合并取权和续期。空闲时同样增加代数，当前持有者可续期，其他页面只能读。保存、舍弃和发布都要带上完整租约。发布提交时交还编辑权，失败回滚不让权。
+- 两类草稿保存、舍弃和发布都在事务内锁住用户、登录会话、令牌和租约。通知入队后再按数据库时间复核会话、令牌和租约，过期则回滚。已提交操作的重放另按各自的回执规则处理。
+- 档案编辑页把截止时间算得比服务端早一个余量，到点就停止编辑，状态变为“连接中断”，不等网络报错。
+- 档案续期按命令回执处理，见下表。编辑页无输入时仍按保活间隔发送不带 `source` 的 `sync`。
+- 档案页面隐藏、`pagehide` 或离开时，先等在途命令结束。结果未知的命令按原序号和载荷重放。`release` 可携带未确认的最新正文，但已被明确拒绝且未修复的正文留在恢复区，只发不带正文的 `release`。如果 `release` 首次触发正文校验失败，服务端会续租，此时再用下一序号让权一次。成功后 `lease_until` 置空。
+- 两类编辑页关页时都尽力让权。[请求客户端](../../../../app/composables/useTrpcClient.ts)只给小于 64 KiB 的档案 `release` 和协议 `editLease` 释放请求加 `keepalive`。浏览器仍可能丢弃请求，未成功让权时靠租约到期兜底。
+- 客户端单发档案的 `createDraft`、`listDrafts`、`getDraft`、`acquireDraft`、`commandDraft`，两类草稿共用的 `draftSyncCredentials`，以及协议的 `editLease`。协议的保存、舍弃、预览和发布仍走普通批量通道。
+- 档案的 `createDraft`、`getDraft`、`acquireDraft`、`commandDraft` 和协议的 `editLease`、`saveDraft`、`discardDraft`、`preview`、`publish` 都带 [`source_format: 'stml-id-v2'`](../../../../server/shared/content-draft.ts)。[输入校验](../../../../server/trpc/schemas.ts)拒绝旧版本及未声明的参数，校验后去掉标记。版本不符时两边都停止重试，提示刷新。有未保存的输入时保留本地文本，提醒先复制源码。档案编辑器收到缺少 `source` 的旧快照时也按版本不符处理。
 
-## 草稿命令
+## 档案草稿命令
 
 `commandDraft` 处理 `sync`、`release`、`publish`、`reset`、`delete` 五种命令，每条都带租约和序号 `seq`。只有 `sync` 和 `release` 可以带 `source`。空字符串表示保存空正文，省略表示只处理租约。
 
@@ -88,7 +96,7 @@
 
 [草稿服务](../../../../server/services/content/kinds/story/draft.service.ts)的创建、发布、舍弃和删除均不写[操作日志](../../1_accounts/AGENT-DESIGN.md#操作与业务记录)。编辑会话、命令回执、重试和删除行为仍由草稿事务处理。旧日志不再展示，按原到期时间清理。
 
-## 新建
+## 新建档案
 
 `createDraft` 带页面生成的 `request_id`。同一用户重复提交时，`ON DUPLICATE KEY` 返回已有的那份。[新草稿模板](../../../../server/shared/content-story-html.ts)默认标题为『新建档案』，带评分标签 `/人上人` 和空段落 `<p></p>`，作者按需补写 `time`。成功后页面用 `replace` 跳到 `/story/draft-<id>/edit`，首次发布后再跳到 `/story/<story_id>/edit`。
 
@@ -96,22 +104,24 @@
 
 读不到非空标题时显示『—』。列表左上角按现有草稿提供『修改草稿』（已绑定档案）和『未发布』（未绑定档案）筛选。未选时显示全部，选中多个时匹配任一项。筛选按钮和卡片上的对应标签默认描边，选中后实底。切换视图时保留选择，与已发布档案的标签筛选相互独立。
 
-`listDrafts` 一次返回 `story_id` 为空或 `unpublished_changes = 1` 的全部草稿，按更新时间倒序（同一时刻再按 `id` 倒序）。标题从正文前 4096 字符的 Front Matter 里取，不返回正文。列表页按保活间隔轮询，并订阅 `content_drafts:all`。`DraftList` 在顶层 await 首次请求（水合期间跳过），只在浏览器取数。列表页在切换时借此保留旧视图，见 `0_stories` 的列表页说明。
+`listDrafts` [先限定档案类型并关联草稿版本](../../../../server/services/content/kinds/story/draft.repository.ts)，一次返回 `story_id` 为空或 `unpublished_changes = 1` 的全部草稿，按更新时间倒序（同一时刻再按 `id` 倒序）。标题从正文前 4096 字符的 Front Matter 里取，不返回正文。列表页按保活间隔轮询，并订阅结果里的 `channel`。`DraftList` 在顶层 await 首次请求（水合期间跳过），只在浏览器取数。列表页在切换时借此保留旧视图，见 [档案列表页](../0_pages/0_story/AGENT-DESIGN.md#入口)。
 
 尚无数据且正在取数时，[草稿列表](../../../../app/components/MyContent/Story/DraftList.vue)用 `MyLoading` 显示转圈。收到空结果时显示『还没有草稿~』。请求失败时显示带刷新图标的大号描边按钮『重新加载』。首载失败提示『草稿列表加载失败，请重试』。临时刷新失败提示『草稿列表更新失败』，保留原列表和订阅。403 时立即清空列表、退订私有频道，提示『当前身份无权访问云端草稿』。连续后台失败只提示一次，手动重试失败可再次提示。
 
 ## 通知
 
-| 资源 | 什么时候写 |
-| --- | --- |
-| `content_draft:<id>` | 取得编辑权、正文变化、`publish`/`reset`/`release`/`delete` 成功 |
-| `content_drafts:all` | 新建、正文变化、上述命令成功 |
+两边都在写草稿的事务中调用 [enqueue_draft_refresh](../../../../server/services/content/drafts/draft-notifications.ts)。浏览器订阅服务端下发的 `channel`，收到通知再按原权限读取。单纯续租不发通知，否则每次收到通知去核对编辑权，又会引出下一条通知。
 
-首次发布只刷新公开列表，更新和删除还刷新正文，详见[档案订阅](../0_stories/AGENT-DESIGN.md#数据加载与更新)。草稿通知需要权限，MQTT 读取凭据由 `draftSyncCredentials` 发放，有效期 30 秒，见 [SID#2.5 的通知送达](../../5_operations/AGENT-DESIGN.md#通知送达)。
+| 订阅什么 | 档案 | 协议 |
+| --- | --- | --- |
+| 单份草稿（`content_draft`） | 按草稿 ID。取得编辑权、保存正文、发布、重置、让权或删除时通知 | 按事项的 `entry_id`。取得或交还编辑权、保存、舍弃或发布时通知 |
+| 列表（`content_drafts`） | 未发布草稿列表。新建、保存正文、发布、重置、让权或删除时通知 | 协议管理列表。第一次保存、舍弃或发布时更新『有草稿』，单改正文不刷新整页 |
 
-草稿六个接口的 HTTP 响应一律带 `Cache-Control: no-store`，包括鉴权失败、出错和混有草稿接口的批量请求；这些请求出错时日志只记错误码（`server/api/trpc/[trpc].ts`）。
+协议在第一份草稿之前就有事项，舍弃后也还是这个事项。因此版本列表和编辑页从第一次打开起就能收到这份草稿的变更，草稿重建后不用换频道。档案发布另见[档案订阅](../0_pages/0_story/AGENT-DESIGN.md#数据加载与更新)，协议发布另见[加载与更新](../0_pages/1_policy/AGENT-DESIGN.md#加载与更新)。私有连接凭据及按内容类型授权见 [SID#2.5 的通知送达](../../5_operations/AGENT-DESIGN.md#通知送达)。
 
-## 编辑页
+[tRPC 入口](../../../../server/api/trpc/%5Btrpc%5D.ts)对档案的五个草稿接口及 `draftSyncCredentials` 设置 `Cache-Control: no-store`，协议接口设置 `private, no-store`。鉴权失败和混合批量请求也受保护。报错日志保留请求编号、接口路径及错误码，省略异常详情。
+
+## 档案编辑页
 
 档案编辑页在创建页面实例时[解析路由 ID](../../../../app/utils/route-id.ts)。草稿和引用查询使用同一档案编号，传给编辑器的 `entryId` 为不带前导零的十进制字符串。`new` 和 `draft-<32 位小写十六进制字符>` 保留独立入口，其他无效编号返回 404。
 
@@ -176,13 +186,15 @@
 ## LAW 没写的细节
 
 - 编辑页的标题固定为“蠢猪档案 - 编辑”，并设 `noindex, nofollow`。
-- 页头摘要从当前源码解析。YAML 无效时标题显示『—』，不会沿用旧摘要。仅正文有错时仍显示有效标题。面包屑取[已发布标题](../0_stories/AGENT-DESIGN.md#详情页)。
-- 从未发布的草稿在附件区显示『发布档案后即可上传附件』。
+- 页头摘要从当前源码解析。YAML 无效时标题显示『—』，不会沿用旧摘要。仅正文有错时仍显示有效标题。面包屑取[已发布标题](../0_pages/0_story/AGENT-DESIGN.md#详情页)。
+- 从未发布的档案草稿在附件区显示『发布档案后即可上传附件』。
 
 ## 验收标准
 
 | 条目 | 测试 |
 | --- | --- |
+| 连续输入时按时保存最新正文、合并在途等待、取消离页确认 | [共用会话测试](../../../../app/features/content/drafts/draft-session.test.ts) |
+| 协议的编辑权交接、恢复、发布前复核和服务端事务 | 见[协议页验收标准](../0_pages/1_policy/AGENT-DESIGN.md#验收标准) |
 | 开始只读，从服务端取得编辑权，不用本地存储 | `draft.store.test.ts` 的 “starts read only …” |
 | 被接管时未确认的输入进恢复区 | `draft.store.test.ts` 的 “moves unconfirmed input to a read only recovery area …” |
 | 到保守截止时间就停止编辑 | `draft.store.test.ts` 的 “stops editing at the conservative deadline …” |
@@ -194,27 +206,27 @@
 | 舍弃未发布草稿会删除它 | `draft.store.test.ts` 的 “removes an unpublished draft on discard …” |
 | 舍弃的确认绑定当时的版本和输入 | `editing.test.ts` 的 “binds destructive reset approval …” |
 | 区分空闲草稿和被别的页面占用的草稿 | `editing.test.ts` 的 “distinguishes an available draft …” |
-| 未发布前不能上传附件 | `editing.test.ts` 的 “rejects attachment uploads before a story exists” |
+| 档案未发布前不能上传附件 | `editing.test.ts` 的 “rejects attachment uploads before a story exists” |
 | 跨标签页、过期、丢失回复、舍弃的完整流程 | `tests/e2e/content-draft-*.spec.ts` |
-| 服务端的租约判定、命令序号、重放、`snapshot_changed`、发布基线、`reset`、列表查询范围与排序 | [draft.service.test.ts](../../../../server/services/content/kinds/story/draft.service.test.ts)（替身数据库，只验证分支和查询；SQL 实际效果靠 E2E） |
+| 服务端的租约判定、命令序号、重放、`snapshot_changed`、发布基线、`reset`、列表查询范围与排序 | [draft.service.test.ts](../../../../server/services/content/kinds/story/draft.service.test.ts)使用数据库替身。实际的写入、回滚和并发见[临时库专项](../../../../scripts/verify/cloud-drafts.ts) |
 | 恢复区对话框 | [编辑页组件测试](../../../../app/pages/story/[id]/edit.nuxt.test.ts) |
 
-### 档案和协议共用的草稿会话
+## 档案和协议共用的草稿会话
 
 [编辑工作区](../../../../app/components/MyContent/EditorWorkspace.vue)用 Ctrl+Alt+P（macOS 为 ⌘⌥P）触发『发布』或『首次发布』，沿用按钮的可用状态及校验。协议进入发布预览，仍需手动确认发布。Ctrl+Enter 不发布，避免使用 Ctrl+Shift+Enter 操作卡片时误触。输入法组合、长按重复、弹窗和其他输入框不触发发布。
 
-[保存调度](../../../../app/features/content/drafts/draft-session.ts)从适配器读取能否写入、是否有未确认内容。档案按上次带正文的请求开始时间节流，协议在停止输入 900 ms 后保存。两端都合并在途请求。快捷键、离页和应用更新可以跳过定时等待，拿到确认才继续保存新输入。若加入的普通同步仅因节流未发包，强制保存重新检查会话和发送条件，再直接推进。失权、明确拒绝和需要重新同步时结束等待。超时只结束这次等待，已发请求仍可确认自己的快照，后续自动保存按原策略继续。
+[保存调度](../../../../app/features/content/drafts/draft-session.ts)从适配器读取能否写入、是否有未确认内容。两边都按上一次带正文的请求开始时间节流（`saveThrottleMs`，当前 1 秒）。第一笔可以立即保存。连续输入只更新待存正文，不推迟定时器。已有请求时等回包，再按最新输入和剩余间隔安排下一次保存。快捷键、离页和应用更新可以跳过定时等待，拿到确认才继续保存新输入。若加入的普通同步仅因节流未发包，强制保存重新检查会话和发送条件，再直接推进。失权、明确拒绝和需要重新同步时结束等待。超时只结束这次等待，已发请求仍可确认自己的快照，后续自动保存按原策略继续。
 
 - 云端 A，发出 B 后又改回 A，仍算未确认。只有 B 确认且最新输入也已保存，才能显示已保存。仅续租不算带正文的请求。已保存未发布、未确认、恢复区有内容分别判断。
 - 档案和协议都以 `ReferenceEditorSnapshot.source` 同步当前源码，包括未完成的输入。语法、摘要和引用诊断不阻止存稿，引用问题只影响发布资格。草稿状态和离页确认看最新输入是否已获云端确认。权限、编辑权、修订冲突和正文大小限制照常检查。
-- 两类草稿和档案正式版共用[版本写入](../../../../server/services/content/versions/write.ts)。若 MySQL 因 AST 缓存的 JSON 嵌套过深而拒绝写入，只将该版本的写入去掉缓存重试一次。引用索引和通知均只更新一次。其他数据库错误照常回滚。
+- 两类草稿和两类正式版都按[共用版本写入规则](../AGENT-DESIGN.md#实体与版本)处理缓存和引用。
 - [页面绑定](../../../../app/features/content/drafts/draft-page.ts)接入[离开保护](../../../../app/features/content/drafts/draft-leave.ts)及[应用更新工作表](../../../../app/features/app-update/work.ts)。Ctrl+S / ⌘S 调用编辑器格式化后等待草稿保存，图片编辑器在捕获阶段优先处理。隐藏通知与 pagehide 合并。换号、重开或卸载取消旧离页等待，确认只对弹窗打开时的输入有效。更新前再次检查未确认输入、恢复区和业务操作。档案在可复用的 Pinia store 登记更新保护，协议在编辑页作用域登记，浏览器监听均随页面清理。
 
 | 差异 | [档案](../../../../app/features/content/kinds/story/draft.store.ts) | [协议](../../../../app/features/content/kinds/legal/draft.ts) |
 | --- | --- | --- |
-| 写入凭据 | 同一租约、命令序号及载荷重放，核对回执种类和序号 | 保存携带草稿 ID、修订、正式版 ID 和租约。结果未知先读版本，原稿须匹配下一修订、基线、正文及预期恢复来源。首次保存前按[服务端规则](../../../../server/services/content/kinds/legal/policy-admin.service.ts)取所有版本的最大修订加一，包括已排期、已取消的版本，无历史时从 1 开始。即使正文相同，跳过修订也需要显式合并。基线未变可重试，有分歧则等显式合并 |
-| 同步和交接 | `useSyncedData` 通知和轮询，按服务端剩余租期保守禁写。隐藏时由 `release` 携带可保存的最终正文 | 正文成功载入后才取权。每 8 秒独立续租，按 `policies:all` 核对版本。隐藏先限时保存再串行让权，回到前台先禁写再核对。干净页跟进云端，草稿消失时按需读取正式版的编辑源码或初始模板 |
-| 失权和发布 | 未确认输入进入[恢复区](../../../../app/components/MyContent/DraftRecovery.vue)，重新持权后可恢复。发布命令前同步并校验最新快照 | 仅失权先重新取得并核对。分歧时保留本地正文，显式采用最新修订后才允许覆盖。[协议页](../../../../app/components/MyAdmin/PoliciesView.vue)确认发布时等租约队列及让权完成，再核对修订、预览摘要、模式、原因和排期 |
+| 写入凭据 | 同一租约、命令序号及载荷重放，核对回执种类和序号 | 保存携带草稿 ID、修订、正式版 ID 和租约。结果未知先读版本，原稿须匹配下一修订、基线、正文及预期恢复来源。首次保存前按[服务端规则](../../../../server/services/content/drafts/draft-version.repository.ts)取所有版本的最大修订加一，包括已排期、已取消的版本，无历史时从 1 开始。即使正文相同，跳过修订也需要显式合并。基线未变可重试，有分歧则等显式合并 |
+| 同步和交接 | `sync` 保存或单独保活都续租。`useSyncedData` 接收通知和轮询，按服务端剩余租期保守禁写。隐藏时由 `release` 携带可保存的最终正文 | 正文成功载入后才取权。保存不续租，另按共用的 `keepaliveIntervalMs` 每 10 秒保活，收到本项草稿通知或 `policies:all` 时核对版本。隐藏先限时保存，随后[立即交还已持有的租约](../0_pages/1_policy/AGENT-DESIGN.md#编辑与恢复)，回到前台先禁写再核对。干净页跟进云端，草稿消失时按需读取正式版的编辑源码或初始模板 |
+| 失权和发布 | 未确认输入进入[恢复区](../../../../app/components/MyContent/DraftRecovery.vue)，重新持权后可恢复。发布命令前同步并校验最新快照 | 仅失权先重新取得并核对。分歧时保留本地正文，显式采用最新修订后才允许覆盖。[协议页](../../../../app/components/MyAdmin/PoliciesView.vue)确认发布时暂停续期，等在途租约请求结束，核对本页编辑权、修订、预览摘要、模式、原因和排期，随发布请求提交租约 |
 
 协议适配器把草稿 ID、修订和已确认的恢复来源 `restored_id` 一起更新。加载、采用云端稿、显式合并及保存确认都使用这份基线。保存成功后版本列表可能尚未刷新，下一次保存直接使用已确认的来源。
 
@@ -222,6 +234,6 @@
 
 结果未知时，先前已经发出的续租回包失效。重新持权并核对版本前，自动保存和快捷键都不能再发正文。即使结果与发送记录吻合，现有接口也只能核对云端状态，无法辨别产生完全相同结果的写入者。
 
-协议舍弃事务只删除草稿版本。页面标记已舍弃后返回协议详情，离页交还租约并跳过追存。若导航被拦截且仍是原会话，重新加载同一事项。换号、权限变化、目标变化或卸载后清除身份。详见[协议发布](../../3_admin/AGENT-DESIGN.md#协议发布)。
+协议舍弃事务只删除草稿版本。页面标记已舍弃后返回协议详情，离页交还租约并跳过追存。若导航被拦截且仍是原会话，重新加载同一事项。换号、权限变化、目标变化或卸载后清除身份。详见[协议编辑与恢复](../0_pages/1_policy/AGENT-DESIGN.md#编辑与恢复)。
 
 第三种内容须提供可写条件、当前输入和确认基线、发送及判定结果的方法、远端通知和取权方式、恢复与让权策略。将业务操作和恢复区接入更新保护，目标或身份变化时重置调度并取消旧导航。发布、舍弃、历史版本和附件权限仍由业务方校验。

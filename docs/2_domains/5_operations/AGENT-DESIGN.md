@@ -88,12 +88,12 @@
 | 路径 | 投递 | 丢失时 |
 | --- | --- | --- |
 | `publish_refresh()` | 已连上则立即以配置的 QoS 发出；断线时进内存队列，连上后一次发完 | 队列满了丢最早的一条并记 `mqtt-publish-dropped`；进程退出时队列丢失 |
-| 档案 outbox | 每轮最多领 `scanLimit` 条，一次领一条、领到就发；收到 broker 的 QoS 1 确认后删行 | 未确认则释放租约，按 `retrySeconds × 2^attempts` 退避（上限 `maxRetrySeconds`），记 `delivery_unconfirmed`，并结束本轮，避免 broker 断线时一轮耗光重试 |
+| 档案和协议共用的 outbox | 每轮最多领 `scanLimit` 条，一次领一条、领到就发。收到 broker 的 QoS 1 确认后删行 | 未确认则释放租约，按 `retrySeconds × 2^attempts` 退避（上限 `maxRetrySeconds`），记 `delivery_unconfirmed`，并结束本轮，避免 broker 断线时一轮耗光重试 |
 
-- 草稿类资源（`content_draft*`）走 `privateTopicPrefix`，其他走 `topicPrefix`。
+- [草稿类资源](../../../server/shared/types/sync.ts)走 `privateTopicPrefix`，其他走 `topicPrefix`。单份草稿和列表分别用 `content_draft:<kind>/<摘要>` 和 `content_drafts:<kind>/<摘要>`。类型留给 broker 判权，摘要覆盖完整的资源键。
 - `otp_cooldown`、`otp_cooldown_by_identity`、`content_draft`、`content_drafts` 四类资源的 id 换成 `v1.<HMAC 前 22 字符>`（[sync-channel.ts](../../../server/lib/sync-channel.ts)）。主题名和载荷对只能订阅的 broker 连接可见，手机号空间很小，不带密钥的摘要可以离线穷举还原，所以必须带密钥。密钥由 JWT 密钥派生，轮换 JWT 密钥即轮换所有频道，没有新旧密钥并存的过渡期。浏览器只用接口返回的频道名，冷却查询每次都重新返回，下次查询就跟上新频道。
 - 载荷只有事件 id、类型、资源键和时间戳。
-- 草稿的私有连接凭据由 [draft_sync_credentials](../../../server/services/content/drafts/draft-sync.service.ts) 签发，有效期为 `app.content.draft.notificationCredentialSeconds`（现为 30 秒），broker 以此作为连接的到期时间。签发时和 broker 回调认证连接时都重查草稿身份，只放行订阅私有主题前缀。
+- 两类草稿共用一条私有连接。[draft_sync_credentials](../../../server/services/content/drafts/draft-sync.service.ts) 签发凭据，有效期为 `app.content.draft.notificationCredentialSeconds`（现为 30 秒），broker 以此作为连接的到期时间。签发和连接认证时都从数据库[核对会话和权限](../../../server/services/content/drafts/draft-auth.service.ts)。有哪类内容的『完全』权限，才放行该类草稿和列表的订阅。有两种权限的能同时订阅两类，不能订阅整个私有目录或发布消息。
 
 前端在 [useDataSync.ts](../../../app/composables/useDataSync.ts)，公开和私有各一条连接：
 
@@ -111,10 +111,10 @@
 | 资源类型 | 发布方式 | 归属 |
 | --- | --- | --- |
 | `profile`、`profile_sessions`、`auth_user`、`otp_cooldown`、`otp_cooldown_by_identity` | `publish_refresh()` | `1_accounts`；控制台操作也发其中几类 |
-| `content_stories`、`content_story` | outbox | `4_content/0_stories`、`3_references` |
+| `content_stories`、`content_story` | outbox | [档案列表与详情](../4_content/0_pages/0_story/AGENT-DESIGN.md)、[引用](../4_content/3_references/AGENT-DESIGN.md) |
 | `content_attachments`、`content_upload_session`、`content_uploads` | outbox | `4_content/4_attachments` |
-| `content_draft`、`content_drafts` | outbox，私有主题 | `4_content/1_drafts` |
-| `policies:all` | 首次建立或舍弃协议草稿、附件命名空间变化走 outbox。发布、取消排期和生效扫描调用 `publish_refresh()`。仅更新已有草稿正文不发这条通知 | [协议发布](../3_admin/AGENT-DESIGN.md#协议发布)、[阅读与本人决定](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
+| `content_draft`、`content_drafts` | outbox，按 `story`、`legal` 区分私有主题 | [草稿通知](../4_content/1_drafts/AGENT-DESIGN.md#通知) |
+| `policies:all` | outbox。协议发布、取消排期、到时生效及附件目录变动时刷新。单独操作草稿只通知私有频道 | [协议发布](../4_content/0_pages/1_policy/AGENT-DESIGN.md#协议发布)、[阅读与本人决定](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
 
 ### 扫描清单
 
@@ -128,7 +128,7 @@
 | `preload` | `esa` 1 | 30 s | 档案和协议图片共用。关闭新提交时继续核对已提交任务 | [预热](../4_content/7_storage/AGENT-DESIGN.md#各后台任务) |
 | `sync` | `notification` 1 | 1 s | 内容 outbox 投递 | 本板块（机制）、`4_content`（表） |
 | `receipts` | 无 | 60 s | 过期命令回执的压缩 | `4_content/4_attachments` |
-| `policies` | 无 | 15 s，积压时 2 s | 通知排期版本已到生效时间，按批次清理失效足迹，每轮最多 500 行。服务端授权直接按数据库时间判断 | [协议](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
+| `policies` | 无 | 15 s，积压时 2 s | 每轮最多锁定 100 个到期版本，合写一条目录通知。另清理最多 500 条失效足迹。服务端授权直接按数据库时间判断 | [协议生效](../4_content/0_pages/1_policy/AGENT-DESIGN.md#加载与更新)、[本人决定](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
 | `action_retention` | 无 | 300 s，积压时 5 s | 按到期时间轮转处理操作、主体、核销和访问审计，默认每轮最多 50 批或 5 秒 | [账号](../1_accounts/AGENT-DESIGN.md#操作记录与核销) |
 | `device_observations` | 无 | 60 s | 清理旧版同意并重试撤回 | [账号](../1_accounts/AGENT-DESIGN.md#认证前设备限流) |
 | `storage_audit` | `oss` 1 | 30 s | 存储审计 | 本板块（怎么查）、`4_content/7_storage`（对档案意味着什么） |
@@ -195,7 +195,7 @@
 
 `/api` 下返回 JSON `{ message }`，其他路径返回纯文本。Nitro 的 `error` 钩子负责记录一次日志，响应处理器设置相同的状态码并等待正文写完。tRPC 错误的业务字段（`applicationError`）由 `server/shared/api-error.ts` 过滤后返回，只含公开的错误代码和详情。
 
-一般 tRPC 请求按 Nuxt 构建时的 `import.meta.dev` 决定是否返回意外异常的原文和堆栈。生产环境返回通用提示。[协议与操作日志接口](../../../server/trpc/init.ts)（`policies.*`、`admin.policies.*`、`admin.actions.*`）在开发环境也去掉堆栈。业务异常保留公开提示，参数校验失败统一显示『查询参数无效』，意外异常统一使用通用提示。只有协议预览及发布的 `BAD_REQUEST` 会额外保留 `STML_DIAGNOSTIC` 供编辑器定位。[响应回归](../../../server/trpc/router.test.ts)
+一般 tRPC 请求按 Nuxt 构建时的 `import.meta.dev` 决定是否返回意外异常的原文和堆栈。生产环境返回通用提示。[协议与操作日志接口](../../../server/trpc/init.ts)（`policies.*`、`admin.policies.*`、`admin.actions.*`）在开发环境也去掉堆栈。业务异常保留公开提示，意外异常使用通用提示。参数校验失败通常显示『查询参数无效』。协议编辑请求的[版本标记](../4_content/1_drafts/AGENT-DESIGN.md#编辑权)缺失或过旧时，保留与档案相同的升级提示，供编辑页停止重试并提醒用户复制未保存的源码。只有协议预览及发布的 `BAD_REQUEST` 会额外保留 `STML_DIAGNOSTIC` 供编辑器定位。[响应回归](../../../server/trpc/router.test.ts)
 
 ### 公开配置
 
@@ -231,8 +231,8 @@
 | 入口 | 用途 |
 | --- | --- |
 | `publish_refresh()`、`sync_resource()` | 一般业务发通知 |
-| `enqueue_content_refresh()` | 档案业务在事务内写 outbox（实现在 `4_content`，投递在这里） |
-| `wire_resource()`、`otp_cooldown_channels()` | 下发敏感资源的频道名 |
+| `enqueue_content_refresh()` | 档案和协议在事务内写 outbox（实现在 `4_content`，投递在这里） |
+| `wire_resource()`、`draft_channel()`、`otp_cooldown_channels()` | 下发敏感资源的频道名 |
 | `BackgroundAdapter`、扫描清单 | 新增一种扫描：实现 `sweep(signal)`，加进清单，再加一个 Nitro 插件登记 |
 | `wake_background(id)` | 让本进程某类扫描提前跑 |
 | `event.context.request_id` | 日志关联 |
@@ -246,6 +246,7 @@
 | 独立 worker 只在 `worker` 模式启动，关闭超时以非零退出 | [worker.test.ts](../../../scripts/background/worker.test.ts) |
 | 每个插件登记对应扫描 | `server/plugins/content-*.test.ts` 和 [storage-audit.test.ts](../../../server/plugins/storage-audit.test.ts)核对各自的登记名称。协议、操作日志清理及设备观察插件无单独的登记测试。[共用执行器测试](../../../server/services/content/background.service.test.ts#L60-L68)直接按清单登记，检查十项扫描均被调用 |
 | outbox 收到确认才删行，未确认时退避并结束本轮 | [sync-outbox.service.test.ts](../../../server/services/content/sync-outbox.service.test.ts) |
+| 草稿凭据签发与连接时复核权限，单独授权的编辑者只能订阅对应类型 | [凭据测试](../../../server/services/content/drafts/draft-sync.service.test.ts)、[临时 EMQX 专项](../../../scripts/verify/cloud-draft-mqtt.ts) |
 | 断线时进队列，满了丢最早的；带确认的发布在断线或拒绝时报错 | [mqtt.test.ts](../../../server/lib/mqtt.test.ts) |
 | 敏感资源换成 HMAC 频道名，其他原样 | [sync-channel.test.ts](../../../server/lib/sync-channel.test.ts) |
 | 后台状态只含固定字段，非法错误代码被过滤 | [status.service.test.ts](../../../server/services/background/status.service.test.ts) |

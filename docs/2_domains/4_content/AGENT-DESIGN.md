@@ -1,27 +1,30 @@
-# AGENT-DESIGN：蠢猪档案的总体实现
+# AGENT-DESIGN：内容的总体实现
 
 - 本文档状态：PENDING（初稿，待人类审阅）
-- 覆盖范围：档案板块各子目录共用的入口、权限判定、机密内容机制和通知；各子目录的实现写在子目录的 AGENT-DESIGN
+- 覆盖范围：档案和协议共用的入口、权限判定、机密内容机制、编辑工作区和通知
 - 对应 LAW：[SID#2.4.LAW](LAW.md)
 
 ## 入口
 
 | 位置 | 内容 |
 | --- | --- |
-| `server/trpc/routers/content.ts` | 档案板块全部 tRPC 接口 |
+| `server/trpc/routers/content.ts`、`server/trpc/routers/policies.ts` | 档案与共用附件工作区的接口，协议的公开阅读、本人决定和管理接口 |
 | `server/services/content/kinds/story/story.service.ts`、`server/services/content/attachments/uploads/upload.service.ts` | 分别提供档案列表与正文、附件下载签名 |
 | `server/services/content/versions/`、`drafts/`、`stml-version.ts` | 版本选择与缓存修复、共用草稿和租约、完整与公开 AST |
-| `server/services/policy-store.ts`、`server/services/content/kinds/legal/policy-admin.service.ts` | 协议版本选择、发布、冻结与发布历史，签署规则归[账号](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
+| `server/services/policy-store.ts`、`server/services/content/kinds/legal/policy-admin.service.ts` | [协议版本选择、发布、冻结与发布历史](0_pages/1_policy/AGENT-DESIGN.md)，签署规则归[账号](../1_accounts/AGENT-DESIGN.md#协议与本人决定) |
 | `server/services/content/` | `kinds/` 各管档案和协议，`references/` 管目标校验、索引和删除影响，`attachments/` 管工作区、上传、图片和读取。对象退役、预热与扫描入口仍在上层目录。详见[领域对照](../AGENT-DESIGN.md#源码与领域对照) |
 | `server/shared/content/`、`server/shared/content-*.ts` | 前后端共用的内容类型、引用、附件和投影工具 |
 | `packages/stml/src/`、`server/shared/content-story-html.ts`、`server/shared/content-html-view.ts` | STML 解析与编辑诊断、业务校验、按查看权限投影正文 |
-| `app/pages/story/`、`server/shared/content/story-path.ts` | 档案列表、详情、编辑页面及前后端共用的路径生成函数 |
+| `app/pages/story/`、`server/shared/content/story-path.ts` | [档案列表、详情、编辑页面](0_pages/0_story/AGENT-DESIGN.md)及前后端共用的路径生成函数 |
+| `app/pages/legal/`、`app/components/MyPolicy/`、`app/components/MyAdmin/PoliciesView.vue` | [协议目录、版本列表、阅读与编辑](0_pages/1_policy/AGENT-DESIGN.md)，与档案共用[卡片和页头](0_pages/AGENT-DESIGN.md#卡片和页头) |
 | `app/components/MyContent/Html/`、`app/components/MyContent/Stml/Editor.vue` | STML 正文、草稿预览和编辑器 |
 | `app/features/content/` | `stml/` 下包含 STML 编辑及预览，附件、上传和图片编辑分别见 `attachments/`、`uploads/`、`image-editor/` |
 
 ## 实体与版本
 
-`content_entries` 保存稳定 ID 和类型。`content_versions` 保存源码、元信息和双 AST，同一实体只有一个空版号的草稿。档案正式版提交后递增版号并收回上一版，协议保留已发布的版本。详情按实体和版本关联读取。档案业务附表继续承载命名空间版本、统计等档案能力，草稿附表承载租约及请求回执。
+`content_entries` 保存稳定 ID 和类型。`content_versions` 的 `version` 为空时，生成列 `draft_slot` 为 1，唯一键 `(entry_id, draft_slot)` 保证同一条目最多一份草稿。正式版的 `version` 是版号，档案只留最新一版，协议保留历次发布，包括已取消的排期。草稿修订和编辑权见[草稿附表](1_drafts/AGENT-DESIGN.md#content_story_drafts)，协议的生效和签署信息见[事项与版本](0_pages/1_policy/AGENT-DESIGN.md#事项与版本)。[建表迁移](../../../migrations/20261214120000_content_engine.sql#L1-L47)
+
+档案和协议的[草稿](../../../server/services/content/drafts/draft-version.repository.ts)与正式版共用[版本写入](../../../server/services/content/versions/write.ts)。源码、修订号、摘要、元信息及引用索引在同一事务中写入。完整的 `ast` 和公开的 `ast_public` 都可省略。两份合计超过 8 MiB 时直接跳过缓存。若 MySQL 报 `ER_JSON_DOCUMENT_TOO_DEEP`，只去掉两份缓存重试该版本行一次，不重复写引用和通知。其他数据库错误照常回滚。
 
 `content_references` 按源码版本保存稳定目标、版本选择和公开可见性。改名只更改目标自身和更名记录。原有 ID 保持不变，同名重建不会接管旧引用。草稿保留原始输入，只有当前能确认的合法引用进入索引。发布时重新严格校验，详见[引用](3_references/AGENT-DESIGN.md)。
 
@@ -35,9 +38,9 @@
 | 档案草稿和协议草稿、协议发布及取消定时发布 | 在事务里加锁重读用户、会话、令牌，再查所属类型的 `full` 权限 | `draft-auth.service.ts` 的 `require_draft_actor` |
 | 附件操作 | 在事务里重读用户，查 `full` | `workspace-auth.service.ts` 的 `require_workspace_actor` |
 | 档案列表、正文与附件读取 | 摘要公开，正文和附件按当前查看权限投影，原图另行鉴权 | [附件读取](6_access/AGENT-DESIGN.md) |
-| 协议阅读与附件 | 公开读取受版本生效和冻结引用范围限制，管理读取按协议权限 | [协议管理](../3_admin/AGENT-DESIGN.md) |
+| 协议阅读与附件 | 公开读取受版本生效和冻结引用范围限制，管理读取按协议权限 | [协议管理](0_pages/1_policy/AGENT-DESIGN.md) |
 
-路由层检查请求时的身份。写操作在服务层事务里重读数据库，防止检查后权限被撤销。协议写入先锁定事项，再复核会话和权限。编辑器持有效租约保存草稿，版本页发布前必须结束编辑租约。发布命令重放也要复核身份。
+路由层检查请求时的身份。档案和协议共用[事务](../../../server/lib/transaction.ts)和[草稿鉴权](../../../server/services/content/drafts/draft-auth.service.ts)。锁定相应内容后重读并锁住用户、会话和令牌记录。保存、舍弃和发布须持有本页的编辑权，提交前按数据库时间复核会话、令牌及租约的期限。协议发布在同一事务内交还编辑权。重放发布结果也要复核身份。
 
 ## 机密内容
 
@@ -47,17 +50,17 @@
 | 正文对没有权限者 | 服务端输出占位节点，界面显示『你无权查看此处的机密内容』。解析错误使正文无法安全投影时，服务端不给出公开正文 | [正文投影](../../../server/shared/content-html-view.ts) |
 | 附件 | 档案按路径和旧私密标记判断，协议另有版本目录 | [附件工作区](4_attachments/AGENT-DESIGN.md) |
 | 附件对没有权限者 | 档案机密附件保留名称，链接按可读性给出。删减版使用独立公开文件，唯一原件仍须原图权限 | [读取授权](6_access/AGENT-DESIGN.md) |
-| 摘要 | 元数据公开，封面按可公开展示的图片选择 | [档案展示](0_stories/AGENT-DESIGN.md) |
+| 摘要 | 元数据公开，封面按可公开展示的图片选择 | [档案展示](0_pages/0_story/AGENT-DESIGN.md) |
 
 详情接口给出按查看权限生成的正文节点。`representation_version` 基于查看者拿到的内容计算，因此公开正文和有权查看的正文各有对应的版本标识。[详情服务](../../../server/services/content/kinds/story/story.service.ts)
 
-公开正文查询读取 `ast_public`。缓存格式、解析器版本或源码版本失效时，从源码重建并仍按公开权限投影，解析失败时不返回正文。附件与条目目标在读取时重新鉴权。协议附件还要求由已经生效的具体版本引用并通过冻结检查。
+档案按查看权限读取完整或公开正文，协议始终使用公开正文。缓存的读取、核对和回填见[正文投影](2_STML/AGENT-DESIGN.md#正文投影)。附件与条目目标在读取时重新鉴权。协议附件对外公开还要求由已经生效的具体版本引用并通过冻结检查。
 
 附件目录同理，带 `viewer_key`：`<用户 id 或 anon>:<是否可读机密>`（`attachment-workspace.service.ts`）。前端只在 `viewer_key` 相同、新快照的版本又更旧时丢弃新快照；查看者或权限一变，就无条件采用新的投影（`app/features/content/attachments/model.ts`）。
 
 ## 通知
 
-档案的变化经 `content_sync_outbox` 送达，机制见 [SID#2.5.AGENT-DESIGN](../5_operations/AGENT-DESIGN.md#content_sync_outbox)。各子目录在自己的事务里写 outbox，资源名如 `content_story:<id>`，写在各子目录。
+档案和协议共用 [content_sync_outbox](../../../server/services/content/sync-outbox.repository.ts)。每次调用先按资源键去重，使用业务连接将事件编号、对外的资源键和通知载荷写入 `id`、`resource`、`payload`，事务回滚时一并撤销。两边的[草稿通知](1_drafts/AGENT-DESIGN.md#通知)共用私有连接，按各自的编辑权限订阅。公开页面收到[档案](0_pages/0_story/AGENT-DESIGN.md#数据加载与更新)或[协议](0_pages/1_policy/AGENT-DESIGN.md#加载与更新)的通知后重新取数。投递与重试见 [SID#2.5.AGENT-DESIGN](../5_operations/AGENT-DESIGN.md#通知送达)。
 
 ## 已退役的接口
 
@@ -80,10 +83,6 @@
 | 只有『机密可读』的人不能做附件操作，涉及机密目录时也一样 | [创建机密目录](../../../server/services/content/attachments/workspace-command.service.test.ts#L459) · [将公开文件移入机密目录](../../../server/services/content/attachments/workspace-command.service.test.ts#L502) · [将文件设为机密](../../../server/services/content/attachments/workspace-command.service.test.ts#L927) |
 
 ## 2026-12-16 · 共用编辑工作区
-
-协议管理列表通过 useSyncedData 订阅 `policies:all`，按当前页重新查询，临时读取失败沿用共享重试策略。首次创建和舍弃协议草稿时，在同一事务内写入刷新事件以更新「有草稿」标记。已有草稿的正文修改不触发列表刷新。
-
-协议详情和编辑页首次请求时保留返回按钮，只在等待数据的区域显示 MyLoading。协议读取、正文和当前版回答统计临时失败后自动重试，等待间隔从 5 秒逐步延长到 60 秒。历史版回答统计支持手动重试。恢复联网或收到协议事件时可提前刷新，编辑器只在正文就绪后申请编辑权。公开协议的 404 不定时重试。
 
 档案和协议编辑页头从当前草稿的 YAML 元数据读取标题。缺失或校验失败时标题显示「—」，不沿用旧元数据。正文错误不影响有效的页头。协议编辑页始终显示事项标识和草稿卡片的标签，协议类型排在第一位。
 

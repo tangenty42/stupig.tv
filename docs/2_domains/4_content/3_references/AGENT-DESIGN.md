@@ -20,9 +20,13 @@
 
 两个编辑器在源码中显示稳定 ID，悬停时显示对应路径或名称，详见[特殊引用的编辑显示](../2_STML/AGENT-DESIGN.md#特殊引用的编辑显示)。档案只能引用其他档案（`story-id://编号`），协议只能引用协议（`legal-id://编号/latest` 或 `legal-id://编号/版号`）。两者均可引用本条目的附件（`att-id://编号`）。`/latest` 跟随当前生效版。编辑器和服务端按[同一规则](../../../../packages/stml/src/id-references.ts)过滤补全、识别有效引用和校验发布。旧正式版继续按该版当时的逐处绑定显示。标题、路径和查询权限只在定位或显示目标时使用。
 
-档案和协议共用[引用校验](../../../../server/services/content/references/targets.repository.ts)。保存草稿时逐处筛选，空值、未完成的名称、无效或跨类型的 ID、不可访问的目标和不适用于当前位置的引用都留在原文中，只有有效引用进入索引。发布时重新校验全部引用，发现问题会指出位置并拒绝发布。编辑器用独立的 POST 请求批量查询引用目标，按身份合并相同目标，查询参数和锚点只保留在各处原文。
+档案和协议共用[引用校验](../../../../server/services/content/references/targets.repository.ts)。保存草稿时逐处筛选，空值、未完成的名称、无效或跨类型的 ID、不可访问的目标和不适用于当前位置的引用都留在原文中，只有有效引用进入索引。发布时重新校验全部引用，发现问题会指出位置并拒绝发布。编辑器用独立的 POST 请求批量查询引用目标，只按目标和版号合并查询。两处引用即使指向同一版，锚点也各自保留。
 
-卡片自身的 `src` 和 YAML 摘要的 `cover` 使用同一套解析范围。卡片图注内的嵌套卡片按自己的属性处理。档案链接可带查询。附件地址可以有锚点，但不能有查询串。编辑器保留原文并标出错误，草稿跳过这处索引，发布时拒绝。旧正式版仍按保存的绑定读取和核对。投影到附件读取地址时只附加锚点，查询参数由服务端按阅读者和版本生成，原文不能指定读取角色、资源版本或协议版。公开删减版与普通附件遵循同一规则。编辑器和校验均从 STML 识别引用，示例、注释及作者图注保持原文。
+卡片自身的 `src` 和 YAML 摘要的 `cover` 使用同一套解析范围。卡片图注内的嵌套卡片按自己的属性处理。档案、附件、协议都可在地址末尾加 `#锚点`，例如 `story-id://12#intro`、`att-id://42#page=3`、`legal-id://6/latest#scope`。协议的锚点写在版号或 `/latest` 后，不能代替选版。
+
+[解析器](../../../../packages/stml/src/urls.ts)按第一个 `?` 或 `#` 拆出后缀。先遇到 `#`，后面的问号也是锚点的一部分。先遇到 `?`，即使没跟参数，编辑器和发布校验也都报 [E42](../../../../packages/stml/src/id-references.ts)。按名称选目标时同样检查。草稿保留输入，只跳过这一处的索引。普通 HTTPS 链接仍可带查询参数。
+
+旧正式版仍按原绑定读取和核对，源码不改。[正文](../../../../server/shared/content-html-view.ts)和[档案封面](../../../../server/services/content/kinds/story/story.service.ts)生成实际地址时只从原文取锚点。附件的读取角色、资源版本和协议版本等参数由服务端按阅读权限和版本生成，公开删减版同样处理。
 
 ## 附件未引用标记
 
@@ -40,7 +44,7 @@
 
 档案编辑页的「删除」会先查引用，在「空城计？」对话框查看来源档案和行号后点「取消」即可。云端草稿只显示是否命中，历史协议只显示版本数量。结果受读取权限限制。协议条目目前没有对应的反查入口。
 
-[档案草稿](../../../../server/services/content/kinds/story/draft.repository.ts)、[正式档案](../../../../server/services/content/kinds/story/story-version.repository.ts)和[协议服务](../../../../server/services/content/kinds/legal/policy-admin.service.ts)先调用 `validate_id_references`，再在写入事务里调用 `replace_id_reference_index`。只有续租时不重建。正文保存时即使最后一处引用被删或改坏，也会清掉对应旧索引。旧迁移中的名称解析和绑定回放只服务于当时的切换。
+[共用的草稿保存](../../../../server/services/content/drafts/draft-version.repository.ts)、[档案发布](../../../../server/services/content/kinds/story/story-version.repository.ts)和[协议发布](../../../../server/services/content/kinds/legal/policy-admin.service.ts)按各自阶段调用 `validate_id_references`，再由[版本写入](../../../../server/services/content/versions/write.ts)在同一事务内调用 `replace_id_reference_index`。即使最后一处引用被删或改坏，存稿也会清掉旧索引。单纯续租或让权不重建索引。
 
 `content_references` 每处有效引用一行。`version_id` 指来源版本，`target_entry_id` 指目标条目，固定版协议另有 `target_version_id`。`/latest` 也能按条目反查。附件用 `attachment_id` 单独查。普通网页链接及尚未发到服务器的输入不会进索引。
 

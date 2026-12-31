@@ -76,8 +76,7 @@ LAW 用大白话讲人能看到和做到的事。本文约束具体实现：LAW 
 
 ### 协议决定与回执
 
-- `policies` 以 `id` 为主键，`entry_id` 唯一关联 `content_entries`，保留事项分类和排序。英文键和创建时间属于条目。[旧副本退役](../../../migrations/20261227000400_retire_policy_snapshots.ts)核对旧版正文和切换回执，不删除现行版本、决定或回执。
-- [`policy_version_settings`](../../../migrations/20261214120000_content_engine.sql#L75)以 `version_id` 为主键，`(entry_id, version_id, version)` 外键关联内容版本，另记事项、确认批次、内容哈希及算法版本、历史签署材料、发布人和通知时刻。`(published_by, publish_id)` 唯一，带提交号的发布还核对 `publish_hash`。
+- 事项和签署版本由 [`policies` 和 `policy_version_settings`](../4_content/0_pages/1_policy/AGENT-DESIGN.md#事项与版本) 登记。下面两张表记录账号对具体版本的回答和提交回执。
 - [决定表](../../../migrations/20261214100000_policies.sql#L56) `account_policy_decisions` 以 `id` 为主键，`(user_id, submission_id)` 唯一。[外键 `decision_policy_content`](../../../migrations/20261214140000_content_engine_constraints.ts#L43)把 `(policy_id, policy_version_id)` 指向 `policy_version_settings(policy_id, version_id)`。版本行 ID 与展示版号分开使用。
 - `account_policy_receipts` 的主键是 `(user_id, submission_id)`。它保存请求摘要，`decision_id` 外键指向决定主键。新提交重复当前有效选择时只追加回执，多条回执可以指向同一次决定。同一提交号重试时[先查旧回执](../../../server/services/policy-decisions.service.ts#L88)，摘要一致就重放原决定编号，即使此后已撤回也不会再次授权。摘要不同则拒绝。
 - 用户决定、注册同意和回执的写入见[协议与本人决定](#协议与本人决定)。回执用于确认原请求结果，当前状态以重新读取的 `mine` 为准。
@@ -237,17 +236,13 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 
 ## 协议与本人决定
 
-登录用户访问协议页时，[协议状态](../../../app/features/account/policy-center.ts)在 SSR 等待本人的 `policies.mine`。目录和当前正文直接显示该结果，版本列表、历史正文及引用旧版的卡片按需读取 `versionDecisions`。页面响应使用 `private, no-store`，首屏快照按账号隔离，水合后由客户端订阅更新。匿名请求不查个人决定，切换账号清空旧状态。询问弹窗、到期刷新和提交回答均只在浏览器运行。
-
-有协议管理权限的用户在 `/legal` 查看[管理目录](../../../app/components/MyAdmin/PoliciesView.vue)。[列表服务](../../../server/services/content/kinds/legal/policy-admin.service.ts)按相同的权限和筛选条件统计总数并读取目标页，每页 20 条，按配置顺序和事项编号排序。超过一页时显示相邻页码，可直接跳页。普通用户和访客仍一次读取全部公开事项。
+[协议页](../4_content/0_pages/1_policy/AGENT-DESIGN.md#阅读与本人回答)按登录账号读取本人的回答。这里负责登录询问、注册同意、作答、撤回与回执。
 
 [注册弹窗](../../../app/components/MyAccount/AuthDialog.vue)切到注册时读取当前用户协议。没有生效用户协议时提示注册尚未开放，和读取失败时一样可重试。表单下方显示版本链接和安全告知。点「同意并注册」后核对版本及内容摘要，发生变化就保留输入并提示重新确认。登录后询问使用[版本摘要](../../../app/components/MyAccount/PolicyBrief.vue)。主动关闭仍有效的档案访客共享时，先用确认气泡说明删除到访记录后不可恢复，取消不提交。共享已因换版暂停时，登录询问和阅读页都可直接拒绝重新授权，记录为 `declined`。旧批次足迹已不可见，由后台清理。停止共享在线状态不删除到访记录。
 
 [初始维护迁移](../../../migrations/20261214100000_policies.sql)只登记五个事项，不发布示例。[统一引擎迁移](../../../migrations/20261214130000_content_engine_backfill.ts)保留已发布版本 ID、签署材料、决定及回执。已有账号保留登录和业务能力。新注册先核对 `terms` 的版本 ID、摘要及明确接受，再申请业务准入，验证短信后在同一事务中锁定事项、复查、建号并写接受记录。用户名或手机号在预查后被占用时返回 409，一并回滚接受记录。没有生效用户协议时暂停注册和注册短信。登录会话在事务完成后单独建立，建号成功而自动登录失败时引导前往登录。
 
-[公开页面](../../../app/pages/legal/%5B...path%5D.vue)按数据库 UTC 读取已生效且未取消的版本，输出公开正文、摘要、结构化范围和内容哈希。回答按钮文案由前端按协议类型和共享暂停状态生成，不写入版本、不参与内容哈希或重新确认判断。仅有效的同意或知悉跨版本生效时显示「沿用第 N 版」。旧版内容哈希保留原值，删除选项文案后无法仅从库内剩余字段重算旧哈希。第 3 种哈希格式起不含按钮文案。版本号与确认批次独立。纯文档没有确认批次。可回答事项首次发布、结构化范围变化时必须重问，其余换版可沿用或主动重问。只有同一批次的接受或知悉可沿用。共享拒绝和撤回跨批次保留。询问与统计只认协议回答记录，没有记录即为从未选择。
-
-事项由迁移登记，所有人从 `/legal` 进入列表和版本页。只有协议与政策完全权限可读取排期、取消版本、统计和草稿，也可管理发布及附件。编辑页共用 STML 编辑器和附件工作区，按会话租约保存草稿。排期生效后旧草稿须显式切换基线。发布只从编辑页发起，保存后预览、确认并让权，再复核基线和冻结清单。详情处理版本历史、恢复为草稿、取消排期和签署统计。结构化范围由 Front-Matter 提取，[预览](../../../server/services/content/kinds/legal/policy-admin.service.ts#L214)与[发布](../../../server/services/content/kinds/legal/policy-admin.service.ts#L309)共用 [`requires_renewal()`](../../../server/services/content/kinds/legal/policy-admin.service.ts#L217) 判断是否必须重新询问。 [协议页实现](../../../app/components/MyAdmin/PoliciesView.vue)
+回答按钮文案由前端按协议类型和共享暂停状态生成，不写入版本、不参与内容哈希或重新确认判断。仅有效的同意或知悉跨版本生效时显示「沿用第 N 版」。版本号与确认批次独立。何时必须重新询问见[协议发布](../4_content/0_pages/1_policy/AGENT-DESIGN.md#协议发布)。只有同一批次的接受或知悉可沿用。共享拒绝和撤回跨批次保留。询问与统计只认协议回答记录，没有记录即为从未选择。
 
 [本人接口](../../../server/trpc/routers/policies.ts)包括 `mine`、`versionDecisions`、`decide`、`withdraw` 和 `receipt`。`versionDecisions` 按本人和事项查每个生效版本上的最后一次实际决定。
 
@@ -263,13 +258,11 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 
 ## 社交隐私
 
-[个人主页](../../../app/pages/u/%5Bid%5D.vue)不再展示协议管理入口和设备观察提示。登录与注册前的告知保留。[个人选择](../../../app/features/account/policy-center.ts)由登录账号的私有查询提供，不写入公开列表和正文响应。列表展示当前状态，版本页区分本人在该版本上的实际记录和当前沿用状态，正文页核对当前版本 ID、版号和内容摘要后才允许作答。历史、排期和取消的版本不可作答。管理者看到的个人状态只属于其本人，与全站统计分开。
+[个人主页](../../../app/pages/u/%5Bid%5D.vue)不再展示协议管理入口和设备观察提示。登录与注册前的告知保留。换版后如何区分『当时』和『沿用』见[阅读与本人回答](../4_content/0_pages/1_policy/AGENT-DESIGN.md#阅读与本人回答)。
 
-版本页保留历史版本，各版本显示本人最后一次实际回答。阅读页不再单列「我的回答」和「历史回答」。阅读页沿用版本卡片的类型、版本状态与管理恢复来源标签。仅当前生效版阅读页以交互控件替换个人回答标签。协议与共享使用 SelectButton，选中的 MyBadge 实心，未选的描边，待回答时不预选。告知未确认时显示「待确认」小字和描边的「我已知悉」，确认后仅显示实心知悉徽章。告知只记录知悉，「稍后查看」仅在浏览器内暂缓。历史版只读，个人回答加「当时」前缀并描边，返回版本列表后可选当前版。同版更改仍追加决定并保留回执，个人页面只查询每一版最后一次决定。
+[正文操作](../../../app/components/MyPolicy/Actions.vue)允许用户协议在同意和不同意之间切换。改变回答沿用原有答复接口，不执行合同解除、注销或停止其他共享。告知记录知悉，可选共享单独撤回。用户在对应的协议阅读页管理档案访客共享。`account_social_privacy` 分别记录 visits、presence、各自的生效批次和变更时间。空值表示未设置，未设置和关闭都不授予权限。保存必须匹配当前账号，重复选择不重置生效时间。主动关闭仍有效的访客共享前须确认清除足迹，已因换版暂停时可直接拒绝。关闭时事务内删除参与记录，重新开启从下次到访开始。详见[档案统计](../4_content/0_pages/0_story/AGENT-DESIGN.md#访客统计)。
 
-[正文操作](../../../app/components/MyPolicy/Actions.vue)允许用户协议在同意和不同意之间切换。改变回答沿用原有答复接口，不执行合同解除、注销或停止其他共享。告知记录知悉，可选共享单独撤回。用户在对应的协议阅读页管理档案访客共享。`account_social_privacy` 分别记录 visits、presence、各自的生效批次和变更时间。空值表示未设置，未设置和关闭都不授予权限。保存必须匹配当前账号，重复选择不重置生效时间。主动关闭仍有效的访客共享前须确认清除足迹，已因换版暂停时可直接拒绝。关闭时事务内删除参与记录，重新开启从下次到访开始。详见[档案统计](../4_content/0_stories/AGENT-DESIGN.md#访客统计)。
-
-会话活动照常记录，本人可见。普通主页（含管理员访问）仅在双方当前批次开启且存在双方本轮开启后的活动时返回在线状态和最近活跃。其余情况两字段都为空，界面隐藏徽标。偏好只返回给本人。管理列表和登录设备接口按管理权限分别检查，后者只发设备摘要、展示用 IP、时间、状态和操作所需会话行号，原始 UA、设备标识和令牌不发给前端。
+会话活动照常记录，本人可见。查看他人主页或管理员看他人卡片时，仅在双方当前批次开启且对方在双方本轮开启后有活动时返回在线状态和最近活跃。其余情况两字段都为空，界面隐藏徽标。只读控制台仍不展示他人活动，列表不查询最近登录时间。偏好只返回给本人。登录设备接口只发设备摘要、展示用 IP、时间、状态和操作所需会话行号，原始 UA、设备标识和令牌不发给前端。
 
 ## 资料查询
 
@@ -277,7 +270,7 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 
 | 标记 | 为真的条件 | 用处 |
 | --- | --- | --- |
-| `sensitive_readable` | 本人，或有『控制台·只读』以上 | 为假时手机号置空 |
+| `sensitive_readable` | 本人，或有『控制台·只读』以上 | 为假时手机号置空。本人在个人主页看完整号码，其余只返回遮盖值 |
 | `editable` | 本人，或管理员 | 主页据此决定是否渲染修改入口、安全区块和登录记录里的强制退出按钮 |
 
 标记只管界面显隐，接口各自再由 `resolve_operate_target` 或 `permission_procedure` 把关。
@@ -289,6 +282,8 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 [登录记录](../../../app/components/MyAccount/ProfileSessions.vue)仅对本人和完整管理员显示，加载前保留标题。本人查看时自动加载和更新。代查时标题下方居中显示『管理登录设备（受审计）』，点击后按钮立即显示加载状态。加载成功后，标题行右侧显示『收起』和『刷新（受审计）』。切换有效和已失效只筛选本地记录。管理员强制退出设备成功后直接更新对应记录，不额外查阅。代查不轮询、不订阅会话变更、不自动重试，收起、换号、切换目标或离开主页时清空查阅内容。
 
 [登录记录接口](../../../server/trpc/routers/profile.ts)核对登录态、目标和权限后读取会话。若查阅他人，返回前须成功写入一条 [`session_query` 查阅审计](../../../migrations/20261220144500_session_access_audit.sql)，空结果也记录。只保存查阅人、目标用户、类型、时间和到期时间，不保存设备、IP、会话编号和条数。保留期限沿用 `app.actionRetention.accessAuditHours`。本人查看不记审计。强制退出指定设备的操作日志与查阅审计独立。
+
+[手机号查阅迁移](../../../migrations/20261229070000_phone_access_audit.sql)扩展 `action_access_audit` 的检查约束。查询单个号码用 `phone_view`，必须有目标用户，允许是本人。按手机号筛选或排序用 `phone_filter`，有命中总数，无目标用户。两者均不关联操作编号，保留期与登录记录查阅审计一致。
 
 登录记录在成功取得快照且当前筛选没有记录时才显示『？！暂无记录！？』。首载失败显示错误 Toast 和重试按钮。临时刷新失败保留同一查看者、同一目标的已读记录。确认权限被拒绝时清空旧记录。成功读取后清除失败状态。
 
@@ -308,7 +303,7 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 
 ## 通知与轮询
 
-本板块的写操作在数据库写入后调用 `publish_refresh()`。通知可能丢失，各查询的轮询和补查方式如下。
+账号、会话和本人决定等写操作在数据库写入后调用 `publish_refresh()`。协议目录的通知由[内容板块写入 outbox](../4_content/0_pages/1_policy/AGENT-DESIGN.md#加载与更新)。各查询的轮询和补查方式如下。
 
 | 资源键 | 何时发布 | 谁订阅 | 轮询 |
 | --- | --- | --- | --- |
@@ -316,7 +311,7 @@ LAW 把它叫『大手发力』。支持代操作的接口接收可选的 `opera
 | `profile:<UID>` | 资料、头像、手机号、认证、权限、管理员身份、封禁状态变化；强制退出某设备，以及本人回答协议或撤回共享成功 | 个人主页、本人协议选择 | 主页用 `app.online.pollIntervalSeconds`，本人协议选择见下 |
 | `profile_sessions:<UID>` | 登录、退出、强制退出、封禁；认证时发现会话刚过期 | 本人主页的登录记录 | `app.online.pollIntervalSeconds` |
 | `otp_cooldown:<手机号>`、`otp_cooldown_by_identity:<设备身份>` | 验证码发送预约成功 | 表单里的发送按钮 | 无 |
-| `policies:all` | 见[资源清单](../5_operations/AGENT-DESIGN.md#资源清单)，不含个人回答 | 管理目录与元数据、[协议阅读页](../../../app/components/MyPolicy/Reader.vue#L187)、[本人协议选择](../../../app/features/account/policies.ts#L29)及档案访客 | [公开目录、版本列表、当前正文](../../../app/components/MyPolicy/Reader.vue#L163)和本人选择在可见时每 60 秒复查。指定数字版监听当前版本变化，不独立定时轮询 |
+| `policies:all` | 见[资源清单](../5_operations/AGENT-DESIGN.md#资源清单)，不含个人回答 | 管理目录与元数据、[协议阅读页](../../../app/components/MyPolicy/Reader.vue#L188)、[本人协议选择](../../../app/features/account/policies.ts#L29)及档案访客 | [公开目录、版本列表、当前正文](../../../app/components/MyPolicy/Reader.vue#L164)和本人选择在可见时每 60 秒复查。指定数字版监听当前版本变化，不独立定时轮询 |
 
 [本人选择](../../../app/features/account/policies.ts)按账号隔离，订阅 `policies:all` 和 `profile:<本人 UID>`。登录后即使在公共页面也会查询。下个生效时刻另设刷新，恢复联网和重新可见时复查。阅读页另取正文和目录，收到协议通知或页面恢复时重查。通知不携带回答，权限直接按数据库时间判定。
 
@@ -442,7 +437,7 @@ LAW 只讲大意。下面这些是现在的具体做法，LAW 没有写，由本
 
 - 所有人可见：头像、用户名、认证标记和说明、UID、注册时间、生日、是否被封禁、权限。
 - 16 秒内有过请求算在线。
-- 手机号由本人和『控制台·只读』以上查看。登录记录仅限本人及完整管理员，社交活动按双向授权显示。
+- 本人主页保留手机号供验证码流程使用。查看他人主页时，普通用户看不到手机号，控制台只读及以上看到遮盖号码。管理员点击标有「（受审计）」的手机号链接才单独查询完整号码，详见[控制台查阅](../3_admin/AGENT-DESIGN.md#操作日志排查)。登录记录仅限本人及完整管理员，社交活动按双向授权显示。
 - 修改入口、安全区块、登录记录里的强制退出：本人和管理员可见。
 - 头像：接受 JPG、PNG、WebP，浏览器裁成 512×512 的 JPEG，不超过 1 MB。删除前二次确认。
 - 本人换手机号须验证旧号和新号，写入时账号仍须未封禁且绑定原号码，否则返回 409。管理员直接换号无需验证码。两种入口都以手机号唯一索引判定是否占用，冲突返回 409。
@@ -475,7 +470,7 @@ LAW 只用大白话讲行为，可检验的标准放在这里。最后一列列�
 | 11 | 头像裁剪上传后是 512×512，刷新后仍在；删除后刷新仍没有 | `tests/e2e/accounts-lifecycle.spec.ts` |
 | 12 | 令牌剩余不足 7 天时自动换新，并发请求中只有一个拿到新令牌，其余请求不会被踢下线；SSR 预取请求不换新 | `server/services/auth-guards.service.test.ts`、`server/services/session.service.test.ts`（无端到端） |
 | 13 | 登录、注册的响应体不含令牌，令牌 cookie 脚本不可读 | `server/services/auth.service.test.ts`、`server/lib/session.test.ts` |
-| 14 | 访客和普通用户看不到他人的手机号；『控制台·只读』看得到但不能编辑；本人和管理员既能看也能改 | `server/services/profile.service.test.ts`（无端到端） |
+| 14 | 访客和普通用户看不到他人的手机号。主页对本人返回完整号码，对只读和管理员返回遮盖号码，只有本人和管理员能改 | `server/services/profile.service.test.ts` |
 | 15 | 更换手机号须新旧验证码都正确；新手机号已被使用时被拒 | `server/services/profile.service.test.ts` |
 | 16 | 凭验证码修改密码 | `server/services/profile.service.test.ts` |
 | 17 | 强制退出另一台设备后，那台设备回到未登录状态，本设备不受影响。接口拒绝强制退出操作者的当前会话 | `tests/e2e/accounts-lifecycle.spec.ts` 已验证两个独立浏览器会话，`server/services/profile.service.test.ts` 已验证普通用户和管理员均无法强退本机 |
@@ -486,7 +481,7 @@ LAW 只用大白话讲行为，可检验的标准放在这里。最后一列列�
 | 22 | 『蠢猪档案·完全』包含『机密可读』；只有『机密可读』不能通过任何档案写接口 | `server/shared/permissions.test.ts`、`server/trpc/router.test.ts`、`server/services/content/attachments/workspace-command.service.test.ts` |
 | 23 | 『控制台·完全』不能授予：授权接口拒绝，已存的这一条不起作用；封禁、设管理员、改权限只有管理员能做 | `server/shared/permissions.test.ts`、`server/trpc/routers/admin.test.ts`、`server/services/auth-guards.service.test.ts` |
 | 24 | 『控制台·只读』不能读取他人的登录记录或强制下线。管理员可按需管理登录设备 | `server/services/profile.service.test.ts`、`server/services/auth-guards.service.test.ts`、`tests/e2e/content-visitors.spec.ts` |
-| 25 | 『控制台·只读』在用户列表里看得到手机号，也能按手机号筛选 | `server/trpc/routers/admin.test.ts`、`server/services/admin-filter.test.ts` |
+| 25 | 『控制台·只读』在用户列表只看遮盖号码。管理员查阅原号、按号码筛选和排序均须审计 | `server/trpc/routers/admin.test.ts`、`server/services/admin-filter.test.ts` |
 | 26 | 管理员不能封禁自己 | `server/trpc/routers/admin.test.ts` |
 | 27 | 注册和验证码登录先校验人机验证，再核验验证码 | `server/services/auth.service.test.ts`、`app/features/account/auth.test.ts` |
 | 28 | 用户名的字符范围；纯数字用户名被拒 | `server/trpc/schemas.test.ts` |

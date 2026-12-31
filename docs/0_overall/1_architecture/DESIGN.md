@@ -28,26 +28,36 @@ flowchart TB
   Edge[ESA 边缘函数]
   Delivery[ESA 缓存层]
   OSS[(阿里云 OSS)]
-  External[阿里云短信 / CAPTCHA / ESA 管理接口]
+  External[阿里云短信 / ESA / Cloudflare Turnstile 管理接口]
+  ThirdSword["ThirdSword（可选）"]
   Application -->|数据库操作| DB
-  Application -->|接口操作| External
+  Application -->|短信、ESA 管理、Turnstile 验证| External
+  Browser -->|加载 Turnstile 小组件| External
+  Web -.->|申请采集票据、核验采集结果| ThirdSword
+  Browser -.->|采集、提交设备观察| ThirdSword
   Browser -->|页面与业务请求| Proxy
   Proxy -->|（转发）页面与业务请求| Web
   Web -->|数据变更通知| MQTT
-  Runner -->|蠢猪档案 outbox 投递| MQTT
+  Runner -->|档案、协议共用的 outbox 投递| MQTT
   MQTT -->|WebSocket 通知| Proxy
   Proxy -->|（转发）WebSocket 通知| Browser
   Web -->|对象操作| OSS
   Runner -->|图片处理与垃圾清扫| OSS
   Browser -->|预签名直接上传| OSS
-  Browser -->|（重定向后）蠢猪档案附件读取请求| Edge
+  Browser -->|（重定向后）档案、协议附件读取请求| Edge
   Edge -->|回调确认授权| Proxy
   Edge -->|授权后放行| Delivery
   Browser -->|请求公开的静态资源| Delivery
   Delivery -->|缓存未命中时回源| OSS
 ```
 
-注意，其中『回调确认授权』链路在生产、开发环境有如下差异：
+登录、注册和发送验证码时——
+
+- 浏览器从 Cloudflare 加载 Turnstile，拿到令牌交由后端核对；
+- 若启用 ThirdSword，主站在申请采集票据前先验证 Turnstile，随后凭票据向 ThirdSword 提交设备观察，主站再向 ThirdSword 请求核验——将 ThirdSword ID（或 TID）作为可靠设备指纹证据进行限流等；
+- 向 ThirdSword 申请票据或核验事件时，若其服务不可用，转而使用本站 Cookie 保存的设备身份信息进行限流。
+
+另外，『回调确认授权』链路在生产、开发环境有如下差异：
 
 ```mermaid
 ---
@@ -118,9 +128,9 @@ flowchart TB
   EnvironmentFile["① 环境变量文件<br />.env.dev 或 .env.prod"]
 
   Settings -->|校验、生成| Shared["公开业务参数共享入口<br />@shared/settings"]
-  Layers ---|按顺序叠加| LoaderJoint:::hidden
+  Layers ---|按顺序叠加| LoaderJoint@{ shape: join }
   EnvironmentTemplate -->|（配置准备阶段）按顺序叠加后，生成或同步| EnvironmentFile
-  EnvironmentArg --- EnvironmentJoint:::hidden
+  EnvironmentArg --- EnvironmentJoint@{ shape: join }
   EnvironmentFile --- EnvironmentJoint
   EnvironmentJoint ---|按顺序叠加、显式插值注入| LoaderJoint
   LoaderJoint -->|校验、加入| Loader["完整配置加载器<br />@config/loader"]
@@ -131,8 +141,6 @@ flowchart TB
   Loader --> Server
   Loader -->|按公开 schema 筛选、校验| Public["Nuxt 公开运行配置<br />runtimeConfig.public"]
   Public --> Browser
-
-  classDef hidden display:none,fill:none,stroke:none
 ```
 
 注意：
@@ -165,6 +173,7 @@ flowchart TB
 | `app/features/` | 按业务组织前端代码 |
 | `server/`（别名 `@server/`） | 后端入口；负责业务服务、后台任务及外部设施集成 |
 | `server/shared/`（别名 `@shared/`） | 提供前后端共用的类型、校验规则及公开业务参数等 |
+| `packages/stml/`（`@stupig/stml`） | 档案和协议共用的 STML 解析、诊断、引用、编辑及格式化 |
 | `migrations/` | 数据结构构建、迁移 |
 | `scripts/` 与 `.github/workflows/` | 开发、构建、发布、维护自动化 |
 | `tests/` 及 `*.test.*` 测试文件 | 锚定源码行为、逻辑 |
@@ -178,8 +187,8 @@ flowchart TB
 | 分区位置 | 职责 |
 | --- | --- |
 | `app/app.vue`、`app/pages/` | 接入路由参数、设置页面信息、组合界面与业务能力 |
-| `app/components/` | 提供自定义的交互组件，如表单集成、档案 STML 编辑器等 |
-| `app/features/` | 按业务模块组织前端代码，提供业务查询、操作、状态管理，以及业务组件使用的渲染、DOM 和交互实现，如登录注册、资料修改、草稿管理、档案 STML 编辑与渲染集成等 |
+| `app/components/` | 提供自定义的交互组件，如表单集成、STML 编辑器等 |
+| `app/features/` | 按业务模块组织前端代码，提供业务查询、操作、状态管理，以及业务组件使用的渲染、DOM 和交互实现，如登录注册、资料修改、草稿管理、STML 编辑与渲染集成等 |
 | `app/composables/` | 提供全站通用、需要 Vue/Nuxt 上下文的能力，如数据更新协调、身份、统一确认框等 |
 | `app/utils/` | 提供全站通用的工具函数，如日期时间格式化；不依赖 Vue/Nuxt 上下文、不调用 composables；所需配置和环境能力由调用方作为参数传入（例外：浏览器适配、DOM 实现等特定功能允许直接使用浏览器 API） |
 | `app/middleware/` | Nuxt 路由中间件；进入页面前按登录状态与权限决定放行或跳转；需由页面显式加载 |
@@ -283,6 +292,7 @@ flowchart TB
 注意：
 
 - `server/shared/` 必须能在浏览器中运行——不得使用 Node 独有的能力及部署配置加载器等，也不得依赖 `app/` 或 `server/` 的其他分区。
+- `@stupig/stml` 是独立的 workspace 包——前端、后端及 `@shared` 均可使用它，包不能反向依赖主站。
 
 ## 前端状态
 
@@ -342,7 +352,8 @@ flowchart TB
 - 服务端路由按访问要求分为 `public_procedure`（可匿名访问）、`protected_procedure`（需登录）与 `permission_procedure`（需特定权限）三个级别；
 - 访问要求取决于访问者或输入时，使用 `public_procedure` 并在处理函数内调用 `optional_auth_user`（可匿名访问；对匿名访客与已登录用户展示不同内容）或 `resolve_operate_target`（只允许本人访问或管理员代访问）；
 - 服务端以 `ApiError` 表达业务错误，其提示直接展示给用户，由路由层统一映射为 tRPC 错误码；校验错误只对外暴露自定义提示；其他意外错误在生产环境只返回统一的内部错误提示；
-- 前端收到 401 即退出登录、重新加载当前标签页，并通知其他标签页同步退出，`useSyncedData` 与调用方不再重复提示认证失败；
+- 前端收到 401，若发出请求时的那次登录仍是当前这次，直接清理登录状态、重新加载当前标签页，并通知其他标签页同步退出，无需再次发退出请求，`useSyncedData` 与调用方也不再重复提示认证失败；若期间已重新登录，即使登录的还是同一个账号，应也舍弃迟到的 401；
+- 主动退出登录时同样也应核对是哪次登录：请求成功或返回 401 才执行清理，发生其他失败时，应保留登录状态、提示重试；
 - 前端收到的其他错误由调用方提示、或交由 `useSyncedData` 默认提示，二者择一；同一次操作的提示、确认与跳转只由某一方负责，避免重复。
 
 ## 数据更新
@@ -377,15 +388,15 @@ config:
 
 flowchart TB
   Service["业务服务"]
-  Outbox[("蠢猪档案 outbox 表<br />与业务操作的数据库事务在同一连接写入，失败回滚")]
+  Outbox[("content_sync_outbox 表<br />与业务操作的数据库事务在同一连接写入，失败回滚")]
   Runner["后台 runner<br />投递 outbox，失败退避"]
   MQTT["EMQX<br />公开主题 / 私有草稿主题"]
   Transport["useDataSync()"]
   Tabs["其他标签页"]
   Query["Query"]
 
-  Service -->|"一般业务<br />publish_refresh()"| MQTT
-  Service -->|蠢猪档案写入| Outbox
+  Service -->|"直接投递<br />publish_refresh()"| MQTT
+  Service -->|随业务事务写入| Outbox
   Outbox --> Runner
   Runner --> MQTT
   MQTT -->|WebSocket<br />数据变更通知| Transport
@@ -393,15 +404,16 @@ flowchart TB
   Transport -->|触发数据失效| Query
 ```
 
-| 业务 | 发布方式 | 原因 |
+| 业务 | 发布方式 | 通知没发出去怎么办 |
 | --- | --- | --- |
-| 蠢猪档案 | 在业务事务的同一连接内写入 outbox 表，提交后由后台 runner 投递，失败自动重试 | 数据库写入涉及多个业务对象、且常发生在后台任务中；outbox 随业务事务持久化，broker 投递有失败重试机制 |
-| 其他业务 | 数据库写入后直接调用 `publish_refresh()` | 写入操作简单；通知丢失时，靠轮询（若有）及重连、页面重新可见时的数据失效兜底 |
+| 蠢猪档案、协议与政策，二者的草稿、附件和上传 | 在业务事务的同一连接内写入 outbox 表，随业务操作一起提交或回滚 | 提交后由后台 runner 投递，未收到 broker 确认就退避重试 |
+| 账号、会话、用户对协议的回答等 | 直接调用 `publish_refresh()` | 断线时暂存在内存里。若通知丢失，靠轮询（若有）及重连、页面重新可见时的数据失效兜底 |
 
 注意：
 
-- 资源键含敏感标识（手机号、设备身份、草稿 ID）时，服务端以带密钥的 HMAC 摘要替换敏感标识部分后发布，浏览器只能使用服务端下发的频道名；
-- 蠢猪档案草稿使用独立、需凭据的私有连接与主题。
+- 资源键含敏感标识（手机号、设备身份、草稿 ID 等）时，服务端以带密钥的 HMAC 摘要替换敏感标识部分，浏览器只用服务端下发的频道名；
+- 档案和协议的草稿共用一条需凭据的私有连接：有哪类内容的『完全』权限，就能订阅哪一类的草稿通知；
+- 协议发布、取消排期时都要通知协议目录（`policies:all`）。排了期的协议，到时生效还要再通知一次。
 
 ### useSyncedData()
 

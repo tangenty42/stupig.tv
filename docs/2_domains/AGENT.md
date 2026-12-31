@@ -9,6 +9,7 @@
 - 账号 LAW 落实：2026-11-12 14:37:08 +08:00（Asia/Shanghai）起，按 SID#2.1.LAW 和人类答复改了权限模型等，验证范围见 [SID#2.1.AGENT](1_accounts/AGENT.md#本轮验证)
 - 组织方式：[SID#2.AGENT-DESIGN](AGENT-DESIGN.md)
 - 2026-12-27 按[本次基线](../AGENT.md#2026-12-27-历史清单与领域记录)静态核对领域归属与待同步条文，历史验收沿用原记录。
+- 2026-12-28 22:36:17 +08:00（Asia/Shanghai），对照提交 `ad9a53b561bae7b265b318e9983b232a8f1694d6` 及未提交工作区，复核下表中的 LAW、档案和协议的共用实现及文档链接。本次为静态核对，未重跑浏览器验收。
 
 ## 人类的指示
 
@@ -21,18 +22,21 @@
 - 2026-11-12 傍晚：人类写了 [平凡页面的 LAW](2_pages/LAW.md)，比草稿短得多，每页一句话，并要求其他文档向它对齐。由此可知 LAW 可以短到只交代“这里有什么”，页面上的具体文案和『整活』不进 LAW。
 - 2026-11-12 晚：人类写了 [管理控制台的 LAW](3_admin/LAW.md)，并批准把后台任务状态和存储审计结果做进控制台，归管理控制台板块；要求先调查和计划，界面要和现有的风格融合。人类看过计划并答复后已实现，经过见 [SID#2.3.AGENT](3_admin/AGENT.md#人类裁定)。
 - 2026-11-19：`docs-legacy/modules/` 下 12 份手册由三个子代理（按人类点名使用 Kimi K3.1 Pro）逐章对照新文档和源码，主代理抽查后写进各目录 AGENT 的『旧资料去向』。仍成立但没写进 AGENT-DESIGN 的实现细节标为“以源码为准”。
+- 2026-12-28：`SID#2.4.0` 细分为 [story](4_content/0_pages/0_story/LAW.md) 和 [policy](4_content/0_pages/1_policy/LAW.md)，页面共用部分写在[上一层](4_content/0_pages/LAW.md)。
 
 ## 进度
 
 | 目录 | LAW | AGENT-DESIGN | AGENT | 调研 |
 | --- | --- | --- | --- | --- |
 | `1_accounts` | [人类已写](1_accounts/LAW.md)，状态 DONE | [已写](1_accounts/AGENT-DESIGN.md) | [已写](1_accounts/AGENT.md)，含裁定和落实记录 | 主代理逐行读过 |
-| `3_admin` | [已定稿](3_admin/LAW.md)，入口为『用户』和『运行状态』 | [已写](3_admin/AGENT-DESIGN.md)，含用户、操作日志和运行状态三个视图 | [已写](3_admin/AGENT.md) | 运行状态合并后台任务和存储审计，验证结果归该领域记录 |
+| `3_admin` | [已定稿](3_admin/LAW.md)，入口为『用户』『操作日志』和『运行状态』 | [已写](3_admin/AGENT-DESIGN.md)，含用户、操作日志和运行状态三个视图 | [已写](3_admin/AGENT.md) | 运行状态合并后台任务和存储审计，验证结果归该领域记录 |
 | `2_pages` | [人类已写](2_pages/LAW.md)，状态 PENDING；待定事项都已答复 | [已写](2_pages/AGENT-DESIGN.md) | [已写](2_pages/AGENT.md) | 主代理读过两个页面及相关代码；验收测试已补，浏览器测试由人类跑通 |
 | `0_framework` | [人类已写](0_framework/LAW.md)，状态 DONE；待定事项都已答复 | [已写](0_framework/AGENT-DESIGN.md) | [已写](0_framework/AGENT.md) | 主代理读过 `app.vue`、提示、确认、时区、明暗模式、请求与 401 处理；`useDataSync` 只读了部分。删除确认框的快照说明有组件测试 |
 | `5_operations` | 不设（人类 2026-11-15 答复） | [已写](5_operations/AGENT-DESIGN.md) | [已写](5_operations/AGENT.md) | 运行维护的本地 Nitro 复验及 sitemap、robots、设备 cookie、错误输出测试见[落实与验证](5_operations/AGENT.md#落实与验证) |
-| `4_content` | [人类已写](4_content/LAW.md)，Agent 审查通过 | [已写](4_content/AGENT-DESIGN.md) | [已写](4_content/AGENT.md) | 主代理读过路由、权限判定、机密解析、列表与正文、附件目录、下载签名 |
-| `4_content/0_stories` | [人类已写](4_content/0_stories/LAW.md)，状态 DONE | [已写](4_content/0_stories/AGENT-DESIGN.md) | [已写](4_content/0_stories/AGENT.md) | 主代理读过列表页、详情页、卡片、日历、`stories.ts`、`story.service.ts` 的列表与正文 |
+| `4_content` | [内容总则](4_content/LAW.md) | [已写](4_content/AGENT-DESIGN.md) | [已写](4_content/AGENT.md) | 主代理读过路由、权限判定、机密解析、列表与正文、附件目录、下载签名 |
+| `4_content/0_pages` | [共用页面](4_content/0_pages/LAW.md) | [实现](4_content/0_pages/AGENT-DESIGN.md) | [裁定与验收](4_content/0_pages/AGENT.md) | 页面入口、列表、卡片、页头和操作栏 |
+| `4_content/0_pages/0_story` | [蠢猪档案](4_content/0_pages/0_story/LAW.md) | [实现](4_content/0_pages/0_story/AGENT-DESIGN.md) | [裁定与验收](4_content/0_pages/0_story/AGENT.md) | 主代理读过列表页、详情页、卡片、日历、`stories.ts`、`story.service.ts` 的列表与正文 |
+| `4_content/0_pages/1_policy` | [协议与政策](4_content/0_pages/1_policy/LAW.md) | [实现](4_content/0_pages/1_policy/AGENT-DESIGN.md) | [裁定与验收](4_content/0_pages/1_policy/AGENT.md) | 从账号和控制台拆出页面文档，核对公开与管理两种入口、版本、草稿、发布和统计 |
 | `4_content/1_drafts` | [人类已写](4_content/1_drafts/LAW.md)，状态 DONE | [已写](4_content/1_drafts/AGENT-DESIGN.md) | [已写](4_content/1_drafts/AGENT.md) | 主代理读过草稿服务、权限、编辑页、store 的部分、草稿列表、建表语句；恢复区改成对话框，人类已截图确认 |
 | `4_content/2_STML` | [人类已写](4_content/2_STML/LAW.md)，状态 DONE | [DONE](4_content/2_STML/AGENT-DESIGN.md) | [DONE](4_content/2_STML/AGENT.md) | 2026-12-04 人类决定本轮先通过。见 [STML 验收记录](4_content/2_STML/AGENT.md#本轮验收)和[生产切换与基线](4_content/2_STML/AGENT.md#生产切换与基线) |
 | `4_content/3_references` | [人类已写](4_content/3_references/LAW.md)，状态 DONE | [已写](4_content/3_references/AGENT-DESIGN.md) | [已写](4_content/3_references/AGENT.md) | 主代理读过引用解析、引用历史、删除影响；旧写法已删，单元测试通过 |
@@ -82,20 +86,20 @@
 
 ### 写档案板块时要核对的线索
 
-以下线索来自早期调查，2026-11-19 核对了剩余四项。
+以下线索来自早期调查，2026-11-19 核对了剩余四项。 左列保留当时的线索，右列补记截至 2026-12-28 的变动。
 
 | 线索 | 状态 |
 | --- | --- |
-| `content.createStory`、`updateStory`、`deleteStory` 三个接口保留着，但只会返回 409，提示刷新页面使用云端草稿 | 已核对 |
+| `content.createStory`、`updateStory`、`deleteStory` 三个接口保留着，但只会返回 409，提示刷新页面使用云端草稿 | [三个接口和旧页提示都已退役](4_content/AGENT-DESIGN.md#已退役的接口)，新建、修改和删除档案均走云端草稿 |
 | 编辑页有一个“标签页锁不可用”的红色告警分支，对应的变量恒为假 | 已核对，批次 9 已清理 |
-| Redis 客户端没有任何业务读写，只有独立 worker 退出时断开连接 | 已核对 |
+| Redis 客户端没有任何业务读写，只有独立 worker 退出时断开连接 | [客户端和退出钩子已移除](5_operations/AGENT.md#其他出入)，生产环境也已停用 Redis |
 | sitemap 列出全部档案和全部未封禁账号的主页 | 已核对 |
-| 草稿和一切附件操作要求『蠢猪档案·完全』（原先是档案管理和机密读取两项权限，2026-11-12 按 SID#2.1.LAW 合并）；附件服务里“涉及机密再查机密权限”的参数还在，但已不改变结果 | 已核对 |
+| 草稿和一切附件操作要求『蠢猪档案·完全』（原先是档案管理和机密读取两项权限，2026-11-12 按 SID#2.1.LAW 合并）；附件服务里“涉及机密再查机密权限”的参数还在，但已不改变结果 | [写入时重复的机密检查已清理](4_content/AGENT.md#其他出入)。档案与协议各自复核所属板块的管理权限 |
 | 草稿是否会自动清理 | 已核对。[草稿服务](../../server/services/content/kinds/story/draft.service.ts)在发布或重置后保留已绑定草稿，列表只选未绑定或有未发布改动的行。没有按年龄清理的任务。舍弃未发布草稿会删行，删除档案则由外键级联删除草稿 |
 | `.good` 表示机密，对象在存储上不加密 | 已核对。2026-11-16 删除旧 `encryption_key` 列，2026-11-19 将现行附件路径、类型、补全和渲染样式的命名统一为 `private` |
 | 上传会话是否写入 `failed` | 已核对。`content_transfer_sessions` 的上传写入路径没有设置这个值；[上传收尾](../../server/services/content/attachments/uploads/upload-lifecycle.service.ts)仍能清理已有的 `failed` 行。图片任务另有自己的失败状态 |
 | ESA 边缘函数的调试追踪 | 已按人类要求从[边缘函数](../../config/esa/content-auth.mjs)移除。[ESA 测试](../../server/lib/esa.test.ts)验证旧探针路径上的请求放行和拒绝时都不再输出排障日志 |
-| 引用历史的保留与连续性 | 已核对。[批次数配置](../../config/app-settings.yaml)为每个范围 200 批。[引用历史仓储](../../server/services/content/references/reference-journal.repository.ts)截断早期批次并抬高下限，读取时只有附件范围校验逐批连续 |
+| 引用历史的保留与连续性 | 当时每个范围保留 200 批。改用[稳定 ID](4_content/3_references/AGENT-DESIGN.md#改名跟随与引用历史)后保留更名记录，已移除批次数配置和历史下限。草稿不再逐批重放更名记录 |
 
 ## 待办
 
@@ -103,22 +107,23 @@
 
 | 事项 | 完成条件 |
 | --- | --- |
-| 写其余目录 | 已完成，六个一级目录及档案八个子目录的文档入口见[进度](#进度) |
+| 写其余目录 | 已完成，六个一级目录及内容八个子目录和两类页面的文档入口见[进度](#进度) |
 | 机密命名改为 private | 已完成，见下节。深浅主题的目视验收留在各子目录 |
 | 清理照抄提示文字的测试 | 已完成，覆盖控制台、附件、删除确认和表单等组件。界面提示优先按触发条件、数据、控件状态和事件验证 |
 
 ### 已裁定规则与权威文档的对照
 
-2026-12-27 复核。以下均有人类决定，正式条文由人类维护。各领域的 AGENT 给出适用范围和建议文字，旧版记录按当时的实现理解。
+2026-12-27 汇总的六组裁定及封面、导航两处建议，已在 12 月 28 日的工作区里找到对应条文，待人类审阅。早期记录中的按钮、路由和验收结果只适用于当时的版本。
 
-| 主题 | 对照与建议 |
+| 主题 | 条文与核对依据 |
 | --- | --- |
-| 档案统计与编辑快捷键 | [浏览量、双向访客、评分水印暂时隐藏](4_content/0_stories/AGENT.md#2026-12-27-列表与详情) · [两类草稿保存与发布快捷键](4_content/1_drafts/AGENT.md#2026-12-16-保存与编辑权裁定) |
-| STML、引用与更名 | [正文和链接示例](4_content/2_STML/AGENT.md#代码与-law-的出入) · [稳定 ID、同类型引用和更名记录](4_content/3_references/AGENT.md#代码与-law-的出入) |
-| 注册与协议管理 | [生效版本、注册短信与自动登录](1_accounts/AGENT.md#账号规则待同步) · [协议管理权与入口](3_admin/AGENT.md#管理权限待同步) |
-| 原件保护 | [唯一原件及公开删减版](4_content/5_images/AGENT.md#代码与-law-的出入) · [按所属类型授权](4_content/AGENT.md#2026-12-27-原图权限与预热) |
-| 控制台、敏感查询和设备代查 | [三个视图及权限组合](3_admin/AGENT.md#管理权限待同步) · [登录记录逐次审计](1_accounts/AGENT.md#2026-12-20-管理员查阅登录记录) |
-| 短信预约与预览 | [预约和冷却预览的主体范围](1_accounts/AGENT.md#账号规则待同步) · [分档与计数](1_accounts/AGENT-DESIGN.md#验证码) |
+| 档案与草稿 | [封面、排序及访客](4_content/0_pages/0_story/LAW.md) · [列表与详情裁定](4_content/0_pages/0_story/AGENT.md#2026-12-27-列表与详情) · [两类草稿的快捷键](4_content/1_drafts/LAW.md#快捷键) · [保存与发布裁定](4_content/1_drafts/AGENT.md#2026-12-28-保存与发布) |
+| STML、引用与更名 | [正文和链接示例](4_content/2_STML/LAW.md) · [示例与校验](4_content/2_STML/AGENT.md#代码与-law-的出入) · [稳定 ID 和改名跟随](4_content/3_references/LAW.md) |
+| 注册与协议管理 | [注册条件](1_accounts/LAW.md#成为蠢猪) · [账号规则](1_accounts/AGENT.md#账号规则核对) · [协议各页](4_content/0_pages/1_policy/LAW.md) · [协议发布裁定](4_content/0_pages/1_policy/AGENT.md#人类裁定) |
+| 原件保护 | [唯一原件及公开删减版](4_content/5_images/LAW.md#原图与上传处理) · [按所属类型授权](4_content/AGENT.md#2026-12-27-原图权限与预热) |
+| 控制台、敏感查询和设备代查 | [操作日志](3_admin/LAW.md#操作日志) · [三个视图及权限组合](3_admin/AGENT.md#管理权限核对) · [登录记录逐次审计](1_accounts/AGENT.md#2026-12-20-管理员查阅登录记录) |
+| 短信预约与预览 | [冷却预估与实际发送](1_accounts/LAW.md#手机验证码) · [分档与计数](1_accounts/AGENT-DESIGN.md#验证码) |
+| 导航 | [各常规页面](0_framework/LAW.md#导航栏) · [未知地址沿用 Nuxt 报错页](2_pages/AGENT.md#1-不存在的网址显示什么) |
 
 ## 落实与验证
 
@@ -144,7 +149,7 @@
 | --- | --- |
 | 首批 | [框架](0_framework/AGENT.md#文档注释和遗留代码盘点) · [草稿](4_content/1_drafts/AGENT.md#2026-12-04-文档注释和遗留代码盘点) · [附件与上传](4_content/4_attachments/AGENT.md#2026-12-04-文档注释和遗留代码盘点) |
 | 其余一级领域 | [账号与权限](1_accounts/AGENT.md#2026-12-04-文档与遗留代码盘点) · [平凡页面](2_pages/AGENT.md#文档注释和遗留代码盘点) · [管理控制台](3_admin/AGENT.md#文档注释和遗留代码盘点) · [档案总则](4_content/AGENT.md#2026-12-04-文档与遗留代码盘点) · [运行与维护设施](5_operations/AGENT.md#文档注释和遗留代码盘点) |
-| 其余档案子域 | [档案列表与封面](4_content/0_stories/AGENT.md#2026-12-04-文档与遗留代码盘点) · [STML](4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [引用](4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](4_content/5_images/AGENT.md#文档注释和遗留代码盘点) · [附件读取](4_content/6_access/AGENT.md#文档注释和遗留代码盘点) · [存储与后台任务](4_content/7_storage/AGENT.md#文档注释和遗留代码盘点) |
+| 其余档案子域 | [档案列表与封面](4_content/0_pages/0_story/AGENT.md#2026-12-04-文档与遗留代码盘点) · [STML](4_content/2_STML/AGENT.md#2026-12-04-文档与遗留代码盘点) · [引用](4_content/3_references/AGENT.md#2026-12-04-文档与遗留代码盘点) · [图片](4_content/5_images/AGENT.md#文档注释和遗留代码盘点) · [附件读取](4_content/6_access/AGENT.md#文档注释和遗留代码盘点) · [存储与后台任务](4_content/7_storage/AGENT.md#文档注释和遗留代码盘点) |
 
 ### 2026-12-05 退役前核对与裁定
 

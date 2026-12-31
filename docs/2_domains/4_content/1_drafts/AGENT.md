@@ -15,11 +15,11 @@
 | 2026-11-15 | 一份共用草稿、同时只一个页面编辑；恢复区关页就丢；切后台就让出编辑权；舍弃未发布草稿会整份删除；删除档案只提示引用、不阻止：都“就这样” | 现状 |
 | 2026-11-15 | 保存快捷键“写进 LAW” | 已写进 LAW |
 | 2026-11-23 | 图片编辑器打开时，Ctrl+S 优先触发图片保存 | 已接入图片编辑器的保存流程 |
-| 2026-11-23 | 新建草稿默认省略 `time`，作者按需补写 | 已实现，待人工验收。新建请求只带 `request_id` |
+| 2026-11-23 | 新建草稿默认省略 `time`，作者按需补写 | 已实现，待人工验收。不再传日期。现行新建请求带 `request_id` 和[编辑器版本](AGENT-DESIGN.md#编辑权) |
 | 2026-11-24 | UI-L03：Markdown lint 的 error 拦截首次创建和发布更新，warning 只提示。草稿自动保存和服务端校验照常 | 创建、保存和快捷键共同检查即将发布的云端正文。已验收 |
 | 2026-11-24 | UI-B14：站内离开编辑页时，若修改尚未确认保存，先尝试保存，失败或超时再让编辑者选择留下或离开 | 已接入编辑页路径变更拦截，选择留下保留正文和编辑会话。已验收 |
 | 2026-11-24 | UI-B14：刷新或关闭浏览器标签页时，若有尚未确认保存的修改，使用浏览器原生离开提醒 | 在独立 Chromium 中核对刷新、关闭标签和取消刷新。实际离开时启动保存和让权。已验收 |
-| 2026-11-15 | LAW 审查后补上新档案的按钮叫『创建』 | 已改 LAW |
+| 2026-11-15 | LAW 审查后补上新档案的按钮叫『创建』 | 11 月 29 日改称『首次发布』 |
 | 2026-11-15 | 恢复区“改成弹 dialog 显示”；再要求去掉“关闭恢复区”按钮，滚动条用 wrapper 收进框里 | 已改代码，见下 |
 | 2026-11-25 | 恢复区提示关闭弹窗会丢失未上传内容，并用一个大按钮直接复制。首次点击复制前隐藏关闭按钮并禁止关闭 | 已替换原文本框，首次尝试复制后可关闭或继续复制 |
 | 2026-11-25 | 排查草稿连接失败后带未保存内容离开 | 阻断带正文的 `commandDraft` 时，Chrome 的站内导航和刷新均提示去留。工具栏明确标出未确认修改，草稿传输错误使用中文提示 |
@@ -40,7 +40,7 @@
 
 2026-11-19 为草稿列表的翻页参数补了类型约束，进入 SQL 查询的时间与 ID 均为字符串。`pnpm exec vitest run server/services/content/kinds/story/draft.service.test.ts server/services/content/references/reference-history.service.test.ts` 共 32 项通过，包含按更新时间排序与游标翻页。
 
-- 2026-11-15：按人类对删除提示“太丑、没有轻重强调”的反馈，重排共用 `DeleteImpact.vue`。保留“空城计？”和删除条件，将说明、分组引用及检查时点分层呈现；档案链接突出，行号、封面位置和检查说明降为次要文字。删除影响组件 5 项测试通过；生产 CSS 场景验证明暗主题、390px 窄屏及长标题换行，并保存四张截图；独立 CSS API 检查 11 项通过。全量 lint 仍被既有 `0_stories/AGENT-DESIGN.md:30` 图片替代文本错误阻断。
+- 2026-11-15：按人类对删除提示“太丑、没有轻重强调”的反馈，重排共用 `DeleteImpact.vue`。保留“空城计？”和删除条件，将说明、分组引用及检查时点分层呈现；档案链接突出，行号、封面位置和检查说明降为次要文字。删除影响组件 5 项测试通过；生产 CSS 场景验证明暗主题、390px 窄屏及长标题换行，并保存四张截图；独立 CSS API 检查 11 项通过。当时阻断全量 lint 的图片替代文本问题已于[11 月 19 日补正](../0_pages/0_story/AGENT.md#落实与验证)。
 
 | 改动 | 验证 |
 | --- | --- |
@@ -50,7 +50,7 @@
 
 ## 代码与 LAW 的出入
 
-[草稿 LAW](LAW.md#云端草稿)已补明 Ctrl+S / ⌘S 的作用范围，和图片编辑器优先的实现一致。
+12 月 28 日复核，[快捷键](LAW.md#快捷键)已区分保存与发布。图片编辑器打开时优先保存图片。
 
 [草稿 LAW](LAW.md#云端草稿)中的『发布』和『首次发布』按钮已与编辑页一致。
 
@@ -58,7 +58,7 @@
 
 1. **（已解决）未发布草稿列表原先按随机 `id` 排序。** 人类裁定改为按更新时间排。`list_drafts` 按 `(updated_at DESC, id DESC)` 排序。2026-11-23 人类取消分页，查询一次返回全部未发布草稿。
 2. **（已更新）新档案模板曾使用客户端当前时区的日期。** 2026-11-23 的裁定改为新建草稿默认省略 `time`，新建请求已移除 `date`。
-3. **（已解决）服务端的草稿命令原先没有单元测试。** 新增 `draft.service.test.ts`，9 条：租约丢失、序号跳号、重放、同序号不同内容、`snapshot_changed`、发布基线不一致、`reset`、列表排序、游标翻页。全部通过。数据库是替身，SQL 在 MySQL 上的效果仍靠 E2E。
+3. **（已解决）服务端的草稿命令原先没有单元测试。** 新增 `draft.service.test.ts`，9 条：租约丢失、序号跳号、重放、同序号不同内容、`snapshot_changed`、发布基线不一致、`reset`、列表排序、游标翻页。全部通过。当时使用数据库替身。后续在[临时 MySQL 库](../../../../scripts/verify/cloud-drafts.ts)另验命令重试、回滚和并发。
 4. **（已解决）`reset` 分支里的模板回落走不到。** 已删除这些回落，直接用档案行，`unpublished_changes` 固定写 0。行为不变，由上面的 `reset` 用例覆盖。
 
 ## 待办
@@ -91,7 +91,7 @@
 
 ### 草稿兼容入口
 
-- **旧客户端包装已移除。** 盘点未找到 `content.create_story`、`update_story`、`delete_story` 包装的调用方，#94 已删除。编辑页经草稿命令执行 `publish` 和 `delete`。 [编辑页的 `perform`](../../../../app/features/content/kinds/story/editing.ts#L266-L273) · [`command_draft`](../../../../server/services/content/kinds/story/draft.service.ts#L155)
+- **旧客户端包装已移除。** 盘点未找到 `content.create_story`、`update_story`、`delete_story` 包装的调用方，#94 已删除。编辑页经草稿命令执行 `publish` 和 `delete`。 [编辑页的 `perform`](../../../../app/features/content/kinds/story/editing.ts#L266-L273) · [`command_draft`](../../../../server/services/content/kinds/story/draft.service.ts#L140)
 - **旧 tRPC 写入口已退役。** `content.createStory`、`updateStory`、`deleteStory` 曾对通过校验和鉴权的旧请求返回 409 升级提示。人类确认没有仓外旧 API 脚本，生产日志观察窗口内三个过程计数均为 0，#94 移除了端点和旧提示分支。 [退役裁定与验收](../../AGENT.md#2026-12-05-退役前核对与裁定) · [总则说明](../AGENT-DESIGN.md#已退役的接口)
 - **`source_format` 用于拦截旧编辑器请求。** 12 月 4 日的[入参校验](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/trpc/schemas.ts#L39-L54)要求 `acquireDraft`、`commandDraft` 带 `archive-html`，进入服务前去掉标记。当时的[前端](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/composables/useApi.ts#L198-L199)和 [E2E 封装](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/tests/support/e2e-browser.ts#L159)都发送此值，[入参测试](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/trpc/schemas.test.ts#L56-L60)锁定缺值时的升级提示。当时要求在移除保护前先确认旧编辑器及回滚版本不会再发无标记的 Markdown 请求。[草稿写入](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/server/services/content/draft.service.ts#L173-L174)把 STML 存在[基线的 `markdown` 列](../../../../migrations/20261204051200_baseline.sql#L783)。[现行协议](AGENT-DESIGN.md#编辑权)已改用 `stml-id-v2` 和 [`source`](#2026-12-27-档案源码字段)，[旧编辑器升级提示测试](../../../../server/trpc/schemas.test.ts#L79-L87)覆盖缺值、`archive-html` 和 `stml-id`。
 - **旧草稿跳转页已按裁定退役。** [列表页](../../../../app/pages/story/index.vue)按权限和查询参数决定视图，[浏览器测试](../../../../tests/e2e/content-draft-cards.spec.ts#L32-L35)直接访问 `/story?view=drafts`。
@@ -99,7 +99,7 @@
 ### 草稿说明与演练
 
 - **2026-12-08 已核对交接和共享范围。** [草稿会话](../../../../app/features/content/kinds/story/draft.store.ts)等待在途命令及必要重放，未确认正文可随 `release` 发送。失败时靠租约到期。[草稿列表](../../../../app/features/content/kinds/story/draft-list.ts)与[服务](../../../../server/services/content/kinds/story/draft.service.ts)都按编辑权限取所有符合条件的共享草稿，不按作者筛选。
-- **草稿可保留 CRLF。** [12 月 4 日的注释](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/features/content/draft.store.ts#L177-L181)称 CRLF 快照为旧快照，但当时同步与让权仍能保存原始草稿文本，正式版发布时才收敛到 LF。若直接用 CRLF 快照的偏移确认发布，会与编辑器的 LF 偏移不符。2026-12-08 已去掉注释中的 legacy 前提，改为「确认的文本仍带 CRLF 时经模型应用发布」，当时保留了该分支。现行实现见[发布后更新草稿](../../../../server/services/content/kinds/story/draft.service.ts#L198-L203)和[接收快照](../../../../app/features/content/kinds/story/draft.store.ts#L176-L185)。回归用例分别覆盖[原样自动保存](../../../../app/features/content/kinds/story/draft.store.test.ts#L316)和[接收 LF 发布回执时保留新输入](../../../../app/features/content/kinds/story/draft.store.test.ts#L330)。
+- **草稿可保留 CRLF。** [12 月 4 日的注释](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/features/content/draft.store.ts#L177-L181)称 CRLF 快照为旧快照，但当时同步与让权仍能保存原始草稿文本，正式版发布时才收敛到 LF。若直接用 CRLF 快照的偏移确认发布，会与编辑器的 LF 偏移不符。2026-12-08 已去掉注释中的 legacy 前提，改为「确认的文本仍带 CRLF 时经模型应用发布」，当时保留了该分支。现行实现见[发布后更新草稿](../../../../server/services/content/kinds/story/draft.service.ts#L182-L187)和[接收快照](../../../../app/features/content/kinds/story/draft.store.ts#L167-L185)。回归用例分别覆盖[原样自动保存](../../../../app/features/content/kinds/story/draft.store.test.ts#L316)和[接收 LF 发布回执时保留新输入](../../../../app/features/content/kinds/story/draft.store.test.ts#L330)。
 - **草稿容量演练已切换到 STML。** 2026-12-06 用本机隔离 MySQL 实跑 `--capacity`。初始草稿与并发写入均使用 `<story-card src="content://…" />`。发布目标档案的新标题后，按 ID 逐份读回 **100/100** 份草稿，确认引用都改写，且摘要和每份 64 KiB 正文填充保持原样。原有写入尺寸和并发负载继续覆盖，演练通过并确认临时库已清理。 [容量演练](../../../../scripts/verify/cloud-draft-capacity.ts)
 
 ## 纯 ID 引用
@@ -108,7 +108,7 @@
 
 ## 2026-12-16 保存与编辑权裁定
 
-Ctrl+S / ⌘S 在档案和协议中只保存云端草稿，图片编辑器优先。发布或首次发布用 Ctrl+Alt+P / ⌘⌥P，仍走按钮的校验和确认流程。覆盖 11 月快捷键裁定。[LAW 第 12 行](LAW.md#云端草稿)仍写按键发布，待人类改为上述规则。协议恢复和同步采用 [DEC-001、DEC-004](../AGENT.md#2026-12-16--编辑工作区复用)。覆盖在途编辑、前台重新核对和快捷键的回归分别见 [协议组件测试](../../../../app/components/MyAdmin/PoliciesView.nuxt.test.ts)和[档案编辑会话测试](../../../../app/features/content/kinds/story/editing.test.ts)。
+Ctrl+S / ⌘S 在档案和协议中只保存云端草稿，图片编辑器优先。发布或首次发布用 Ctrl+Alt+P / ⌘⌥P，仍走按钮的校验和确认流程。此项取代 11 月的快捷键裁定，见[草稿 LAW](LAW.md#快捷键)。协议恢复和同步采用 [DEC-001、DEC-004](../AGENT.md#2026-12-16--编辑工作区复用)。覆盖在途编辑、前台重新核对和快捷键的回归分别见 [协议组件测试](../../../../app/components/MyAdmin/PoliciesView.nuxt.test.ts)和[档案编辑会话测试](../../../../app/features/content/kinds/story/editing.test.ts)。
 
 ## 2026-12-17 档案和协议草稿会话
 
@@ -122,7 +122,7 @@ Ctrl+S / ⌘S 在档案和协议中只保存云端草稿，图片编辑器优先
 
 本轮定向单测 4 个文件 89 项、组件测试 5 个文件 82 项通过。组件范围还包括[工作区](../../../../app/components/MyContent/EditorWorkspace.nuxt.test.ts)、[编辑器模式切换](../../../../app/components/MyContent/Stml/Editor.nuxt.test.ts)和[图片编辑器快捷键](../../../../app/components/MyContent/Attachment/ImageEditor.nuxt.test.ts)。
 
-依用户要求本轮未跑 E2E，未操作真实数据或部署。真实跨标签页、浏览器后台网络交付和服务端事务仍需另行联调。快捷键的正式条文仍按上节交由人类同步。
+依用户要求本轮未跑 E2E，未操作真实数据或部署。真实跨标签页、浏览器后台网络交付和服务端事务仍需另行联调。后续验收见[编辑权交接、断网和冲突恢复](#2026-12-17-编辑权交接断网和冲突恢复验收)。
 
 
 ## 2026-12-17 草稿会话复审修复
@@ -163,3 +163,23 @@ Ctrl+S / ⌘S 在档案和协议中只保存云端草稿，图片编辑器优先
 ## 2026-12-27 档案源码字段
 
 人类确认档案 API、编辑器和服务内部统一使用 `source`，与 `content_versions.source` 和协议 API 一致。升级[草稿接口](AGENT-DESIGN.md#编辑权)，移除命令的 `base_namespace_revision` 和 `base_title_revision`，保留快照中的修订号。[维护迁移](../../../../migrations/20261226000000_retire_story_markdown.ts)核对后删除 `content_stories.markdown` 和 `content_story_drafts.markdown`，保留历史迁移和回滚材料。
+
+## 2026-12-28 档案与协议共用私有通知
+
+人类确认两类草稿复用[私有通知](AGENT-DESIGN.md#通知)。协议用事项 ID 认同一份草稿，首次保存前即可订阅，舍弃、重建也不用换频道。档案交还编辑权时顺带保存正文，单份草稿和列表各通知一次。
+
+[临时 EMQX 专项](../../../../scripts/verify/cloud-draft-mqtt.ts)分别只给档案、协议的『完全』权限，能订阅对应的列表和单份草稿，跨类型订阅和订阅整个私有目录均被拒。另核对匿名连接、凭据到期和撤权。此次未验证生产反代或浏览器 E2E。
+
+## 2026-12-28 保存与发布
+
+人类确认两边共用[保存调度](AGENT-DESIGN.md#档案和协议共用的草稿会话)和档案现行配置。连续输入也自动保存，每秒最多一次，心跳十秒。手动保存和离页追存仍可立即执行。协议编辑页采用相同的页面标识、令牌及 `stml-id-v2`，拒绝旧请求并提示刷新，已有草稿无需迁移。
+
+两边都须持权发布。协议在发布事务中交还编辑权，事务回滚仍可继续编辑。重复提交同一次发布仍能取回原结果。协议与档案共用可选正文缓存，详见[协议验收](../0_pages/1_policy/AGENT.md#落实与验证)。
+
+[组件测试](../../../../app/components/MyAdmin/PoliciesView.nuxt.test.ts)覆盖连续输入、恢复来源、发布失败后继续编辑，以及打开、保存和发布时遇到版本不符。已确认停止重试，有未保存的源码时保留原文并提示复制。[档案](../../../../server/services/content/kinds/story/draft.service.test.ts)和[协议](../../../../server/services/content/kinds/legal/policy-admin.service.test.ts)分别模拟通知入队期间到期，核对不续租或回滚。[临时库专项](../../../../scripts/verify/cloud-drafts.ts)另核对两种改名和保存顺序。本轮未跑浏览器 E2E。
+
+## 2026-12-31 协议关页交接与草稿引用
+
+[协议组件测试](../../../../app/components/MyAdmin/PoliciesView.nuxt.test.ts)在修改前复现了续租未完成时关页不发释放请求。已持权的页面在离页保存后立即让权，迟到的续租由[服务端](../../../../server/services/content/kinds/legal/policy-admin.service.test.ts)核对代数和释放状态。[浏览器交接测试](../../../../tests/e2e/policy-draft-tabs.spec.ts)通过了实际关页、没有收到释放请求时的到期接手和两页往返编辑。
+
+同轮验证了[协议编辑](../../../../tests/e2e/policies.spec.ts)的目录引用错误可保存、不能发布，补全版本后可预览发布。[档案附件](../../../../tests/e2e/content-reference-attachments.spec.ts)用允许发布的锚点核对改名和删除。[舍弃后继续编辑](../../../../tests/e2e/content-reference-replacement.spec.ts)从正式版末尾已有的空行输入新段落，逐字核对云端源码。独立 Chromium 与 CodeMirror 复现了 `insertText` 在文末空行插入两个前导换行时只新增一个换行。

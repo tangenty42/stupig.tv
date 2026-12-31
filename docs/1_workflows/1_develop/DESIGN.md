@@ -15,7 +15,10 @@
 | 停止 | `Ctrl` + `C` | 只停 Nuxt、代理和 frpc；Docker 依赖继续运行 |
 | 停掉 Docker 依赖 | `pnpm dev:stop` | 只停 Docker 依赖，数据卷保留 |
 | 只调 Nuxt | `pnpm dev:app` | 不启动 Docker 与隧道 |
-| 登录测试 | 用测试账号：管理员 `admin`（手机号 `10000000000`）、普通用户 `user`（手机号 `10000000001`），密码均为 `AaAaAaAa888` | `NUXT_OTP_DEBUG` 默认为 `true`，可关闭以联调真实短信；关闭时测试账号使用密码登录；永远不要给这两个号码发送真实短信 |
+| 登录测试 | 开发库里若有测试账号，可用管理员 `admin`（手机号 `10000000000`）、普通用户 `user`（手机号 `10000000001`），密码均为 `AaAaAaAa888` | 关闭短信调试后用密码登录。永远不要给这两个号码发送真实短信 |
+| 测试注册 | 空库先按 `SID#1.0` 预置首个管理员，由管理员发布首版《用户协议》，等它生效 | `pnpm dev` 会登记协议事项，既不会替你写协议，也不会替你建号 |
+| 联调短信或人机验证 | 在 `.env.dev` 中将 `NUXT_OTP_DEBUG`（短信）或 `NUXT_CAPTCHA_DEBUG`（Cloudflare Turnstile）设为 `false` | 开发环境两个开关默认均为 `true`，可分别关闭。即使开着调试也要填好相应的密钥 |
+| 联调 ThirdSword | `pnpm thirdsword:install <压缩包路径>`，另行启动 ThirdSword 服务，配好 `config/local.yaml` 和 `.env.dev` 后重启 Nuxt | 默认关闭，平常开发不用装。密钥放在 `.env.dev`，详见 `SID#1.0` |
 
 ## 改东西
 
@@ -28,6 +31,7 @@
 | 更改环境变量定义 | 改 `.env.*.layer` 模板，随后跑 `pnpm env:build:dev`（或 `pnpm env:build:prod`）更新 `.env.dev`（或 `.env.prod`） | 见下文 |
 | 改了的生产环境变量文件 | 改 `.env.prod`，用 `pnpm env:encrypt` 加密为 `.env.prod.gpg`，随后提交 `.env.prod.gpg` | `.env.prod.gpg` 暂存后的 pre-commit 会用 `env:check` 自动核对二者一致 |
 | 加依赖 | `pnpm add`，提交 `pnpm-lock.yaml` | 只用 pnpm |
+| 给依赖打补丁 | 把 `patches/` 下的补丁、`pnpm-workspace.yaml` 和 `pnpm-lock.yaml` 一起提交 | Docker 构建时也得先复制补丁再装依赖。升级依赖时，先拿没打补丁的新版跑一遍相应的回归测试 |
 | 新增数据库迁移 | 在 `migrations/` 末尾新增带时间戳的 `.sql` 或 `.ts` | 迁移按文件名顺序执行；执行前须先登记迁移摘要 |
 | 登记迁移摘要 | 同一提交里更新 `scripts/migration/frozen.test.ts` | SQL 登记文件摘要；TS 登记包含依赖闭包的打包产物摘要 |
 | 执行数据库迁移 | 先用 `pnpm migrate:dev --status` 检查，再执行迁移 | 普通迁移用 `pnpm migrate:dev` 即可；维护迁移须先手动停止应用和其他写入，再加 `--maintenance`——该参数只放行维护迁移，不会自动停写；详见下文 |

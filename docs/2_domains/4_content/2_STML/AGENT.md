@@ -57,7 +57,8 @@
 ## 代码与 LAW 的出入
 
 - 2026-12-03 人类裁定保留 LAW 的原例。示例的 `<blockquote var="…">` 值会报 E53，`suppress: 双休抗议` 未对应实际的 `W` 编号。 [LAW 示例](LAW.md#档案-stml) · [诊断编号](../../../../packages/stml/src/lint-codes.ts)
-- 建议人类同步[档案 STML](LAW.md) 的说明字段 `description` 和同类内容卡 `content-card`。特殊协议头的示例按[稳定 ID 规则](../3_references/AGENT.md#代码与-law-的出入)填写，名称路径只用于编辑补全。示例保留裁定见上一项。
+- 2026-12-28 复核，[档案 STML](LAW.md#档案-stml)已用 `description` 和 `content-card`，各类卡片与封面的内部地址都用[稳定 ID](../3_references/LAW.md#引用写法)。上面的两处示意文字按原裁定保留。
+- 同日人类裁定「沿用现状，须有询问摘要（可用 description 代替）且填齐 scope 四项，草稿照存」。[协议 STML](LAW.md#协议-stml)现将两项合写成『可选填』。建议改为『纯展示的协议可不填询问摘要和适用范围。要用户回答的，发布预览和发布时须填齐适用范围的四项，还要有询问摘要。省略 `summary` 就用 `description`。没填齐也能存草稿。』见[协议校验](../../../../server/shared/policies.ts#L92-L109)。
 
 ## 迁移记录
 
@@ -84,7 +85,7 @@
 
 | 来源 | 去向 |
 | --- | --- |
-| 旧 Markdown 手册（`docs-legacy/modules/content/markdown.md`）的元数据和业务引用 | 元数据归 `SID#2.4.0`，卡片归 LAW 和 AGENT-DESIGN，引用与改名跟随归 `SID#2.4.3`。 |
+| 旧 Markdown 手册（`docs-legacy/modules/content/markdown.md`）的元数据和业务引用 | 元数据归 `SID#2.4.0.0`，卡片归 LAW 和 AGENT-DESIGN，引用与改名跟随归 `SID#2.4.3`。 |
 | 旧 Markdown 手册的语法、图片、卡片、诊断和预览 | 语法见 LAW；解析、机密、卡片、占位和编辑器见 AGENT-DESIGN；引用改写归 `SID#2.4.3`。 |
 | 旧集成手册（`docs-legacy/modules/integrations.md`）的 Bilibili 视频卡片、外链和外图 | LAW 与 AGENT-DESIGN 的卡片规则；静态资源和桶归 `SID#2.4.7`。旧手册的“caption 不可点击”和行内 Markdown 随旧语法退役。 |
 | 两份旧手册的源码与验证 | AGENT-DESIGN 的入口和验收标准，测试流程归 `SID#1.2`。 |
