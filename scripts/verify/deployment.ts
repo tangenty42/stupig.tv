@@ -59,6 +59,7 @@ const engine_migrations = [
   '20261227000300_retire_attachment_legacy_fields.ts',
   '20261227000400_retire_policy_snapshots.ts',
   '20261227000500_retire_policy_deferred.ts',
+  '20261229070000_phone_access_audit.sql',
 ]
 const search_audit = '20261214060000_action_search_audit.sql'
 const retire_limits = '20261214050000_retire_action_limits.sql'

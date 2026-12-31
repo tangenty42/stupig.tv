@@ -13,7 +13,7 @@ const project_root = resolve(import.meta.dirname, '../..')
 // Only the frozen STML builds still import the retired Markdown renderer.
 const frozen_markdown = new Set(['markdown', 'markdown-source', 'markdown-syntax', 'html', 'carousel', 'private', 'private-lexer']
   .map(name => `server/shared/content-${name}.ts`))
-const frozen_content_card = new Set(['core', 'urls', 'id-references', 'front-matter'].map(name => `packages/stml/src/${name}.ts`))
+const frozen_content_card = new Set(['core', 'urls', 'references', 'id-references', 'front-matter'].map(name => `packages/stml/src/${name}.ts`))
 const before_content_card = new Set(['card-spacing', 'tag-layout', 'format-layout', 'urls', 'native-anchor'].map(name => `packages/stml/src/${name}.ts`))
 const frozen_description = new Set(['packages/stml/src/core.ts', 'packages/stml/src/front-matter.ts', 'packages/stml/src/lint-codes.ts'])
 const frozen_id = new Set([
