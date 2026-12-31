@@ -83,16 +83,28 @@ export async function check_css_media(browser: MediaBrowser) {
   const narrow = await state()
   expect(narrow.gap).toBeCloseTo(narrow.fontSize / 2, 1)
   await browser.click('[data-testid="media-load"]')
-  const pending = () => browser.execute(`var image = document.querySelector('img[src*="name=loading"]'); var frame = image?.parentElement; return frame ? {busy:frame.getAttribute('aria-busy'),width:frame.getBoundingClientRect().width,height:frame.getBoundingClientRect().height,loaded:frame.hasAttribute('data-image-loaded'),mask:getComputedStyle(frame.querySelector('.image-loading-mask')).visibility,spin:getComputedStyle(frame.querySelector('.image-loading-mask .iconify')).animationName,img:getComputedStyle(image).opacity} : null`)
-  await expect.poll(async () => (await pending())?.busy).toBe('true')
+  const pending = () => browser.execute(`
+    var image = document.querySelector('img[src*="name=loading"]');
+    var frame = image?.parentElement;
+    if (!frame) return null;
+    var bounds = frame.getBoundingClientRect();
+    return {
+      busy: frame.getAttribute('aria-busy'),
+      width: bounds.width, height: bounds.height,
+      loaded: frame.hasAttribute('data-image-loaded'),
+      mask: getComputedStyle(frame.querySelector('.image-loading-mask')).visibility,
+      spin: getComputedStyle(frame.querySelector('.image-loading-mask .iconify')).animationName,
+      lqip: getComputedStyle(frame.querySelector('.image-lqip')).opacity,
+      img: getComputedStyle(image).opacity
+    }`)
+  // A slow image is revealed by fading out its placeholder above the opaque image.
+  await expect.poll(pending).toMatchObject({ busy: 'true', loaded: false, mask: 'visible', lqip: '1' })
   const loading = await pending()
   expect(loading.width).toBeGreaterThan(100)
   expect(loading.height).toBeGreaterThan(100)
-  expect(loading.mask).toBe('visible')
   expect(loading.spin).toBe('image-loading-spin')
-  expect(loading.img).toBe('0')
-  await expect.poll(async () => (await pending())?.img).toBe('1')
-  await expect.poll(async () => (await pending())?.mask).toBe('hidden')
+  expect(loading.img).toBe('1')
+  await expect.poll(pending).toMatchObject({ busy: null, loaded: true, mask: 'hidden', lqip: '0', img: '1' })
   await expect.poll(() => browser.execute(`var frame = document.querySelector('img[src*="name=failed"]')?.parentElement; return !!frame?.hasAttribute('data-image-error') && getComputedStyle(frame.querySelector('.image-unavailable')).display === 'flex' && getComputedStyle(frame.querySelector('img')).display === 'none'`)).toBe(true)
   const failed = await browser.execute(`var box = document.querySelector('img[src*="name=failed"]').parentElement.querySelector('.image-unavailable').getBoundingClientRect(); return {width:box.width,height:box.height}`)
   // Both fixtures report the same dimensions, so failure keeps the reserved crop.

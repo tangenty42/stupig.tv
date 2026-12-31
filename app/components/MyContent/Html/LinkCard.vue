@@ -40,11 +40,12 @@
     <template #brandIcon>
       <MyIcon :name="sourceKind === 'legal' ? 'lucide:scroll-text' : 'lucide:book-open'" />
     </template>
-    <MyContentEntrySummary
-      v-if="story" variant="card"
-      v-bind="story_card_summary(story, timeContext.timezone)"
-      :cover="cover?.url" :cover-image="cover?.image" :cover-alt="story.coverAlt ?? story.title"
-    />
+    <span v-if="story" class="story-card-summary relative block min-w-0">
+      <MyContentEntrySummary
+        variant="card" v-bind="story_card_summary(story, timeContext.timezone)"
+        :cover="cover?.url" :cover-image="cover?.image" :cover-alt="story.coverAlt ?? story.title"
+      />
+    </span>
     <MyContentEntrySummary
       v-else-if="ready?.legal && ready.title" variant="card"
       v-bind="policySummary({ ... ready.legal, ... ready.legal.policy, title: ready.title }, !! ready.legal.policy?.kind)"

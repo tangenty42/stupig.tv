@@ -2,7 +2,7 @@
   <MyContentEntryToolbar v-if="$slots.actions" ref="toolbar" v-bind="toolbarProps" :text="!! cover">
     <slot name="actions" :text="!! cover" />
   </MyContentEntryToolbar>
-  <section class="story-header story-header-band mt-5">
+  <section class="story-header story-header-band relative mt-5">
     <MyContentEntrySummary
       variant="header" v-bind="summary" :labels="visible_labels" :toolbar-targets="toolbar?.maskTargets"
       @preview="preview"

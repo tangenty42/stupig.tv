@@ -1,7 +1,7 @@
 import type { ContentStorySummary } from '@shared/types/content'
 import type { ContentDraftSummary } from '@shared/types/content-draft'
 import type { EntryLabel } from '~/features/content/entry-labels'
-import { story_pinned } from '@shared/types/content'
+import { story_pinned, story_rating_rank } from '@shared/types/content'
 import { isRetiredArchiveLabel } from '@stupig/stml/labels'
 import { format_event_range } from './event'
 
@@ -10,6 +10,7 @@ export function story_card_summary(story: Pick<ContentStorySummary, 'title' | 'd
     title: story.title, desc: story.desc, labels: story_card_labels(story.labels, active),
     date: story.event_dates.length ? format_event_range(story.event_precision, story.event_dates, timezone) : '',
     views: story.visit_total,
+    rating: story_rating_rank(story.labels),
   }
 }
 
@@ -40,8 +41,6 @@ export function story_draft_labels(draft: ContentDraftSummary, active?: Readonly
   return [story_label(draft_label(draft), active)]
 }
 
-export function story_rating_icon(rank: number) {
-  return `stupig:ratings-${6 - rank}`
+export function story_rating_src(rank: number) {
+  return `public://imgs/ratings/${6 - rank}.svg`
 }
-
-export const story_rating_colors = ['#d9d9d9', '#01eeb6', '#e8cf6b', '#00bf63', '#ff5757']

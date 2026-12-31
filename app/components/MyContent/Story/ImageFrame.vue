@@ -23,7 +23,8 @@
       :alt="alt"
       :width="frame.size?.width"
       :height="frame.size?.height"
-      loading="lazy"
+      :loading="priority ? 'eager' : 'lazy'"
+      :fetchpriority="priority === 'high' ? 'high' : undefined"
       :decoding="layout !== 'inline' ? 'async' : undefined"
       :referrerpolicy="layout !== 'inline' ? 'no-referrer' : undefined"
       :data-private="privateImage ? '' : undefined"
@@ -64,6 +65,7 @@ const props = withDefaults(defineProps<{
   kind?: 'image' | 'iframe'
   privateImage?: boolean
   previewIndex?: number
+  priority?: 'high' | 'eager'
 }>(), { layout: 'inline', kind: 'image' })
 const emit = defineEmits<{ preview: [url: string] }>()
 const root = useTemplateRef<HTMLElement>('root')
@@ -95,7 +97,7 @@ function activate(event: MouseEvent | KeyboardEvent) {
   if (props.previewIndex === undefined || ! props.src || root.value?.hasAttribute('data-image-error'))
     return
   event.preventDefault()
-  emit('preview', props.src)
+  emit('preview', (event.currentTarget as HTMLImageElement).getAttribute('src') ?? props.src)
 }
 
 watch([root, () => frame.value.lqip, () => props.kind, () => props.previewIndex !== undefined], observe, { flush: 'post' })

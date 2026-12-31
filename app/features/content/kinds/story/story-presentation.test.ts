@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest'
-import { story_rating_icon, visible_story_labels } from './story-presentation'
+import { story_rating_src, visible_story_labels } from './story-presentation'
 
 it('uses one rating image mapping for ranked stories', () => {
-  expect([1, 2, 3, 4, 5].map(story_rating_icon)).toEqual([
-    'stupig:ratings-5',
-    'stupig:ratings-4',
-    'stupig:ratings-3',
-    'stupig:ratings-2',
-    'stupig:ratings-1',
+  expect([1, 2, 3, 4, 5].map(story_rating_src)).toEqual([
+    'public://imgs/ratings/5.svg',
+    'public://imgs/ratings/4.svg',
+    'public://imgs/ratings/3.svg',
+    'public://imgs/ratings/2.svg',
+    'public://imgs/ratings/1.svg',
   ])
 })
 

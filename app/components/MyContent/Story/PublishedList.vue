@@ -37,8 +37,11 @@
     <MyLoading :active="loading && ! stories" label="正在加载已发布档案" />
     <MyContentListLoadError v-if="! loading && ! stories" class="py-8" @retry="$emit('retry')" />
 
-    <MyContentEntryWaterfall v-else-if="visible_stories.length" v-slot="{ items }" :items="visible_stories">
-      <MyContentStoryCard v-for="story in items" :key="story.id" :story="story" :active_labels="activeLabels" />
+    <MyContentEntryWaterfall v-else-if="visible_stories.length" v-slot="{ items }" data-story-list :items="visible_stories">
+      <MyContentStoryCard
+        v-for="story in items" :key="story.id" :story="story" :active_labels="activeLabels"
+        :cover-priority="story === leading_covers[0] ? 'high' : story === leading_covers[1] ? 'eager' : undefined"
+      />
     </MyContentEntryWaterfall>
 
     <div v-else-if="stories" class="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -103,4 +106,7 @@ const visible_stories = computed(() => {
       || a.title.localeCompare(b.title, 'zh-CN'),
   )
 })
+
+// Use reading order even after the waterfall splits into two columns.
+const leading_covers = computed(() => visible_stories.value.filter(story => story.cover).slice(0, 2))
 </script>

@@ -94,8 +94,8 @@ it.each(['', 'aaa'])('uses the media placeholder for missing policy cards with c
   }
 })
 
-it('renders pinned legal content with the shared summary and keeps links separate', async () => {
-  const document = parseArchive(`${prefix}<p><content-card src="legal-id://7/2" /> <link-card src="legal-id://7/2">查看</link-card></p>`, { kind: 'legal', lintFormatting: false })
+it('renders the shared policy summary and keeps each card’s fragment for the same edition', async () => {
+  const document = parseArchive(`${prefix}<p><content-card src="legal-id://7/2#scope" /> <link-card src="legal-id://7/2#intro">查看</link-card></p>`, { kind: 'legal', lintFormatting: false })
   const view = projectContentHtml(document, {
     canReadPrivate: false,
     entryTargets: new Map([['legal/7/2', { id: '7', key: 'terms', title: '条款', description: '协议说明', policy: { kind: 'sharing', current: true, editing: true, effective_at: '2026-12-01T00:00:00Z' } }]]),
@@ -103,7 +103,7 @@ it('renders pinned legal content with the shared summary and keeps links separat
   const wrapper = await mountSuspended(Preview, { props: { view } })
   try {
     const card = wrapper.get('p > a.story-card')
-    expect(card.attributes('href')).toBe('/legal/terms/2')
+    expect(card.attributes('href')).toBe('/legal/terms/2#scope')
     expect(card.get('.card-brand-label').text()).toBe('协议与政策')
     expect(card.get('.story-card-title').text()).toBe('条款')
     expect(card.get('.story-card-desc').text()).toBe('协议说明')
@@ -112,7 +112,9 @@ it('renders pinned legal content with the shared summary and keeps links separat
     expect(card.text()).toContain('有草稿')
     expect(card.get('.story-card-date').text()).toContain('生效')
     expect(card.find('div, p, a').exists()).toBe(false)
-    expect(wrapper.get('.link-chip').text()).toContain('查看')
+    const link = wrapper.get('a.link-chip')
+    expect(link.attributes('href')).toBe('/legal/terms/2#intro')
+    expect(link.text()).toContain('查看')
   }
   finally {
     wrapper.unmount()
@@ -649,7 +651,7 @@ it('renders story cards with independent caption links and a missing-story fallb
   const view = projectContentHtml(parseArchive(markup), {
     canReadPrivate: false,
     stories: [{
-      id: 42, title: '另一篇', desc: '另一篇的摘要', labels: [], event_precision: 'day', event_dates: [],
+      id: 42, title: '另一篇', desc: '另一篇的摘要', labels: ['#顶级'], event_precision: 'day', event_dates: [],
       created_at: '', updated_at: '', cover: null, cover_version: null, cover_url: null,
     }],
   })!
@@ -659,6 +661,7 @@ it('renders story cards with independent caption links and a missing-story fallb
     expect(plain.attributes('href')).toBe('/story/42')
     expect(plain.attributes('data-card-frame')).toBe('bordered')
     expect(plain.find('.carousel-caption').exists()).toBe(false)
+    expect(plain.get('.card-brand + .story-card-summary > .story-watermark').attributes('data-rating')).toBe('4')
 
     const card = wrapper.get('div#captioned-story.story-card')
     expect(card.attributes('data-card-frame')).toBe('bordered')
@@ -667,6 +670,7 @@ it('renders story cards with independent caption links and a missing-story fallb
     expect(body.attributes()).toMatchObject({ href: '/story/42', target: '_blank' })
     expect(body.get('.card-brand-label').text()).toBe('蠢猪档案')
     expect(body.get('.story-card-desc').text()).toBe('另一篇的摘要')
+    expect(body.get('.card-brand + .story-card-summary > .story-watermark').attributes('data-rating')).toBe('4')
     const caption = card.get('div.carousel-caption')
     expect(body.element.parentElement).toBe(card.element)
     expect(caption.element.parentElement).toBe(card.element)

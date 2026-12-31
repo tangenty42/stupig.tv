@@ -37,6 +37,7 @@ test('crossfades to the ready image even with a paused LQIP breath', async ({ pa
     frame.querySelector('img')!.insertAdjacentHTML('afterend', '<span class="image-lqip" aria-hidden="true"></span>')
   }, lqip)
   await expect(frame).toHaveAttribute('data-image-slow', '')
+  await expect(frame.locator('.image-loading-mask')).toHaveCSS('opacity', '1')
   const motion = await frame.evaluate((element) => {
     const icon = element.querySelector('.image-loading-mask .iconify')!
     const layer = element.querySelector('.image-lqip')!

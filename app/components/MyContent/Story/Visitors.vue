@@ -4,16 +4,22 @@
 
 <script setup lang="ts">
 import { settings } from '@shared/settings'
+import { policy_directory_resource, sync_resource } from '@shared/types/sync'
 
-const props = defineProps<{ storyId: number, active: boolean, initialTotal?: number }>()
+type Visitors = Awaited<ReturnType<typeof content.get_story_visitors>>
+const props = defineProps<{
+  storyId: number
+  active: boolean
+  initialTotal?: number
+  navigationVisitors?: Visitors | null
+}>()
 const { content } = useApi()
 const { user } = useAuth()
 const time_context = useDisplayTimeContext()
-type Visitors = Awaited<ReturnType<typeof content.get_story_visitors>>
 const viewer_key = computed(() => `story-visitors:${props.storyId}:${user.value?.id ?? 'guest'}`)
 // Keep the viewer-specific snapshot only for hydration, never for a later visit.
 const initial = useSyncedState<Visitors | null>(viewer_key.value, () => null)
-const visitors = import.meta.server ? initial : useSyncedState(shallowRef(useNuxtApp().isHydrating ? initial.value : null))
+const visitors = import.meta.server ? initial : useSyncedState(shallowRef(useNuxtApp().isHydrating ? initial.value : props.navigationVisitors ?? null))
 const latest_user = computed(() => user.value && visitors.value?.sharing ? visitors.value.latest_user : null)
 
 const viewed_ago = computed(() => {
@@ -35,7 +41,7 @@ const query_key = computed(() => props.active && (import.meta.server ? user.valu
 watch([viewer_key, () => props.active], () => {
   visitors.value = null
 }, { flush: 'sync' })
-const watch_resources = computed(() => user.value ? ['policies:all', `profile:${user.value.id}`] : [])
+const watch_resources = computed(() => user.value ? [policy_directory_resource, sync_resource('profile', user.value.id)] : [])
 const ready = useSyncedData(watch_resources, fetch_visitors, visitors, {
   share: false,
   query_key,

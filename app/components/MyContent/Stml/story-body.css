@@ -472,12 +472,12 @@
 
 /* Embedded summaries share the list layout inside a compact branded frame. */
 .story-body :deep(.story-card) {
-  @apply relative my-3 w-96 max-w-full flex-col items-stretch gap-0 overflow-hidden p-0 font-normal;
+  @apply relative my-3 w-96 max-w-full flex-col items-stretch gap-0 overflow-clip p-0 font-normal;
   word-spacing: normal;
 }
 
 .story-body :deep(.story-card-body) {
-  @apply flex min-w-0 flex-col items-stretch no-underline transition-[filter] duration-300;
+  @apply relative flex min-w-0 flex-col items-stretch no-underline transition-[filter] duration-300;
   background-color: var(--content-card-surface);
 }
 

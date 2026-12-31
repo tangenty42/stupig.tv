@@ -92,10 +92,12 @@ watch(() => media.value.urls, (current, previous) => {
     reset_gallery()
 }, { flush: 'sync' })
 
-function open_image(node: ElementNode) {
+function open_image(node: ElementNode, src: string) {
   const entry = media.value.entries.get(node)
   if (entry) {
-    gallery_images.value = media.value.urls.slice()
+    const urls = media.value.urls.slice()
+    urls[entry.index] = src
+    gallery_images.value = urls
     gallery_index.value = entry.index
     gallery_open.value = true
   }
@@ -212,7 +214,7 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
         captioned,
         'block': node.block,
         'index': entry?.index,
-        'onPreview': () => open_image(node),
+        'onPreview': (src: string) => open_image(node, src),
       }, { default: children })
     }
     case 'link-card':

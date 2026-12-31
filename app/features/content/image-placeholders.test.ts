@@ -32,11 +32,85 @@ function lqip_boundary(complete = false) {
   return { ... boundary, load }
 }
 
-it.each([149, 150])('only shows the placeholder for requests taking at least 150ms (%i ms)', (elapsed) => {
+it.each(['load', 'error'])('switches an already failed attachment to its scoped JPEG before %s', (outcome) => {
+  const { root, image, frame, attributes, load, source_attributes } = lqip_boundary()
+  const src = '/api/links/attachments/42?version=abcd&policy_version=5#xy'
+  frame.dataset.imageSized = ''
+  source_attributes.set('src', src)
+  image.src = image.currentSrc = new URL(src, image.src).href
+  const setAttribute = vi.fn((name: string, value: string) => {
+    source_attributes.set(name, value)
+    image.src = new URL(value, image.src).href
+    image.complete = false
+  })
+  Object.assign(image, { complete: true, setAttribute })
+  const cleanup = observe_image_placeholders(root)
+  expect(setAttribute).toHaveBeenCalledWith('src', '/api/links/attachments/42?version=abcd&policy_version=5&role=fallback#xy')
+  // The old request's error can still be waiting for dispatch after hydration.
+  image.dispatchEvent(new Event('error'))
+  expect(attributes.get('aria-busy')).toBe('true')
+  expect(frame.dataset.imageError).toBeUndefined()
+  vi.advanceTimersByTime(500)
+  expect(frame.dataset.imageSlow).toBe('')
+  image.currentSrc = image.src
+  image.complete = true
+  if (outcome === 'load')
+    load()
+  else
+    image.dispatchEvent(new Event('error'))
+  expect(frame.dataset[outcome === 'load' ? 'imageLoaded' : 'imageError']).toBe('')
+  expect(attributes.has('aria-busy')).toBe(false)
+  expect(setAttribute).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
+  cleanup()
+})
+
+it.each([
+  ['https://external.test/api/links/attachments/42?version=v', true],
+  ['/api/links/attachments/42?version=v&role=original', true],
+  ['/api/links/attachments/42?version=v&role=display', true],
+  ['/api/links/attachments/42?version=v', false],
+  ['/api/links/attachments/42', true],
+] as const)('never rewrites %s (processed: %s)', (src, processed) => {
+  const { root, image, frame, source_attributes } = image_boundary(true)
+  source_attributes.set('src', src)
+  image.src = image.currentSrc = new URL(src, image.src).href
+  if (processed)
+    frame.dataset.imageSized = ''
+  const setAttribute = vi.fn()
+  Object.assign(image, { setAttribute })
+  const cleanup = observe_image_placeholders(root)
+  expect(frame.dataset.imageError).toBe('')
+  expect(setAttribute).not.toHaveBeenCalled()
+  cleanup()
+})
+
+it('delays the spinner for images without an LQIP until 500ms', () => {
+  vi.useFakeTimers()
+  const { root, frame } = image_boundary()
+  const cleanup = observe_image_placeholders(root)
+  vi.advanceTimersByTime(499)
+  expect(frame.dataset.imageSlow).toBeUndefined()
+  vi.advanceTimersByTime(1)
+  expect(frame.dataset.imageSlow).toBe('')
+  cleanup()
+})
+
+it('does not cover a completed image while its load event is queued', () => {
+  const { root, image, frame } = lqip_boundary()
+  const cleanup = observe_image_placeholders(root)
+  image.complete = true
+  image.naturalWidth = 120
+  vi.advanceTimersByTime(500)
+  expect(frame.dataset.imageSlow).toBeUndefined()
+  cleanup()
+})
+
+it.each([499, 500])('enables the spinner and LQIP crossfade after 500ms (%i ms)', (elapsed) => {
   const { root, frame, attributes, load } = lqip_boundary()
   const cleanup = observe_image_placeholders(root)
   vi.advanceTimersByTime(elapsed)
-  expect(frame.dataset.imageSlow).toBe(elapsed === 150 ? '' : undefined)
+  expect(frame.dataset.imageSlow).toBe(elapsed === 500 ? '' : undefined)
   load()
   load()
   expect(frame.dataset.imageLoaded).toBe('')
@@ -48,12 +122,15 @@ it.each([149, 150])('only shows the placeholder for requests taking at least 150
 it.each(['error', 'cleanup'])('cancels delayed loading feedback on %s', (event) => {
   const { root, image, frame } = lqip_boundary()
   const cleanup = observe_image_placeholders(root)
-  if (event === 'error')
+  if (event === 'error') {
+    image.complete = true
     image.dispatchEvent(new Event('error'))
-  else
+  }
+  else {
     cleanup()
+  }
   expect(vi.getTimerCount()).toBe(0)
-  vi.advanceTimersByTime(150)
+  vi.advanceTimersByTime(500)
   expect(frame.dataset.imageSlow).toBeUndefined()
   cleanup()
 })
@@ -69,6 +146,7 @@ it('uses milliseconds for the frame resize when production CSS expresses the dur
     getPropertyValue: (property: string) => property === '--image-state-duration' ? '.45s' : 'ease',
   }))
   const cleanup = observe_image_placeholders(root)
+  image.complete = true
   image.dispatchEvent(new Event('error'))
   expect(animate).toHaveBeenCalledWith(
     [{ width: '128px', height: '128px' }, { width: '256px', height: '144px' }],
@@ -96,6 +174,7 @@ it('reveals a slow LQIP image as soon as decoding completes', async () => {
   const decode = vi.fn(() => decoded.promise)
   Object.assign(image, { decode })
   const cleanup = observe_image_placeholders(root)
+  vi.advanceTimersByTime(500)
   load()
   load()
   expect(decode).toHaveBeenCalledOnce()
@@ -121,6 +200,7 @@ it.each(['cleanup', 'failure', 'source'] as const)('discards a pending decode af
     cleanup()
   }
   else if (change === 'failure') {
+    image.naturalWidth = 0
     image.dispatchEvent(new Event('error'))
   }
   else {
@@ -198,6 +278,7 @@ it.each([false, true])('tracks loading, error, representation changes and cleanu
   reset_image_placeholder(image as unknown as HTMLImageElement)
   expect(frame.dataset.imageLoaded).toBeUndefined()
   expect(attributes.get('aria-busy')).toBe('true')
+  image.naturalWidth = 0
   image.dispatchEvent(new Event('error'))
   expect(frame.dataset.imageLoaded).toBeUndefined()
   expect(frame.dataset.imageError).toBe('')

@@ -85,41 +85,48 @@ const app_loading_mask_script = `
   mask.appendChild(spinner)
   document.body.insertBefore(mask, document.body.firstChild)
   var hiding = false
+  function remove_mask() {
+    window.clearTimeout(deadline)
+    mask.remove()
+  }
+  function fade_mask() {
+    if (!mask.isConnected) {
+      return
+    }
+    // Hand off the current breath opacity without flashing back to 1.
+    var opacity = window.getComputedStyle(mask).opacity
+    if (typeof mask.animate === 'function') {
+      var fade = mask.animate([{ opacity: opacity }, { opacity: 0 }], {
+        duration: 500,
+        easing: 'ease-in-out',
+        fill: 'forwards',
+      })
+      fade.onfinish = remove_mask
+      fade.oncancel = remove_mask
+    } else {
+      mask.style.opacity = opacity
+      mask.style.animation = 'none'
+      mask.style.transition = 'opacity 500ms ease-in-out'
+      mask.addEventListener('transitionend', remove_mask)
+      window.requestAnimationFrame(function () { mask.style.opacity = '0' })
+    }
+  }
   window.__hide_app_loading_mask = function () {
     if (hiding) {
       return
     }
     hiding = true
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      mask.remove()
+      remove_mask()
       return
     }
-    var fade_ms = 500
-    var fade = null
-    // Fade from the breath animation's current opacity. Forcing opacity: 0 in
-    // CSS would first snap the pulse back to its full-opacity base, so the veil
-    // would flash brighter just before disappearing; fading from the live value
-    // hands the running animation straight over to the fade.
-    if (typeof mask.animate === 'function') {
-      fade = mask.animate([{ opacity: window.getComputedStyle(mask).opacity }, { opacity: 0 }], {
-        duration: fade_ms,
-        easing: 'ease-in-out',
-        fill: 'forwards',
-      })
-    }
-    // Removal is timed rather than driven by the animation's finish event, so a
-    // suspended animation can still never strand the mask over the page.
-    window.setTimeout(function () {
-      if (fade) {
-        fade.cancel()
-      }
-      if (mask.parentNode) {
-        mask.parentNode.removeChild(mask)
-      }
-    }, fade_ms + 50)
+    // Hydration may finish in the middle of a long task. Start the fade on
+    // a render frame, not against a timer that can expire before the next paint.
+    window.requestAnimationFrame(fade_mask)
   }
-  // Failsafe: never leave the page covered if hydration never completes.
+  // Also release a suspended animation or a page that never gets a frame.
   window.setTimeout(window.__hide_app_loading_mask, 15000)
+  var deadline = window.setTimeout(remove_mask, 16000)
 })()
 `
 

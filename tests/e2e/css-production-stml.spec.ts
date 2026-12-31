@@ -341,7 +341,8 @@ test('lazy body and covers show a readable load state, while an opened large ima
     const covers = page.locator('.content-cover')
     await expect(covers).toHaveCount(2)
     for (const cover of await covers.all()) {
-      await expect(cover.locator('img')).toHaveAttribute('loading', 'lazy')
+      await expect(cover.locator('img')).toHaveAttribute('loading', 'eager')
+      await expect(cover.locator('img')).toHaveAttribute('fetchpriority', 'high')
       await expect(cover).toHaveAttribute('aria-busy', 'true')
       await expect(cover.getByRole('status')).toBeVisible()
       const colors = await cover.evaluate(frame => [getComputedStyle(frame).backgroundColor, getComputedStyle(frame.querySelector('.image-loading-mask')!, '::before').backgroundColor])

@@ -50,12 +50,28 @@ export function reset_image_placeholder(image: HTMLImageElement) {
   set_image_state(frame, 'loading')
 }
 
-export function delay_image_placeholder(frame: HTMLElement) {
+export function delay_image_placeholder(frame: HTMLElement, image?: HTMLImageElement) {
   delete frame.dataset.imageSlow
   const timer = setTimeout(() => {
-    frame.dataset.imageSlow = ''
-  }, 150)
+    // Never put a placeholder back over pixels already painted before load/decode.
+    if (! image?.complete)
+      frame.dataset.imageSlow = ''
+  }, image ? 500 : 150)
   return () => clearTimeout(timer)
+}
+
+// Only processed attachments have a second display format. Keep the same
+// version, policy scope and fragment, and never substitute an explicit role.
+function use_image_fallback(image: HTMLImageElement) {
+  const src = image.getAttribute('src')
+  if (! src || image.srcset || ! /^\/api\/links\/attachments\/[1-9]\d*\?/.test(src))
+    return false
+  const url = new URL(image.src)
+  if (! url.searchParams.get('version') || url.searchParams.has('role'))
+    return false
+  url.searchParams.set('role', 'fallback')
+  image.setAttribute('src', url.pathname + url.search + url.hash)
+  return true
 }
 
 /** DOM-owned loading state, including raw formats without an LQIP. */
@@ -71,9 +87,14 @@ export function observe_image_placeholders(root: HTMLElement) {
     const update = (state: ImageLoadState) => {
       if (! active || image.parentElement !== frame)
         return
+      if (state === 'error' && frame.dataset.imageSized !== undefined && use_image_fallback(image)) {
+        // Keep the current placeholder and its original delay through the switch.
+        cancel_delay ??= delay_image_placeholder(frame, image)
+        return
+      }
       cancel_delay?.()
       if (state === 'loading')
-        cancel_delay = delay_image_placeholder(frame)
+        cancel_delay = delay_image_placeholder(frame, image)
       // Extend the visual crossfade to the frame when its intrinsic size was unknown.
       const from = (state !== 'loaded' || frame.dataset.imageSlow !== undefined) && typeof frame.animate === 'function' ? frame.getBoundingClientRect() : null
       resize?.cancel()
@@ -135,15 +156,18 @@ export function observe_image_placeholders(root: HTMLElement) {
       // state to decide whether to display an error.
       void image.decode().then(finish_decode, finish_decode)
     }
+    // A queued error may belong to a source already replaced during hydration.
     const failed = () => {
-      decoding = undefined
-      update('error')
+      if (image_load_state(image) === 'error') {
+        decoding = undefined
+        update('error')
+      }
     }
     image.addEventListener('load', loaded)
     image.addEventListener('error', failed)
     if (! already_loaded) {
       if (initial_state === 'loading')
-        cancel_delay = delay_image_placeholder(frame)
+        cancel_delay = delay_image_placeholder(frame, image)
       else
         update(initial_state)
     }

@@ -11,19 +11,24 @@
       <MyContentStoryCover v-bind="image" constrained />
     </button>
   </span>
+  <MyContentStoryWatermark v-if="card && rating" :rank="rating" />
   <component :is="card ? 'span' : MyHeightTransition" class="relative z-[2] block">
     <component :is="card ? 'span' : 'div'" class="flex flex-col items-center" :class="card ? 'gap-6 px-6 py-6' : 'gap-4 pt-8'">
       <span
-        v-if="$slots.labels || labels?.length || $slots['secondary-labels'] || secondaryLabels?.length"
-        class="flex w-full min-w-0 flex-wrap items-center gap-3 [overflow-wrap:anywhere] *:max-w-full empty:hidden"
-        :class="cover && (card ? '-mt-14' : '-mt-8')"
+        v-if="(! card && rating) || $slots.labels || labels?.length || $slots['secondary-labels'] || secondaryLabels?.length"
+        class="w-full min-w-0 items-center gap-3 [overflow-wrap:anywhere] *:max-w-full empty:hidden"
+        :class="[
+          cover && (card ? '-mt-14' : '-mt-8'),
+          ! card && rating ? 'grid min-h-8 grid-cols-[1fr_30%_1fr]' : 'flex flex-wrap',
+        ]"
       >
-        <span v-if="$slots.labels || labels?.length" ref="primary_labels" class="min-w-0 empty:hidden">
+        <span v-if="$slots.labels || labels?.length" ref="primary_labels" class="min-w-0 justify-self-start empty:hidden">
           <slot name="labels">
             <MyContentEntryLabels v-if="labels" class="gap-x-1.5" :labels="labels" />
           </slot>
         </span>
-        <span v-if="$slots['secondary-labels'] || secondaryLabels?.length" ref="secondary_labels" class="ml-auto min-w-0 empty:hidden">
+        <MyContentStoryWatermark v-if="! card && rating" ref="rating_mark" class="col-start-2 row-start-1" :rank="rating" detail />
+        <span v-if="$slots['secondary-labels'] || secondaryLabels?.length" ref="secondary_labels" class="col-start-3 row-start-1 ml-auto min-w-0 empty:hidden">
           <slot name="secondary-labels">
             <MyContentEntryLabels v-if="secondaryLabels" class="justify-end" :labels="secondaryLabels" />
           </slot>
@@ -50,7 +55,7 @@
 <script setup lang="ts">
 import type { ContentAttachment } from '@shared/types/content'
 import type { EntryLabel } from '~/features/content/entry-labels'
-import { MyHeightTransition } from '#components'
+import { MyContentStoryWatermark, MyHeightTransition } from '#components'
 import { cover_alt, story_front_cover_url } from '~/features/content/kinds/story/story-cover'
 
 export interface SummaryProps {
@@ -58,10 +63,12 @@ export interface SummaryProps {
   desc?: string | null
   date?: string | null
   views?: number
+  rating?: number
   cover?: string | null
   coverAlt?: string
   coverUrl?: string | null
   coverImage?: ContentAttachment['image']
+  coverPriority?: 'high' | 'eager'
 }
 
 const props = defineProps<SummaryProps & {
@@ -77,18 +84,22 @@ const image = computed(() => ({
   src: props.cover ? story_front_cover_url(static_url, props.cover, props.coverUrl) : undefined,
   alt: props.coverAlt ?? cover_alt(props.cover, props.title),
   image: props.coverImage,
+  priority: card.value ? props.coverPriority : 'high' as const,
 }))
-function preview() {
-  if (image.value.src)
-    emit('preview', image.value.src)
+function preview(event: MouseEvent) {
+  const src = (event.currentTarget as HTMLElement).querySelector('img')?.getAttribute('src')
+  if (src)
+    emit('preview', src)
 }
 
 const cover_band = useTemplateRef<HTMLElement>('cover_band')
+const rating_mark = useTemplateRef<InstanceType<typeof MyContentStoryWatermark>>('rating_mark')
 const primary_labels = useTemplateRef<HTMLElement>('primary_labels')
 const secondary_labels = useTemplateRef<HTMLElement>('secondary_labels')
 const mask_targets = computed(() => [
   ... props.toolbarTargets ?? [],
   primary_labels.value,
+  rating_mark.value?.maskTarget,
   secondary_labels.value,
 ])
 

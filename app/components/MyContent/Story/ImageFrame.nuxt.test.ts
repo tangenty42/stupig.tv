@@ -31,6 +31,7 @@ it('reserves cover space and keeps the source and alternative text as literal at
     loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer',
   })
   expect(frame.find('b').exists()).toBe(false)
+  complete.mockReturnValue(true)
   await img.trigger('error')
   expect(frame.attributes('aria-busy')).toBeUndefined()
   expect(frame.attributes('data-image-error')).toBeDefined()
@@ -45,6 +46,33 @@ it('uses the loading mask without trusting invalid cover dimensions', async () =
   expect(frame.get('img').attributes('width')).toBeUndefined()
   expect(frame.element.style.cssText).not.toContain('--content-image-')
   expect(frame.get('.image-loading-mask').attributes('role')).toBe('status')
+})
+
+it.each(['inline', 'cover', 'constrained-cover'] as const)('keeps the %s frame while switching a processed attachment to JPEG', async (layout) => {
+  const src = '/api/links/attachments/41?version=abc'
+  const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
+  onTestFinished(() => complete.mockRestore())
+  const wrapper = await mountSuspended(ImageFrame, {
+    props: { src, image, layout, alt: '封面', previewIndex: 0 },
+    global: { stubs: { MyIcon: true } },
+  })
+  onTestFinished(() => wrapper.unmount())
+  const frame = wrapper.get('.img-frame')
+  const img = frame.get('img')
+  expect(img.attributes('src')).toBe(src)
+  complete.mockReturnValueOnce(true)
+  await img.trigger('error')
+  expect(img.attributes('src')).toBe(`${src}&role=fallback`)
+  expect(frame.attributes('aria-busy')).toBe('true')
+  expect(frame.attributes('data-image-error')).toBeUndefined()
+  complete.mockReturnValue(true)
+  Object.defineProperty(img.element, 'naturalWidth', { value: 120 })
+  await img.trigger('load')
+  await img.trigger('click')
+  expect(wrapper.emitted('preview')).toEqual([[`${src}&role=fallback`]])
+  complete.mockReturnValue(false)
+  await wrapper.setProps({ src: '/api/links/attachments/41?version=next' })
+  expect(wrapper.get('img').attributes('src')).toBe('/api/links/attachments/41?version=next')
 })
 
 it('ignores stale image metadata when the cover source is missing', async () => {

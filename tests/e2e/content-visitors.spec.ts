@@ -94,6 +94,9 @@ test('sharing is mutual, revocable and independent of private sessions and publi
     expect(await view(other)).toMatchObject({ total: 1, latest_user: null })
     await login(other, 'user')
     const reader = await query(other, 'profile.getMe')
+    const reader_card = async () => (await query(page, 'admin.listUsers', { filter: `id = ${reader.id}` })).users[0]
+    expect(await reader_card()).toMatchObject({ is_online: null, last_online_at: null })
+    expect(await reader_card()).not.toHaveProperty('last_login_at')
     expect(reader).not.toHaveProperty('social_privacy')
     expect((await query(other, 'policies.mine')).items).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'presence', answer: null }),
@@ -157,7 +160,9 @@ test('sharing is mutual, revocable and independent of private sessions and publi
     }).toBe(true)
     expect(await query(other, 'profile.get', { id: admin.id })).toMatchObject({ is_online: true })
     expect(await query(page, 'profile.get', { id: reader.id })).toMatchObject({ is_online: true })
+    expect(await reader_card()).toMatchObject({ is_online: true, last_online_at: expect.any(String) })
     await share(other, reader.id, 'presence', false)
+    expect(await reader_card()).toMatchObject({ is_online: null, last_online_at: null })
     expect(await query(page, 'profile.get', { id: reader.id })).toMatchObject(hidden)
     expect(await query(other, 'profile.get', { id: admin.id })).toMatchObject(hidden)
     expect((await query(other, 'profile.getMe')).last_seen_at).toBeTruthy()
@@ -197,7 +202,8 @@ test('sharing is mutual, revocable and independent of private sessions and publi
       const sessions = await other.request.get('/api/trpc/profile.getSessions', { params: { input: JSON.stringify({ operate_for: admin.id }) } })
       expect(sessions.status()).toBe(403)
       const list = await query(other, 'admin.listUsers', { page: 1, page_size: 10, filter: `id = ${admin.id}` })
-      expect(list.users[0]).toMatchObject({ is_online: null, last_login_at: null, last_online_at: null })
+      expect(list.users[0]).toMatchObject({ is_online: null, last_online_at: null })
+      expect(list.users[0]).not.toHaveProperty('last_login_at')
       const managed = await query(page, 'profile.getSessions', { operate_for: reader.id })
       expect(managed.records[0].device).toBeTruthy()
       expect(managed.records[0]).not.toHaveProperty('device_id')

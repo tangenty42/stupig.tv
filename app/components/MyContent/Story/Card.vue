@@ -1,6 +1,7 @@
 <template>
   <MyContentEntryCard
     v-bind="summary"
+    :cover-priority="coverPriority"
     :cover="story?.cover" :cover-url="story?.cover_url" :cover-image="story?.cover_image"
     :to="story ? story_path(story.id) : draft!.story_id ? story_edit_path(draft!.story_id) : story_draft_path(draft!.id)"
   />
@@ -14,6 +15,7 @@ import { story_card_summary, story_draft_labels } from '~/features/content/kinds
 
 const props = defineProps<{
   story?: ContentStorySummary
+  coverPriority?: 'high' | 'eager'
   draft?: ContentDraftSummary
   active_labels?: Set<string>
 }>()

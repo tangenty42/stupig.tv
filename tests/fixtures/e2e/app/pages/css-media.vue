@@ -22,7 +22,7 @@
       切换公开视图
     </button>
     <div data-testid="media-preview" :style="{ width: narrow ? '288px' : '640px', maxWidth: '100%' }">
-      <MyContentHtmlDraftPreview v-if="visible" :source="source" :attachments="attachments" :folders="[]" :stories="[]" :public-view="public_view" />
+      <MyContentHtmlDraftPreview v-if="visible" kind="story" :source="source" :attachments="attachments" :folders="[]" :stories="[]" :public-view="public_view" />
     </div>
   </section>
 </template>

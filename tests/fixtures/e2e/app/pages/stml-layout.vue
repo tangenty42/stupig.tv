@@ -1,6 +1,22 @@
 <template>
-  <section v-if="loading_fixture" class="p-4">
-    <MyContentStoryCard :story="loading_story" />
+  <section v-if="embedded_ratings" class="p-4">
+    <div class="h-screen" />
+    <MyContentHtmlDraftPreview kind="story" :source="embedded_source" :attachments="[]" :folders="[]" :stories="embedded_stories" :public-view="false" />
+    <div class="h-screen" />
+  </section>
+  <section v-else-if="calendar_fixture" class="p-4">
+    <MyContentStoryCalendar :stories="calendar_stories" initial_month="2026-12" />
+    <MyContentStoryCalendar :stories="calendar_stories" initial_month="2026-12" :highlight_id="1" />
+  </section>
+  <section v-else-if="ratings_fixture" class="p-4">
+    <MyContentStoryPublishedList :stories="rated_stories" :active-labels="new Set<string>()" :loading="false" :sort-by-rating="true" />
+    <div v-if="long_list" class="h-screen" />
+  </section>
+  <section v-else-if="loading_fixture" class="p-4">
+    <MyContentStoryPublishedList
+      data-testid="loading-list" :stories="[loading_story]" :active-labels="new Set<string>()"
+      :loading="false" :sort-by-rating="true"
+    />
     <!-- The full-page header fade must not paint over the separate list-card sample. -->
     <div class="overflow-clip">
       <MyContentEntryHeader title="Loading cover" :labels="[]" cover="/api/e2e-css-image?name=plain-cover" />
@@ -51,6 +67,27 @@ const attachments: ContentAttachment[] = [
 ]
 const stories: ContentStorySummary[] = [{ id: 999, title: 'Known', labels: [], desc: 'Story card', cover: null, cover_version: null, cover_url: null, event_dates: [], event_precision: 'day', created_at: '', updated_at: '' }]
 const loading_fixture = useRoute().query.loading === '1'
+const ratings_fixture = useRoute().query.ratings === '1'
+const long_list = useRoute().query.tail === '1'
+const embedded_ratings = useRoute().query.embeddedRatings === '1'
+const embedded_stories = [{ ... stories[0]!, labels: ['#顶级', '回忆', '随笔'] }]
+const embedded_source = `---
+title: 正文评分
+---
+
+<p><content-card src="story://Known" /></p>
+
+<content-card src="story://Known">档案图注</content-card>
+`
+const rated_stories = Array.from({ length: 11 }, (_, id) => ({
+  ... stories[0]!, id: id + 1, title: `Story ${id + 1}`, labels: [['#夯', '#顶级', '#人上人', '#NPC', '#拉完了'][id % 5]!],
+}))
+const calendar_fixture = useRoute().query.calendar === '1'
+const calendar_stories = [
+  { ... stories[0]!, id: 1, title: '冬季运动会', event_dates: ['2026-11-30', '2026-12-08'] },
+  { ... stories[0]!, id: 2, title: '校园艺术节', event_dates: ['2026-12-05', '2026-12-10'] },
+  { ... stories[0]!, id: 3, title: '元旦晚会', event_dates: ['2026-12-31', '2027-01-01'] },
+]
 const spacing_fixture = useRoute().query.spacing === '1'
 const nested_links_fixture = useRoute().query.nestedLinks === '1'
 const large_preview = ref(false)
@@ -59,11 +96,11 @@ const large_preview_source = useRoute().query.preview === 'fade'
   : '/api/e2e-css-image?name=broken-large'
 const lqip = 'data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCEAHUh/9k='
 const loading_story = {
-  ... stories[0]!, title: 'Loading list cover', labels: ['必看'], visit_total: 17, event_dates: ['2026-12-12'],
+  ... stories[0]!, title: 'Loading list cover', labels: ['必看', '#人上人'], visit_total: 17, event_dates: ['2026-12-12'],
   cover: '/api/e2e-css-image?name=lqip-cover', cover_image: { ... image, width: 320, height: 800, lqip },
 }
 const lazy_attachments = [{ ... attachments[0]!, file_name: 'lazy.png', url: '/api/e2e-css-image?name=lazy-body', is_private: true }]
-const lazy_source = '<image-card src="att://lazy.png" alt="Lazy body" />'
+const lazy_source = '---\ntitle: 正文图片加载\n---\n\n<image-card src="att://lazy.png" alt="Lazy body" />'
 const spacing_source = `
 <p><link-card src="att://one.txt"><code>测试</code></link-card><file-card src="att://${wide_file}" /></p>
 

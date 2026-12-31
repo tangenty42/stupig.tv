@@ -128,9 +128,9 @@
   --image-state-duration: 0ms;
 }
 
-/* Keep the reserved layout during hydration and fast loads. */
-.img-frame:not([data-image-slow]):not(.iframe-frame) > .image-loading-mask,
-.img-frame:not([data-image-slow]) > .image-lqip {
+/* Keep the mask's layout box for images without size hints. */
+.img-frame:not([data-image-slow]):not(.iframe-frame) > .image-loading-mask {
+  opacity: 0;
   visibility: hidden;
   transition: none;
 }
@@ -151,7 +151,6 @@
 /* Shared image state for story covers and STML images. */
 .img-frame > img {
   @apply relative z-[1] block;
-  opacity: 0;
   transition: opacity var(--image-opacity-duration, var(--image-state-duration)) var(--image-state-easing), filter 300ms ease;
 }
 
@@ -204,20 +203,20 @@ html .img-frame > img[role='button'] {
   padding-top: calc(100% / var(--content-image-ratio));
 }
 
-/* The opaque placeholder sits on top of the ready image. Fading this one
-   layer reveals the image in the same proportion without exposing the page. */
-.img-frame[data-lqip] {
-  --image-opacity-duration: 0ms;
-}
-
-.img-frame[data-lqip] > img {
-  background-color: var(--content-card-surface);
-}
-
+/* SSR paints the image above the placeholder, even without JavaScript. */
 .img-frame > .image-lqip {
-  @apply pointer-events-none absolute inset-0 z-[1] overflow-hidden;
+  @apply pointer-events-none absolute inset-0 z-0 overflow-hidden;
   background-color: var(--content-card-surface);
   transition: opacity var(--image-state-duration) var(--image-state-easing);
+}
+
+/* Only cover a still-pending request for the decode crossfade. */
+.img-frame[data-image-slow] > .image-lqip {
+  z-index: 1;
+}
+
+.img-frame[data-image-loaded][data-lqip] > img {
+  background-color: var(--content-card-surface);
 }
 
 .img-frame > .image-lqip::before {
