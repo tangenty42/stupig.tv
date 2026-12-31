@@ -1,7 +1,7 @@
 import type { DataSyncEvent } from '@shared/types/sync'
 import type MqttClient from 'mqtt/lib/client'
 import { settings } from '@shared/settings'
-import { sync_resource } from '@shared/types/sync'
+import { is_draft_resource, sync_resource } from '@shared/types/sync'
 import mqtt from 'mqtt'
 
 type BroadcastMessage
@@ -36,7 +36,7 @@ export function useDataSync() {
         public_sync.dispose()
         private_sync.dispose()
       },
-      subscribe: (resource, listener) => (resource.startsWith('content_draft') ? private_sync : public_sync).subscribe(resource, listener),
+      subscribe: (resource, listener) => (is_draft_resource(resource) ? private_sync : public_sync).subscribe(resource, listener),
     }
     transports.set(app, transport)
     const owned_transport = transport

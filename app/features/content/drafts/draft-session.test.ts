@@ -1,7 +1,10 @@
 import type { SaveOutcome } from './draft-session'
+import { settings } from '@shared/settings'
 import { afterEach, expect, it, vi } from 'vitest'
 import { draft_leave_guard, flush_draft_before_leaving } from './draft-leave'
 import { draft_scheduler } from './draft-session'
+
+const { saveThrottleMs } = settings.app.content.draft
 
 afterEach(() => {
   vi.useRealTimers()
@@ -53,23 +56,25 @@ function editor() {
     return outcome
   })
   const session = draft_scheduler<SaveOutcome>({
-    timing: 'debounce', delay: 900,
     dirty: (): boolean => state.cloud !== state.local || !! session.pending(),
     allowed: () => state.writable,
-    advance, outcome: result => result,
+    advance: () => {
+      session.started()
+      return advance()
+    },
+    outcome: result => result,
   })
   state.local = 'B'
   session.schedule()
   return { advance, state, pending, session }
 }
 
-it('debounces edits, joins overlapping waits and saves the latest input exactly once', async () => {
+it('starts immediately, joins overlapping waits and saves the latest input exactly once', async () => {
   const { session, advance, state, pending } = editor()
-  await vi.advanceTimersByTimeAsync(800)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(advance).toHaveBeenCalledOnce()
   state.local = 'C'
   session.schedule()
-  await vi.advanceTimersByTimeAsync(899)
-  expect(advance).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(1)
   expect(advance).toHaveBeenCalledOnce()
   state.local = 'A'
@@ -80,6 +85,22 @@ it('debounces edits, joins overlapping waits and saves the latest input exactly 
   expect(state.cloud).toBe('A')
 })
 
+it('keeps the same save deadline while typing and sends the latest source', async () => {
+  const { session, advance, state, pending } = editor()
+  pending.resolve('confirmed')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(state.cloud).toBe('B')
+  state.local = 'C'
+  session.schedule()
+  await vi.advanceTimersByTimeAsync(saveThrottleMs - 1)
+  state.local = 'D'
+  session.schedule()
+  expect(advance).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(advance).toHaveBeenCalledTimes(2)
+  expect(state.cloud).toBe('D')
+})
+
 it('allows ordinary autosave after timeout without letting the old waiter send C', async () => {
   const { session, advance, state, pending } = editor()
   const wait = flush_draft_before_leaving(session.flush, 50)
@@ -87,7 +108,7 @@ it('allows ordinary autosave after timeout without letting the old waiter send C
   await vi.advanceTimersByTimeAsync(50)
   expect(await wait).toBe('timeout')
   pending.resolve('confirmed')
-  await vi.advanceTimersByTimeAsync(899)
+  await vi.advanceTimersByTimeAsync(saveThrottleMs - 50 - 1)
   expect(advance).toHaveBeenCalledOnce()
   expect(state.cloud).toBe('B')
   await vi.advanceTimersByTimeAsync(1)

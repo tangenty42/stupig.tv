@@ -91,7 +91,7 @@ it('issues a short-lived private credential bound to the presented session', asy
 
 it('rolls back and refuses a credential for an actor without the draft permission', async () => {
   permissions = [{ field: 'story_access', level: 'private_read' }]
-  await expect(draft_sync_credentials(actor)).rejects.toMatchObject({ statusCode: 403, message: '编辑云端草稿需要『蠢猪档案·完全』权限' })
+  await expect(draft_sync_credentials(actor)).rejects.toMatchObject({ statusCode: 403, message: '当前身份无权访问云端草稿' })
   expect(boundary.rollback).toHaveBeenCalledOnce()
   expect(boundary.commit).not.toHaveBeenCalled()
   expect(boundary.release).toHaveBeenCalledOnce()
@@ -105,20 +105,41 @@ it('rolls back and refuses a credential for a banned actor', async () => {
   expect(boundary.release).toHaveBeenCalledOnce()
 })
 
-it('allows a valid credential on the private topic and refuses every other subscription', async () => {
+it.each([
+  ['story'],
+  ['legal'],
+  ['story', 'legal'],
+].map(kinds => ({ kinds })))('limits subscriptions to the current editable kinds $kinds', async ({ kinds }) => {
+  permissions = kinds.map(kind => ({ field: kind === 'story' ? 'story_access' : 'policy_access', level: 'full' }))
   const issued = await draft_sync_credentials(actor)
   expect(await authenticate_draft_sync({ username: 'draft-v1', password: issued.password })).toEqual({
     result: 'allow',
     is_superuser: false,
     expire_at: issued.expires_at,
     acl: [
-      { permission: 'allow', action: 'subscribe', topic: `${private_topic}/#` },
+      ... kinds.flatMap(kind => ['content_draft', 'content_drafts'].map(type => ({
+        permission: 'allow', action: 'subscribe', topic: `${private_topic}/${type}:${kind}/+`,
+      }))),
       { permission: 'deny', action: 'all', topic: '#' },
     ],
   })
   expect(boundary.commit).toHaveBeenCalledTimes(2)
   expect(boundary.rollback).not.toHaveBeenCalled()
   expect(boundary.release).toHaveBeenCalledTimes(2)
+})
+
+it('rechecks grants once per connection, including partial and complete revocation', async () => {
+  permissions.push({ field: 'policy_access', level: 'full' })
+  const issued = await draft_sync_credentials(actor)
+  permissions = [{ field: 'policy_access', level: 'full' }]
+  const result = await authenticate_draft_sync(issued)
+  expect(result.result).toBe('allow')
+  expect(result.acl?.map(rule => rule.topic)).toEqual([
+    `${private_topic}/content_draft:legal/+`, `${private_topic}/content_drafts:legal/+`, '#',
+  ])
+  expect(boundary.execute.mock.calls.filter(([sql]) => sql.includes('FROM users'))).toHaveLength(2)
+  permissions = []
+  expect(await authenticate_draft_sync(issued)).toEqual({ result: 'deny' })
 })
 
 const rejected_inputs: { label: string, input: { username?: string, password?: string } }[] = [

@@ -4,7 +4,7 @@ vi.mock('@config/loader', () => ({
   runtime_config: () => ({ app: { auth: { jwt: { secret: 'unit-test-channel-secret-with-enough-length' } } } }),
 }))
 
-const { otp_cooldown_channels, wire_resource } = await import('./sync-channel')
+const { draft_channel, draft_resource, draft_topic_filters, otp_cooldown_channels, wire_resource } = await import('./sync-channel')
 
 describe('wire_resource', () => {
   it('passes non-sensitive resources through unchanged', () => {
@@ -27,6 +27,24 @@ describe('wire_resource', () => {
     expect(wire_resource('otp_cooldown:13800138000')).toBe(wire_resource('otp_cooldown:13800138000'))
     expect(wire_resource('otp_cooldown:13800138000')).not.toBe(wire_resource('otp_cooldown_by_identity:13800138000'))
     expect(wire_resource('otp_cooldown:13800138000')).not.toBe(wire_resource('otp_cooldown:13800138001'))
+  })
+})
+
+describe('draft_channel', () => {
+  it('exposes only the kind and separates single drafts and lists even for identical input ids', () => {
+    const digests = new Set<string>()
+    for (const kind of ['story', 'legal'] as const) {
+      for (const id of [undefined, 'all', 'private-entry']) {
+        const channel = draft_channel(kind, id)
+        expect(channel).toEqual(wire_resource(draft_resource(kind, id)))
+        const [scope, digest] = channel.split('/')
+        expect(draft_topic_filters(kind)).toContain(`${scope}/+`)
+        expect(digest).toMatch(/^v1\.[\w-]{22}$/)
+        expect(channel).not.toContain('private-entry')
+        digests.add(digest!)
+      }
+    }
+    expect(digests.size).toBe(6)
   })
 })
 

@@ -2,19 +2,19 @@ import type { ArchiveDocument } from '@stupig/stml'
 import type { Connection, RowDataPacket } from 'mysql2/promise'
 import type { DraftLeaseRow } from '../../drafts/lease.repository'
 import { ApiError } from '@server/errors/ApiError'
-import { has_private_story_html } from '@shared/content-story-html'
 import { parseArchive } from '@stupig/stml'
-import { replace_id_reference_index } from '../../id-reference.repository'
-import { read_id_references, validate_id_references } from '../../references/targets.repository'
+import { save_draft_version } from '../../drafts/draft-version.repository'
+import { read_id_references } from '../../references/targets.repository'
 import { stml_source_hash } from '../../stml-version'
 import { current_content_version } from '../../versions/selection'
-import { write_stml_version } from '../../versions/write'
 import { story_publication } from './story-version.repository'
 
 export interface DraftRow extends DraftLeaseRow {
   story_id: number | null
   entry_id: string
   version_id: string
+  base_id: string | null
+  restored_id: string | null
   source_revision: string
   source: string
   draft_revision: number
@@ -36,25 +36,21 @@ export const draft_select = `SELECT d.id,d.story_id,d.namespace_revision,d.title
   d.lease_epoch,d.lease_actor_id,d.lease_session_id,d.lease_page_id,d.lease_token_hash,
   d.last_command_seq,d.last_command_hash,d.last_command_result,
   CAST(d.entry_id AS CHAR) entry_id,CAST(v.id AS CHAR) version_id,
+  CAST(v.base_version_id AS CHAR) base_id,CAST(v.restored_from AS CHAR) restored_id,
   CAST(v.source_revision AS CHAR) source_revision,v.source,v.revision draft_revision,v.updated_at,
   (SELECT s.namespace_revision FROM content_stories s WHERE s.id=d.story_id) live_namespace_revision,
   (SELECT t.revision FROM content_title_namespace t WHERE t.id=1) live_title_revision,
   UNIX_TIMESTAMP(d.lease_until) * 1000 AS until_ms FROM ${story_drafts}`
 
-export async function write_story_draft(connection: Connection, row: DraftRow, source: string, actor?: number, base_id?: string) {
+export async function write_story_draft(connection: Connection, target: DraftRow | { entry_id: string }, source: string, actor: number, base_id?: string) {
+  const row = 'version_id' in target ? target : undefined
   const document = parseArchive(source, { lintFormatting: false })
-  const index = await validate_id_references(connection, row.entry_id, source, document, { kind: 'story', phase: 'draft', privateRead: true })
-  await replace_id_reference_index(connection, row.version_id, index)
-  const revision = (BigInt(row.source_revision) + BigInt(row.source !== source)).toString()
-  const sql = `UPDATE content_versions SET source=?,revision=revision+1,source_revision=?,source_hash=?,
-    metadata=?,analysis=?,ast=?,ast_public=?,parser_version=?,updated_by=COALESCE(?,updated_by),
-    updated_at=${actor === undefined ? 'updated_at' : 'UTC_TIMESTAMP(6)'},base_version_id=COALESCE(?,base_version_id) WHERE id=?`
-  const confidential = has_private_story_html(source, document)
-  return write_stml_version(source, revision, document, cache => connection.execute(sql, [
-    source, revision, cache.source_hash, JSON.stringify(document.meta),
-    JSON.stringify({ confidential, complete: Boolean(cache.ast), references: index.references.length }),
-    cache.ast, cache.ast_public, cache.parser_version, actor ?? null, base_id ?? null, row.version_id,
-  ]))
+  const saved = await save_draft_version(connection, {
+    kind: 'story', entry_id: target.entry_id, actor, source, document, metadata: document.meta,
+    existing: row && { id: row.version_id, source: row.source, source_revision: row.source_revision, draft_revision: row.draft_revision },
+    base_id: base_id ?? row?.base_id ?? null, restored_id: row?.restored_id ?? null,
+  })
+  return saved.source_hash
 }
 
 /** Check the publication's stored bindings without requiring its targets to still exist. */

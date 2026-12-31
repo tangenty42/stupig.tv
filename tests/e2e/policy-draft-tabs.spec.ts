@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { draft_source_format, new_draft_identity } from '@shared/content-draft'
 import { login, ready_to_interact, set_page_visibility, test } from '../support/e2e-browser'
 import { open_policy_editor, policy_draft, policy_mutation_input, seed_policy } from '../support/policies'
 
@@ -17,7 +18,7 @@ test('recovers after a real tab close and after a missing release without reload
   await set_page_visibility(page, 'hidden')
   expect((await released).ok()).toBe(true)
   const held = await page.request.post('/api/trpc/admin.policies.editLease', {
-    data: { key, page_id: crypto.randomUUID(), token: crypto.randomUUID() },
+    data: { key, ... new_draft_identity(), source_format: draft_source_format },
   })
   expect((await held.json()).result.data.owned).toBe(true)
   await set_page_visibility(page, 'visible')

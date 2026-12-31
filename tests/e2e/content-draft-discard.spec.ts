@@ -1,6 +1,6 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { expect } from '@playwright/test'
-import { story_draft_format } from '@shared/content-draft'
+import { draft_source_format } from '@shared/content-draft'
 import { content_mutation, content_query, create_story, draft_timeout, editor_text, html_document, login, ready, test } from '../support/e2e-browser'
 
 test('discards new drafts by deleting them while existing story drafts reset to main', async ({ page }) => {
@@ -35,7 +35,7 @@ test('discards new drafts by deleting them while existing story drafts reset to 
   await expect(page.getByText('确定要舍弃草稿吗？', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '确定', exact: true }).click()
   await expect(page).toHaveURL(/\/story$/)
-  const response = await page.request.post('/api/trpc/content.getDraft', { data: { source_format: story_draft_format, id: draft_id } })
+  const response = await page.request.post('/api/trpc/content.getDraft', { data: { source_format: draft_source_format, id: draft_id } })
   expect(response.status()).toBe(404)
   await page.getByRole('button', { name: '未发布草稿', exact: true }).click()
   await expect(page.locator(`a[href="/story/draft-${draft_id}/edit"]`)).toHaveCount(0)

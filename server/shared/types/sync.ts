@@ -7,6 +7,13 @@ export function sync_resource(type: SyncResourceType, id: string | number) {
   return `${type}:${id}`
 }
 
+export const policy_directory_resource = sync_resource('policies', 'all')
+export const draft_resource_types = ['content_draft', 'content_drafts'] as const satisfies readonly SyncResourceType[]
+
+export function is_draft_resource(resource: string) {
+  return draft_resource_types.some(type => resource.startsWith(`${type}:`))
+}
+
 export interface DataSyncEvent {
   id: string
   type: 'refresh' | 'sync'

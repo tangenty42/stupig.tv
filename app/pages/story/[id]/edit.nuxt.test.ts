@@ -14,6 +14,7 @@ const { draft_api, start_uploads, draft_startup } = vi.hoisted(() => ({
   draft_api: vi.fn(), start_uploads: vi.fn(), draft_startup: { enabled: false },
 }))
 const toast = vi.hoisted(() => ({ ok: vi.fn(), error: vi.fn(), info: vi.fn() }))
+const attachment_catalog = vi.hoisted(() => vi.fn())
 mockNuxtImport('useAuth', () => () => ({ user: ref({ id: 1, is_admin: true, permissions: [] }) }))
 mockNuxtImport('useApi', () => () => ({ content: draft_api() ?? {} }))
 mockNuxtImport('useMyToast', () => () => toast)
@@ -29,7 +30,7 @@ vi.mock('~/features/content/attachments/panel', () => ({
     failure_visible: false, failure_pending: false, request_error: '', upload_error: '',
     preview_visible: false, preview_images: [],
     uploads: { finalizing: new Set(), preparations: [], admitting: false, resolution: null, privacy_confirmation: null },
-    catalog: { data: ref(null), loading: ref(false), error: ref(null), active: true },
+    catalog: { data: ref(attachment_catalog() ?? null), loading: ref(false), error: ref(null), active: true },
     start: start_uploads, ready: Promise.resolve(),
   }),
 }))
@@ -375,6 +376,15 @@ async function mount_active_editor({ story_id = 7, get_delete_impact }: {
   expect(store.writable).toBe(true)
   return { wrapper, store, command_draft, acknowledge, validate, router: wrapper.vm.$router }
 }
+
+it('preserves a cover fragment after the server-issued image query in the editor header', async () => {
+  attachment_catalog.mockReturnValueOnce({ attachments: [{ reference_id: '4', is_image: true, file_name: 'cover.png', url: '/api/links/attachments/4?version=v1' }] })
+  const { wrapper, store } = await mount_active_editor()
+  onTestFinished(() => wrapper.unmount())
+  store.source = '---\ntitle: 档案\ncover: "att-id://4#crop?wide"\n---\n'
+  await nextTick()
+  expect(wrapper.get('.story-header-band img').attributes('src')).toContain('/api/links/attachments/4?version=v1#crop?wide')
+})
 
 it('replaces invalid story metadata with a dash and restores the current title despite body errors', async () => {
   const { wrapper, store } = await mount_active_editor()

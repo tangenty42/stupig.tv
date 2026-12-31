@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { runtime_config } from '@config/loader'
 import { db } from '@server/lib/db'
-import { wire_resource } from '@server/lib/sync-channel'
+import { draft_channel } from '@server/lib/sync-channel'
 import { authenticate_draft_sync, draft_sync_credentials } from '@server/services/content/drafts/draft-sync.service'
+import { content_kinds } from '@shared/content/kinds'
 import { settings } from '@shared/settings'
 import { connectAsync } from 'mqtt'
 import { start_cloud_draft_broker } from '../testing/cloud-draft-broker'
@@ -39,8 +40,8 @@ export async function verify_draft_mqtt(actor: AuthUser) {
     await assert.rejects(connect(broker.private_url, { ... credential, password: `${credential.password}x` }), { code: 5 })
     const subscriber = await connect(broker.private_url, credential)
     console.log('cloud-draft MQTT QA: signed private connection accepted')
-    const resource = wire_resource('content_drafts:all')
-    const topic = `${settings.integrations.mqtt.privateTopicPrefix}/${resource}`
+    const prefix = settings.integrations.mqtt.privateTopicPrefix
+    const topic = `${prefix}/${draft_channel('story')}`
     const grants = await subscriber.subscribeAsync(topic, { qos: 1 })
     assert.equal(grants[0]!.qos, 1)
     const sent = randomBytes(8).toString('hex')
@@ -66,9 +67,23 @@ export async function verify_draft_mqtt(actor: AuthUser) {
     const [[permissions]] = await db.execute<RowDataPacket[]>('SELECT is_admin, permissions FROM users WHERE id=?', [actor.id])
     assert(permissions)
     previous = permissions
+    for (const kind of ['story', 'legal'] as const) {
+      const grants = JSON.stringify([{ field: content_kinds[kind].access, level: 'full' }])
+      await db.execute('UPDATE users SET is_admin=0, permissions=CAST(? AS JSON) WHERE id=?', [grants, actor.id])
+      const scoped = await draft_sync_credentials(actor)
+      const client = await connect(broker.private_url, scoped)
+      for (const resource of [draft_channel(kind), draft_channel(kind, '7')]) {
+        const allowed = await client.subscribeAsync(`${prefix}/${resource}`, { qos: 1 })
+        assert.equal(allowed[0]!.qos, 1)
+      }
+      const other = kind === 'legal' ? 'story' : 'legal'
+      await expect_mqtt_disconnect(client, { operation: () => client.subscribeAsync(`${prefix}/${draft_channel(other, '7')}`) })
+      const wildcard = await connect(broker.private_url, scoped)
+      await expect_mqtt_disconnect(wildcard, { operation: () => wildcard.subscribeAsync(`${prefix}/#`) })
+    }
     await db.execute('UPDATE users SET is_admin = 0, permissions = JSON_ARRAY() WHERE id = ?', [actor.id])
     await assert.rejects(connect(broker.private_url, credential), { code: 5 })
-    console.log('cloud-draft MQTT QA passed: anonymous/private rejection, signed subscribe, QoS 1 delivery, publish denial, expiry and permission revocation')
+    console.log('cloud-draft MQTT QA passed: anonymous rejection, isolated story and policy subscriptions, QoS 1 delivery, publish denial, expiry and permission revocation')
   }
   finally {
     try {

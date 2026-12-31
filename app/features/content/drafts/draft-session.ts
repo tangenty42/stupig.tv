@@ -1,3 +1,5 @@
+import { settings } from '@shared/settings'
+
 export type SaveOutcome = 'confirmed' | 'throttled' | 'resync' | 'rejected' | 'blocked'
 
 /** A sent snapshot stays unconfirmed even if input returns to the baseline. */
@@ -7,8 +9,6 @@ export function needs_confirmation(local: string, baseline: string | undefined, 
 
 /** One request lane per session. Only the adapter can prove a write progressed. */
 export function draft_scheduler<T>(options: {
-  timing: 'debounce' | 'throttle'
-  delay: number
   dirty: () => boolean
   allowed: (forced: boolean) => boolean
   advance: (signal?: AbortSignal) => Promise<T>
@@ -30,18 +30,22 @@ export function draft_scheduler<T>(options: {
     stop()
   }
   function remaining() {
-    return options.timing === 'debounce' ? options.delay : Math.max(0, last + options.delay - performance.now())
+    return Math.max(0, last + settings.app.content.draft.saveThrottleMs - performance.now())
   }
   function schedule() {
-    stop()
-    if (flight || ! options.dirty() || ! options.allowed(false))
+    if (flight || ! options.dirty() || ! options.allowed(false)) {
+      stop()
+      return
+    }
+    // The timer samples the latest input. Keystrokes must not postpone it.
+    if (timer !== undefined)
       return
     const owner = generation
     timer = setTimeout(() => {
       timer = undefined
       if (owner === generation && options.dirty() && options.allowed(false))
         void (options.wake?.() ?? advance()).catch(() => {})
-    }, remaining())
+    }, Math.ceil(remaining()))
   }
   function join(start: () => Promise<T>) {
     if (flight)
@@ -77,6 +81,6 @@ export function draft_scheduler<T>(options: {
     schedule, stop, reset, flush, join,
     pending: () => flight,
     started: () => { last = performance.now() },
-    throttled: () => options.timing === 'throttle' && remaining() > 0,
+    throttled: () => remaining() > 0,
   }
 }

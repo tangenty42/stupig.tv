@@ -218,8 +218,8 @@ describe('data sync transport', () => {
 
   it.each([false, true])('keeps the topic prefix across initial, dynamic and reconnect subscriptions, private=%s', async (private_mode) => {
     const prefix = private_mode ? settings.integrations.mqtt.privateTopicPrefix : settings.integrations.mqtt.topicPrefix
-    const first = private_mode ? 'content_drafts:v1.first' : 'profile:1'
-    const second = private_mode ? 'content_draft:v1.second' : 'profile:2'
+    const first = private_mode ? 'content_drafts:story/v1.first' : 'profile:1'
+    const second = private_mode ? 'content_draft:legal/v1.second' : 'profile:2'
     const { transport, client } = await start(private_mode, [first])
     expect(client.subscribe).toHaveBeenCalledWith([`${prefix}/${first}`], { qos: settings.integrations.mqtt.qos }, expect.any(Function))
     const drop = transport.subscribe(second, vi.fn())
@@ -237,8 +237,8 @@ describe('data sync transport', () => {
 
   it.each([false, true])('uses the same topic prefix for resources owned by another tab, private=%s', async (private_mode) => {
     const prefix = private_mode ? settings.integrations.mqtt.privateTopicPrefix : settings.integrations.mqtt.topicPrefix
-    const first = private_mode ? 'content_drafts:v1.first' : 'profile:1'
-    const remote = private_mode ? 'content_draft:v1.remote' : 'profile:2'
+    const first = private_mode ? 'content_drafts:legal/v1.first' : 'profile:1'
+    const remote = private_mode ? 'content_draft:story/v1.remote' : 'profile:2'
     const { client, channel } = await start(private_mode, [first])
     channel.receive({ type: 'report_resources', tab_id: 'remote-tab', resources: [remote] })
     expect(client.subscribe).toHaveBeenLastCalledWith([`${prefix}/${remote}`], { qos: settings.integrations.mqtt.qos }, expect.any(Function))

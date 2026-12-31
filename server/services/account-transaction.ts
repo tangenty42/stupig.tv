@@ -1,30 +1,8 @@
 import type { AuthUser } from '@server/types/auth'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { ApiError } from '@server/errors/ApiError'
-import { db } from '@server/lib/db'
+import { transaction } from '@server/lib/transaction'
 import { require_live_session } from './session-authorization'
-
-export async function account_transaction<T>(run: (connection: PoolConnection) => Promise<T>) {
-  const connection = await db.getConnection()
-  let settled = false
-  try {
-    await connection.beginTransaction()
-    const result = await run(connection)
-    await connection.commit()
-    settled = true
-    return result
-  }
-  catch (error) {
-    await connection.rollback()
-    settled = true
-    throw error
-  }
-  finally {
-    if (settled)
-      connection.release()
-    else connection.destroy()
-  }
-}
 
 interface AccountRow extends RowDataPacket {
   id: number
@@ -44,7 +22,7 @@ export function with_profile_target<T>(actor: AuthUser, target_id: number, write
 }
 
 function with_account_target<T>(actor: AuthUser, target_id: number, require_admin: boolean, write: AccountWrite<T>) {
-  return account_transaction(async (connection) => {
+  return transaction(async (connection) => {
     // 两名管理员可能互相操作。统一按主键顺序锁住双方，等锁后复核操作者，直至目标写入提交。
     const [users] = await connection.execute<AccountRow[]>(
       'SELECT id, is_admin, is_banned FROM users WHERE id IN (?, ?) ORDER BY id FOR UPDATE',

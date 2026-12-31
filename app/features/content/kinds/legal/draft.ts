@@ -2,10 +2,10 @@ import type { DraftLease } from '@shared/types/content-draft'
 import type { ReferenceEditorSnapshot } from '@stupig/stml/reference-editor'
 import type { SaveOutcome } from '../../drafts/draft-session'
 import { parse_public_api_error } from '@shared/api-error'
+import { DraftUpgradeError, new_draft_identity } from '@shared/content-draft'
 import { settings } from '@shared/settings'
 import { get_error_status } from '~/composables/useApi'
 import { editor_status } from '~/features/content/editor/editor-messages'
-import { random_uuid } from '~/utils/random'
 import { flush_draft_before_leaving } from '../../drafts/draft-leave'
 import { protect_draft, useDraftPage } from '../../drafts/draft-page'
 import { draft_scheduler, needs_confirmation } from '../../drafts/draft-session'
@@ -84,12 +84,13 @@ export function usePolicyDraft(options: {
   const rejected_source = ref<string>()
   const publishing = ref(false)
   const lease_failed = ref(false)
+  const upgrade = shallowRef<DraftUpgradeError>()
   const source_ready = ref(false)
   const discarded = ref(false)
   // Undefined until the editor has loaded the source. Diagnostics only gate publication.
   const reference_problem = shallowRef<ReferenceEditorSnapshot['problem']>()
   const editor_ready = computed(() => source_ready.value && reference_problem.value !== undefined)
-  const publish_blocked = computed(() => ! editor_ready.value || !! reference_problem.value)
+  const publish_blocked = computed(() => !! upgrade.value || ! editor_ready.value || !! reference_problem.value)
   const restored_from = ref<string>()
   const saved = ref<string>()
   const session_key = ref(0)
@@ -130,7 +131,8 @@ export function usePolicyDraft(options: {
     published: !! current.value,
     acquiring: locking.value || (busy.value && ! lease.value && ! publishing.value),
     disconnected: lease_failed.value,
-    conflict: conflicted.value,
+    conflict: conflicted.value && ! upgrade.value,
+    failure: upgrade.value?.notice(dirty.value),
     failed: rejected_source.value !== undefined,
     publishBlocked: publish_blocked.value,
     requireDraft: true,
@@ -138,7 +140,6 @@ export function usePolicyDraft(options: {
   const timeout = settings.app.content.draft.requestTimeoutMs
   let hiding = false
   const scheduler = draft_scheduler<SaveOutcome>({
-    timing: 'debounce', delay: 900,
     dirty: () => dirty.value,
     allowed: forced => editing && full.value && !! key.value && !! lease.value && ! busy.value
       && ! publishing.value && ! uncertain.value && ! conflicted.value && editor_ready.value && source.value !== rejected_source.value
@@ -149,6 +150,23 @@ export function usePolicyDraft(options: {
   let transitioning = 0
   let disposed = false
   watch([source, busy, editor_ready, () => lease.value?.epoch, locking, restored_from, conflicted], scheduler.schedule)
+
+  function report_upgrade(error: unknown) {
+    if (! (error instanceof DraftUpgradeError))
+      return false
+    // The server rejected the editor contract. Keep the text for copying without retrying.
+    upgrade.value = error
+    clearTimeout(handoff_retry)
+    lease_generation ++
+    may_own = false
+    edit_identity = undefined
+    lease.value = undefined
+    lease_failed.value = false
+    locking.value = false
+    publishing.value = false
+    options.invalidate()
+    return true
+  }
 
   const page = editing
     ? useDraftPage({
@@ -186,6 +204,7 @@ export function usePolicyDraft(options: {
     locking.value = false
     publishing.value = false
     lease_failed.value = false
+    upgrade.value = undefined
     source.value = blank()
     rejected_source.value = undefined
     source_ready.value = false
@@ -238,7 +257,7 @@ export function usePolicyDraft(options: {
     restored_from.value = restored
     source_ready.value = true
     if (editing)
-      return refresh_lease(false, false, true)
+      return refresh_lease('handoff')
   }
   function base() {
     return { key: key.value, revision: revision.value, draft_id: draft_id.value, base_id: current.value?.id ?? null, lease: lease.value }
@@ -261,7 +280,9 @@ export function usePolicyDraft(options: {
   async function save(): Promise<SaveOutcome> {
     const owner = lifetime
     const text = source.value
-    const input = { ... base(), source: text, rebase_from: rebase_from.value, restored_from: restored_from.value, source_format: 'stml-id' as const }
+    if (! lease.value)
+      return 'blocked'
+    const input = { ... base(), lease: lease.value, source: text, rebase_from: rebase_from.value, restored_from: restored_from.value }
     const expected_revision = input.draft_id === null ? next_revision(versions.value) : input.revision + 1
     // Ordinary saves inherit the recorded origin without requesting a restore.
     const expected_restored_id = input.restored_from ?? baseline.value?.restored_id ?? null
@@ -269,6 +290,7 @@ export function usePolicyDraft(options: {
     sending.value = true
     busy.value = true
     try {
+      scheduler.started()
       const result = await api.saveDraft.mutate(input)
       if (owner !== lifetime)
         return 'blocked'
@@ -276,7 +298,7 @@ export function usePolicyDraft(options: {
       return 'confirmed'
     }
     catch (error) {
-      if (owner !== lifetime)
+      if (owner !== lifetime || report_upgrade(error))
         return 'blocked'
       const status = get_error_status(error)
       if (status === 401 || status === 403) {
@@ -296,7 +318,7 @@ export function usePolicyDraft(options: {
       lease_failed.value = true
       if (status === 409) {
         sending.value = false
-        await refresh_lease(false, true)
+        await refresh_lease('check')
         // A second refusal on the same lease and revision needs new input or authority.
         const renewed = base().lease
         if (owner === lifetime && ! conflicted.value && renewed && text === source.value) {
@@ -392,35 +414,54 @@ export function usePolicyDraft(options: {
       options.compare(changed && latest ? latest : live)
   }
 
-  function refresh_lease(release = false, check = false, handoff = false) {
+  function refresh_lease(action: 'heartbeat' | 'handoff' | 'release' | 'check' | 'metadata' = 'heartbeat') {
+    const release = action === 'release'
     const generation = lifetime
-    const task = lease_queue.then(async () => {
-      if (generation !== lifetime || (! release && (leaving || hiding || discarded.value || document.visibilityState !== 'visible')) || publishing.value || ! full.value || ! source_ready.value || ! key.value || (release && ! edit_identity) || ! editing)
+    // The browser can cancel a pending renewal on pagehide. Once the final save
+    // has drained, send the keepalive release before the page stops running.
+    const immediate = release && hiding && !! lease.value
+    if (immediate)
+      lease_generation ++
+    const id = lease_generation
+    const active = () => id === lease_generation && generation === lifetime
+    async function run() {
+      if (! active() || upgrade.value || (! release && (leaving || hiding || discarded.value || document.visibilityState !== 'visible')) || publishing.value || ! full.value || ! source_ready.value || ! key.value || (release && ! edit_identity) || ! editing)
         return
-      clearTimeout(handoff_retry)
-      const id = ++ lease_generation
-      const active = () => id === lease_generation && generation === lifetime
+      async function check_revision() {
+        if (sending.value)
+          return false
+        const attempt = save_attempt
+        const current_attempt = () => active() && attempt === save_attempt
+        await reconcile(current_attempt)
+        return current_attempt()
+      }
       const previous = lease.value
       let acquired = false
       if (release)
         lease.value = undefined
       try {
-        const identity = edit_identity ??= { page_id: random_uuid(), token: random_uuid() }
+        // Metadata invalidation is read-only for observers. Only the normal
+        // handoff and heartbeat may claim a newly available lease.
+        if (action === 'metadata' && ! previous) {
+          await check_revision()
+          return
+        }
+        clearTimeout(handoff_retry)
+        const identity = edit_identity ??= new_draft_identity()
         if (! release)
           may_own = true
-        const result = await api.editLease.mutate({ key: key.value, ... identity, release })
+        const result = await api.editLease.mutate({
+          key: key.value, ... identity, release,
+          ... (! release && previous ? { renew_epoch: previous.epoch } : {}),
+        })
         if (! active())
           return
         acquired = ! release && result.owned
         may_own = acquired
-        if (! release && (check || uncertain.value || previous?.epoch !== result.epoch || ! result.owned)) {
+        if (! release && (action !== 'heartbeat' || uncertain.value || previous?.epoch !== result.epoch || ! result.owned)) {
           if (! result.owned || previous?.epoch !== result.epoch)
             lease.value = undefined
-          if (sending.value)
-            return
-          const attempt = save_attempt
-          await reconcile(() => active() && attempt === save_attempt)
-          if (attempt !== save_attempt)
+          if (! await check_revision())
             return
         }
         if (! active())
@@ -433,11 +474,11 @@ export function usePolicyDraft(options: {
         lease.value = ! release && result.owned ? { ... identity, epoch: result.epoch } : undefined
         // A replacement page can reach the server just before the previous
         // page's release. Retry once promptly, then use the normal heartbeat.
-        if (handoff && ! result.owned && ! leaving && ! hiding)
+        if (action === 'handoff' && ! result.owned && ! leaving && ! hiding)
           handoff_retry = setTimeout(() => void refresh_lease(), 1000)
       }
       catch (e) {
-        if (! active())
+        if (! active() || report_upgrade(e))
           return
         if (acquired && edit_identity) {
           await api.editLease.mutate({ key: key.value, ... edit_identity, release: true }).catch(() => {})
@@ -454,24 +495,28 @@ export function usePolicyDraft(options: {
           options.error(e)
         }
       }
-    })
+    }
+    const task = immediate ? run() : lease_queue.then(run)
     lease_queue = task.catch(() => {})
     return task
   }
 
-  async function release_for_publish() {
+  async function prepare_publication(expected: DraftLease) {
     const owner = lifetime
-    const identity = edit_identity
     publishing.value = true
-    lease_generation ++
-    lease.value = undefined
+    // Finish any in-flight renewal before checking the preview one last time.
     await lease_queue
-    if (! identity || owner !== lifetime)
-      return false
-    await api.editLease.mutate({ key: key.value, ... identity, release: true })
-    if (owner === lifetime)
-      may_own = false
-    return owner === lifetime
+    const held = lease.value
+    return owner === lifetime && ! leaving && ! hiding && held?.epoch === expected.epoch
+      && held.page_id === expected.page_id && held.token === expected.token
+  }
+
+  function confirm_publication() {
+    // Publication has already released this lease atomically on the server.
+    may_own = false
+    edit_identity = undefined
+    lease.value = undefined
+    lease_generation ++
   }
 
   async function visibility(visible: boolean) {
@@ -489,7 +534,7 @@ export function usePolicyDraft(options: {
       await scheduler.pending()
       if (id !== transitioning)
         return
-      await refresh_lease(false, true, true)
+      await refresh_lease('handoff')
       if (id === transitioning)
         locking.value = false
     }
@@ -497,7 +542,7 @@ export function usePolicyDraft(options: {
       if (dirty.value)
         await flush_draft_before_leaving(scheduler.flush, timeout)
       if (id === transitioning)
-        await refresh_lease(true)
+        await refresh_lease('release')
     }
   }
   function online() {
@@ -511,7 +556,7 @@ export function usePolicyDraft(options: {
     clearTimeout(handoff_retry)
     locking.value = true
     lease.value = undefined
-    await flush_draft_before_leaving(() => refresh_lease(true), timeout)
+    await flush_draft_before_leaving(() => refresh_lease('release'), timeout)
     if (owner !== lifetime)
       return false
     locking.value = false
@@ -529,7 +574,7 @@ export function usePolicyDraft(options: {
     const heartbeat = useIntervalFn(() => {
       if (! locking.value && ! publishing.value && source_ready.value)
         void refresh_lease()
-    }, 8000, { immediate: false })
+    }, settings.app.content.draft.keepaliveIntervalMs, { immediate: false })
     onMounted(heartbeat.resume)
     protect_draft({
       flush: scheduler.flush,
@@ -548,7 +593,7 @@ export function usePolicyDraft(options: {
     restored_id: computed(() => restored_from.value ?? baseline.value?.restored_id),
     source, source_ready, dirty, lease, locking, publishing, editor_ready, publish_blocked,
     draft_status, session_key, revision, draft_id, conflicted, base, reset, load, adopt_draft, merge, on_reference_snapshot,
-    refresh_lease, release_for_publish, diagnostic, report_diagnostic, online, cancelExit, page, serial: () => local_edit, owner: () => lifetime,
+    refresh_lease, prepare_publication, confirm_publication, diagnostic, report_diagnostic, report_upgrade, online, cancelExit, page, serial: () => local_edit, owner: () => lifetime,
     flush: () => flush_draft_before_leaving(scheduler.flush, timeout),
   }
 }

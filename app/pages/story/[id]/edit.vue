@@ -86,6 +86,7 @@ import { content_name_key } from '@shared/content-reference'
 import { parse_story_html, story_lint_limits } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
 import { coverAccessProblem, parseIdReference } from '@stupig/stml/id-references'
+import { withReferenceFragment } from '@stupig/stml/urls'
 import { content_browser_navigation } from '~/features/content/browser-navigation'
 import { useStoryEditing } from '~/features/content/kinds/story/editing'
 import { format_event_range } from '~/features/content/kinds/story/event'
@@ -153,6 +154,7 @@ useSeoMeta({ robots: 'noindex, nofollow' })
 const header_labels = computed(() => header_meta.value?.labels ?? [])
 const header_desc = computed(() => header_meta.value?.description ?? null)
 const header_cover_source = computed(() => header_meta.value?.cover ?? null)
+const header_cover_reference = computed(() => parseIdReference(header_cover_source.value ?? ''))
 const header_date = computed(() => {
   const meta = header_meta.value
   return meta ? format_event_range(meta.event_precision, meta.event_entries, time_context.value.timezone) : null
@@ -163,12 +165,15 @@ const header_cover_file = computed(() => {
   const cover = header_cover_source.value
   if (! cover)
     return undefined
-  const stable = parseIdReference(cover)
+  const stable = header_cover_reference.value
   return stored_attachments.value?.find(item => (stable ? (item.reference_id ?? String(item.id)) === stable.id : content_name_key(item.file_name) === content_name_key(cover)) && item.is_image && ! coverAccessProblem(item.is_private, item.original_only))
 })
-const header_cover_url = computed(() => header_cover_file.value?.url ?? null)
+const header_cover_url = computed(() => {
+  const url = header_cover_file.value?.url
+  return url ? withReferenceFragment(url, header_cover_reference.value?.suffix) : null
+})
 const header_cover_image = computed(() => header_cover_file.value?.image)
-const header_cover = computed(() => parseIdReference(header_cover_source.value ?? '') ? header_cover_file.value?.file_name ?? null : header_cover_source.value)
+const header_cover = computed(() => header_cover_reference.value ? header_cover_file.value?.file_name ?? null : header_cover_source.value)
 
 const { cloud, private_blocked, editor_session_key,
   draft_status, save_pending, tab_writable,

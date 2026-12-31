@@ -1,4 +1,4 @@
-import { story_draft_format } from '@shared/content-draft'
+import { draft_source_format, new_draft_identity } from '@shared/content-draft'
 import { workspace_issue } from '@shared/content-workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, effectScope, readonly, ref, watch } from 'vue'
@@ -176,14 +176,14 @@ describe('tRPC application error transport', () => {
       id: 'a'.repeat(32),
       lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(64), epoch: 1 },
       seq: 1,
-      source_format: story_draft_format,
+      source_format: draft_source_format,
       source: '未保存正文',
     } as const
     await call(client.content.commandDraft.mutate({ ... command, kind: 'release' }))
     expect(fetch).toHaveBeenLastCalledWith('/api/trpc/content.commandDraft', expect.objectContaining({ keepalive: true, credentials: 'include' }))
     await call(client.content.commandDraft.mutate({ ... command, kind: 'sync' }))
     expect(fetch.mock.calls.at(- 1)?.[1]).not.toHaveProperty('keepalive')
-    const policy = { key: 'terms', page_id: crypto.randomUUID(), token: crypto.randomUUID() }
+    const policy = { key: 'terms', source_format: draft_source_format, ... new_draft_identity() } as const
     await call(client.admin.policies.editLease.mutate({ ... policy, release: true }))
     expect(fetch).toHaveBeenLastCalledWith('/api/trpc/admin.policies.editLease', expect.objectContaining({ keepalive: true, credentials: 'include' }))
     await call(client.admin.policies.editLease.mutate({ ... policy, release: false }))

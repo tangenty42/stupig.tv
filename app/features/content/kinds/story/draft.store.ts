@@ -1,6 +1,6 @@
 import type { ContentDraftSnapshot, DraftCommand, DraftCommandKind, DraftLease, DraftReceipt, DraftResult } from '@shared/types/content-draft'
 import type { ReferenceEditorSnapshot } from '@stupig/stml/reference-editor'
-import { DraftUpgradeError } from '@shared/content-draft'
+import { draft_random_id, DraftUpgradeError, new_draft_identity } from '@shared/content-draft'
 import { settings } from '@shared/settings'
 import { defineStore } from 'pinia'
 import { get_error_status } from '~/composables/useApi'
@@ -17,11 +17,6 @@ interface DraftApi {
 type Phase = 'readonly' | 'acquiring' | 'editing' | 'uncertain' | 'releasing' | 'forbidden' | 'upgrade'
 interface Execution { throttled?: true, receipt?: DraftReceipt, absent?: true }
 interface ExecuteOptions { signal?: AbortSignal, before_publish?: (source: string) => boolean }
-
-/** Uses getRandomValues rather than newer randomUUID, including supported old engines. */
-export function draft_random_id(bytes = 16) {
-  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte => byte.toString(16).padStart(2, '0')).join('')
-}
 
 export function useStoryDraftStore(target: string | number | null) {
   return defineStore(`content-draft:${target ?? 'new'}`, () => {
@@ -70,7 +65,6 @@ export function useStoryDraftStore(target: string | number | null) {
       return owner === generation && current()
     }
     const scheduler = draft_scheduler<Execution | undefined>({
-      timing: 'throttle', delay: settings.app.content.draft.saveThrottleMs,
       dirty: () => unconfirmed_changes.value,
       allowed: forced => alive() && visible.value && !! lease && ! action_pending.value && ! release_task
         && source.value !== blocked_text && (forced || phase.value === 'editing'),
@@ -246,7 +240,7 @@ export function useStoryDraftStore(target: string | number | null) {
               return
             if (latest.snapshot.occupied)
               return
-            acquisition = { id: latest.snapshot.id, expected_epoch: latest.snapshot.lease_epoch, page_id, token: draft_random_id(32) }
+            acquisition = { id: latest.snapshot.id, expected_epoch: latest.snapshot.lease_epoch, ... new_draft_identity(page_id) }
           }
           phase.value = 'acquiring'
           // An unknown acquire outcome must retry the same identity, even when
@@ -319,9 +313,7 @@ export function useStoryDraftStore(target: string | number | null) {
           acquisition = null
           pending = null
           diagnostic_from.value = undefined
-          connection_message.value = unconfirmed_changes.value
-            ? '档案编辑器已升级，修改尚未保存。请先复制本地源码，再刷新页面'
-            : error.message
+          connection_message.value = error.notice(unconfirmed_changes.value)
           throw error
         }
         const status = get_error_status(error)

@@ -4,7 +4,7 @@ import type { ContentAttachmentDownload, ContentStoryBody } from '@shared/types/
 import type { DraftResult } from '@shared/types/content-draft'
 import type { StorageAuditFindingsQuery } from '@shared/types/storage-audit'
 import type { inferRouterInputs } from '@trpc/server'
-import { draft_upgrade_message, DraftUpgradeError, story_draft_format } from '@shared/content-draft'
+import { draft_source_format, draft_upgrade_message, DraftUpgradeError } from '@shared/content-draft'
 import { settings } from '@shared/settings'
 import { http_error_status } from '~/utils/error'
 import { TrpcApiError } from './useTrpcClient'
@@ -12,6 +12,11 @@ import { TrpcApiError } from './useTrpcClient'
 type RouterInputs = inferRouterInputs<AppRouter>
 type AuthInputs = RouterInputs['auth']
 type ProfileInputs = RouterInputs['profile']
+type DraftInput<T> = Omit<T, 'source_format'>
+
+function draft_payload<T extends object>(input: T) {
+  return { ... input, source_format: draft_source_format } as const
+}
 
 export const get_error_status = http_error_status
 
@@ -157,6 +162,8 @@ export function useApi() {
     }) {
       return trpc_call(trpc.admin.listUsers.query(options))
     },
+    filter_users_by_phone: (options: { page: number, page_size: number, filter: string }) => trpc_call(trpc.admin.filterUsersByPhone.mutate(options)),
+    view_phone: (id: number) => trpc_call(trpc.admin.viewPhone.mutate({ id })),
 
     async set_banned(id: number, banned: boolean) {
       await trpc_call(trpc.admin.setBanned.mutate({ id, banned }))
@@ -179,12 +186,23 @@ export function useApi() {
     },
   }
 
+  async function editor_call<T>(request: Promise<T>) {
+    try {
+      return await trpc_call(request)
+    }
+    catch (error) {
+      if (error instanceof TrpcApiError && error.status === 400 && error.message === draft_upgrade_message)
+        throw new DraftUpgradeError()
+      throw error
+    }
+  }
+
   async function draft_call<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
-        trpc_call(request(controller.signal)),
+        editor_call(request(controller.signal)),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => {
             reject(new Error('连接超时，已暂停编辑'))
@@ -201,28 +219,21 @@ export function useApi() {
     finally { clearTimeout(timer) }
   }
 
-  async function story_draft(request: (signal: AbortSignal, format: typeof story_draft_format) => Promise<DraftResult>) {
-    try {
-      const result = await draft_call(signal => request(signal, story_draft_format))
-      // A stale server can still answer a read during deployment. Never hydrate an absent source as empty text.
-      if (result.snapshot !== null && typeof result.snapshot?.source !== 'string')
-        throw new DraftUpgradeError()
-      return result
-    }
-    catch (error) {
-      if (error instanceof TrpcApiError && error.status === 400 && error.message === draft_upgrade_message)
-        throw new DraftUpgradeError()
-      throw error
-    }
+  async function story_draft(request: (signal: AbortSignal) => Promise<DraftResult>) {
+    const result = await draft_call(request)
+    // A stale server can still answer a read during deployment. Never hydrate an absent source as empty text.
+    if (result.snapshot !== null && typeof result.snapshot?.source !== 'string')
+      throw new DraftUpgradeError()
+    return result
   }
 
   const content = {
     reference_targets: (input: RouterInputs['content']['referenceTargets']) => trpc_call(trpc.content.referenceTargets.mutate(input)),
-    create_draft: (request_id: string) => story_draft((signal, source_format) => trpc.content.createDraft.mutate({ request_id, source_format }, { signal })),
-    get_draft: (input: Omit<RouterInputs['content']['getDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.getDraft.mutate({ ... input, source_format }, { signal })),
+    create_draft: (request_id: string) => story_draft(signal => trpc.content.createDraft.mutate(draft_payload({ request_id }), { signal })),
+    get_draft: (input: DraftInput<RouterInputs['content']['getDraft']>) => story_draft(signal => trpc.content.getDraft.mutate(draft_payload(input), { signal })),
     list_drafts: () => draft_call(signal => trpc.content.listDrafts.query(undefined, { signal })),
-    acquire_draft: (input: Omit<RouterInputs['content']['acquireDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.acquireDraft.mutate({ ... input, source_format }, { signal })),
-    command_draft: (input: Omit<RouterInputs['content']['commandDraft'], 'source_format'>) => story_draft((signal, source_format) => trpc.content.commandDraft.mutate({ ... input, source_format }, { signal })),
+    acquire_draft: (input: DraftInput<RouterInputs['content']['acquireDraft']>) => story_draft(signal => trpc.content.acquireDraft.mutate(draft_payload(input), { signal })),
+    command_draft: (input: DraftInput<RouterInputs['content']['commandDraft']>) => story_draft(signal => trpc.content.commandDraft.mutate(draft_payload(input), { signal })),
     async draft_sync_credentials() {
       return trpc_call(trpc.content.draftSyncCredentials.query())
     },
@@ -298,6 +309,7 @@ export function useApi() {
     },
     get manage_policies() {
       const api = trpc.admin.policies
+      type EditorInput<K extends keyof RouterInputs['admin']['policies']> = DraftInput<RouterInputs['admin']['policies'][K]>
       return {
         getVersion: { query: with_session(api.getVersion.query) },
         list: { query: with_session(api.list.query) },
@@ -305,12 +317,12 @@ export function useApi() {
         overview: { query: with_session(api.overview.query) },
         versions: { query: (input: Parameters<typeof api.versions.query>[0]) => draft_call(signal => api.versions.query(input, { signal })) },
         stats: { query: with_session(api.stats.query) },
-        editLease: { mutate: (input: Parameters<typeof api.editLease.mutate>[0]) => draft_call(signal => api.editLease.mutate(input, { signal })) },
-        saveDraft: { mutate: (input: Parameters<typeof api.saveDraft.mutate>[0]) => draft_call(signal => api.saveDraft.mutate(input, { signal })) },
+        editLease: { mutate: (input: EditorInput<'editLease'>) => draft_call(signal => api.editLease.mutate(draft_payload(input), { signal })) },
+        saveDraft: { mutate: (input: EditorInput<'saveDraft'>) => draft_call(signal => api.saveDraft.mutate(draft_payload(input), { signal })) },
         authoredSource: { query: (input: Parameters<typeof api.authoredSource.query>[0]) => draft_call(signal => api.authoredSource.query(input, { signal })) },
-        discardDraft: { mutate: (input: Parameters<typeof api.discardDraft.mutate>[0]) => draft_call(signal => api.discardDraft.mutate(input, { signal })) },
-        preview: { mutate: with_session(api.preview.mutate) },
-        publish: { mutate: with_session(api.publish.mutate) },
+        discardDraft: { mutate: (input: EditorInput<'discardDraft'>) => draft_call(signal => api.discardDraft.mutate(draft_payload(input), { signal })) },
+        preview: { mutate: (input: EditorInput<'preview'>) => editor_call(api.preview.mutate(draft_payload(input))) },
+        publish: { mutate: (input: EditorInput<'publish'>) => editor_call(api.publish.mutate(draft_payload(input))) },
         cancelSchedule: { mutate: with_session(api.cancelSchedule.mutate) },
       }
     },

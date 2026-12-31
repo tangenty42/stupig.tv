@@ -13,7 +13,13 @@ test('retries after a short outage but requires an explicit merge after a policy
   const remote = initial.replace('短暂断网', '另一页写入的修改')
   const peer = await browser.newContext({ baseURL, storageState: await context.storageState() })
   const disconnect = async (text: string) => {
-    await context.setOffline(true)
+    // An initial subscription refresh can renew the lease while we type. Cut the
+    // network at the save so a failed renewal cannot lock an untouched editor.
+    await page.route('**/api/trpc/**saveDraft**', async (route) => {
+      expect(policy_mutation_input<{ source: string }>(route.request(), 'saveDraft')?.source).toBe(text)
+      await context.setOffline(true)
+      await route.abort('internetdisconnected')
+    }, { times: 1 })
     const failed = page.waitForEvent('requestfailed', request => policy_mutation_input<{ source: string }>(request, 'saveDraft')?.source === text)
     await editor.fill(text)
     await failed

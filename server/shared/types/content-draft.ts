@@ -1,8 +1,7 @@
-export interface DraftLease {
-  page_id: string
-  epoch: number
-  token: string
-}
+import type { z } from 'zod'
+import type { draft_lease } from '../content-draft'
+
+export type DraftLease = z.infer<typeof draft_lease>
 
 export type DraftCommandKind = 'sync' | 'release' | 'publish' | 'reset' | 'delete'
 

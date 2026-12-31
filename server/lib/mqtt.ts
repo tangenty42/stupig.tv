@@ -1,5 +1,6 @@
 import { runtime_config } from '@config/loader'
 import { error_fields, log_error, log_info } from '@server/lib/log'
+import { is_draft_resource } from '@shared/types/sync'
 import mqtt from 'mqtt'
 
 const config = runtime_config()
@@ -83,7 +84,7 @@ export async function stop_mqtt_client() {
 }
 
 export function sync_topic(resource: string) {
-  return `${resource.startsWith('content_draft') ? config.integrations.mqtt.privateTopicPrefix : config.integrations.mqtt.topicPrefix}/${resource}`
+  return `${is_draft_resource(resource) ? config.integrations.mqtt.privateTopicPrefix : config.integrations.mqtt.topicPrefix}/${resource}`
 }
 
 // The broker may be unreachable for seconds at a time (reconnectPeriod is 5s),

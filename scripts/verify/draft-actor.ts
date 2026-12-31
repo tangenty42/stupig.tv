@@ -1,7 +1,8 @@
 import type { AuthUser } from '@server/types/auth'
 import type { Connection, Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import assert from 'node:assert/strict'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
+import { new_draft_identity } from '@shared/content-draft'
 
 /** Create the session and token checked by both draft services in the isolated QA schema. */
 export async function draft_actor(db: Connection | Pool, id: number): Promise<AuthUser> {
@@ -14,16 +15,22 @@ export async function draft_actor(db: Connection | Pool, id: number): Promise<Au
 
 type SaveDraft = typeof import('@server/services/content/kinds/legal/policy-admin.service').save_draft
 
-/** The version page can publish only after the editor has returned its lease. */
-export async function save_policy_draft(actor: AuthUser, input: Parameters<SaveDraft>[1]) {
+export async function acquire_policy_lease(actor: AuthUser, key: string) {
   const policy = await import('@server/services/content/kinds/legal/policy-admin.service')
-  const identity = policy.edit_input.parse({ key: input.key, page_id: randomUUID(), token: randomUUID() })
-  const { owned, epoch } = await policy.edit_policy_lease(actor, identity)
+  const identity = new_draft_identity()
+  const { owned, epoch } = await policy.edit_policy_lease(actor, { key, ... identity })
   assert(owned)
+  return { ... identity, epoch }
+}
+
+/** An independent edit ends when this simulated page closes. Publications keep their lease until commit. */
+export async function save_policy_draft(actor: AuthUser, input: Omit<Parameters<SaveDraft>[1], 'lease'>) {
+  const policy = await import('@server/services/content/kinds/legal/policy-admin.service')
+  const lease = await acquire_policy_lease(actor, input.key)
   try {
-    return await policy.save_draft(actor, { ... input, lease: { page_id: identity.page_id, token: identity.token, epoch } })
+    return await policy.save_draft(actor, { ... input, lease })
   }
   finally {
-    await policy.edit_policy_lease(actor, { ... identity, release: true })
+    await policy.edit_policy_lease(actor, { key: input.key, page_id: lease.page_id, token: lease.token, release: true })
   }
 }

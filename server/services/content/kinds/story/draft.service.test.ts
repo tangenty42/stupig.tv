@@ -9,7 +9,7 @@ vi.mock('@config/loader', () => ({ runtime_config: () => ({ app: { auth: { jwt: 
 vi.mock('@server/lib/db', () => ({ db: {
   getConnection: async () => ({ execute: mocks.execute, query: mocks.query, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() }),
 } }))
-vi.mock('../../drafts/draft-auth.service', () => ({ require_draft_actor: vi.fn() }))
+vi.mock('../../drafts/draft-auth.service', () => ({ require_draft_actor: vi.fn().mockResolvedValue({ session_expires_ms: Number.MAX_SAFE_INTEGER }) }))
 vi.mock('../../references/reference-history.service', () => ({
   lock_title_namespace: vi.fn(async () => ({ revision: 7 })),
 }))
@@ -72,8 +72,13 @@ describe('create_draft', () => {
     let created = false
     let source = ''
     mocks.execute.mockImplementation(async (sql: string, args: unknown[] = []) => {
-      if (sql.startsWith('INSERT INTO content_versions'))
-        source = String(args[1])
+      if (sql.includes('MAX(revision)'))
+        return [[{ revision: 1 }]]
+      if (sql.startsWith('INSERT INTO content_versions')) {
+        source = String(args[3])
+        expect(args.slice(1, 3)).toEqual([null, 1])
+        expect(JSON.parse(String(args[7]))).toMatchObject({ references: 0, complete: true })
+      }
       if (sql.startsWith('INSERT INTO content_story_drafts')) {
         if (! created) {
           Object.assign(row, { id: args[0], story_id: null, source, published_main_revision: null })
@@ -116,7 +121,7 @@ describe('acquire_draft', () => {
     expect(takeover![1]).toEqual([1, 2, 'next-page', createHash('sha256').update('next-token').digest('hex'), draft_lease_ms() * 1000, id])
     expect(String(takeover![0])).toContain('lease_epoch = lease_epoch + 1')
     expect(String(takeover![0])).toContain('last_command_seq = 0, last_command_hash = NULL, last_command_result = NULL')
-    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`])
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:story/${id}`])
     expect(result.snapshot).toMatchObject({ lease_epoch: 4, owned: true, occupied: true })
   })
 
@@ -176,6 +181,7 @@ describe('command_draft', () => {
     '---\ntitle: 草稿\ncover: att-id://\n---\n<p>未闭合',
     '<file-card src="att://old" />',
     '<content-card src="legal-id://7/2" />',
+    '<content-card src="story-id://8?x=1#intro" />',
     '<file-card src="att-id://999" />',
     '---\ntitle: 草稿\ncover: "att-id://2?role=original"\n---\n<file-card src="att-id://2?download=1#part" />',
   ])('saves unfinished source verbatim and reopens it without binding names (case %#)', async (source) => {
@@ -232,12 +238,25 @@ describe('command_draft', () => {
     expect(mocks.refresh).toHaveBeenCalledOnce()
   })
 
+  it('does not renew a lease or record a receipt if the lease expires during outbox insertion', async () => {
+    const execute = mocks.execute.getMockImplementation()!
+    mocks.execute.mockImplementation((sql: string, args: unknown[]) => {
+      if (sql.includes(' AS now_ms') && mocks.refresh.mock.calls.length)
+        return [[{ now_ms: row.until_ms }]]
+      return execute(sql, args)
+    })
+    await expect(command_draft(actor, command({ source: crlf }))).rejects.toMatchObject({ statusCode: 409 })
+    expect(mocks.refresh).toHaveBeenCalledOnce()
+    expect(sql_calls().some(sql => sql.startsWith('UPDATE content_story_drafts SET last_command_seq'))).toBe(false)
+  })
+
   it.each(['sync', 'release'] as const)('saves the exact submitted source and fingerprints the %s command', async (kind) => {
     const input = command({ kind, source: crlf })
     const result = await command_draft(actor, input)
 
     expect(result.receipt).toMatchObject({ ok: true, kind })
     expect(result.snapshot?.source).toBe(crlf)
+    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith(expect.anything(), [`content_draft:story/${id}`, 'content_drafts:story/all'])
     expect(updates()).toHaveLength(1)
     expect(updates()[0]![1].slice(0, 2)).toEqual([crlf, '5'])
     expect(updates()[0]![1].at(- 1)).toBe('201')
@@ -249,7 +268,7 @@ describe('command_draft', () => {
     const result = await command_draft(actor, command())
     expect(result.receipt).toMatchObject({ ok: true, kind: 'sync' })
     expect(result.snapshot).toMatchObject({ source: 'draft', draft_revision: 4 })
-    expect(sql_calls().some(sql => sql.includes('lease_until = TIMESTAMPADD'))).toBe(true)
+    expect(sql_calls().some(sql => /lease_until\s*=\s*TIMESTAMPADD/.test(sql))).toBe(true)
     expect(updates()).toHaveLength(0)
   })
 
@@ -367,7 +386,7 @@ describe('command_draft', () => {
     expect(result.snapshot).toBeNull()
     expect(result.receipt).toMatchObject({ seq: 5, kind: 'delete', ok: true, story_id: 9 })
     expect(vi.mocked(delete_story)).toHaveBeenCalledWith(9, 1, expect.objectContaining({ title: { revision: 7 } }))
-    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`, 'content_drafts:all'])
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:story/${id}`, 'content_drafts:story/all'])
     expect(sql_calls().some(sql => sql.includes('SET last_command_seq'))).toBe(false)
   })
 
@@ -382,7 +401,7 @@ describe('command_draft', () => {
     const removal = mocks.execute.mock.calls.find(call => String(call[0]).includes('DELETE FROM content_entries'))
     expect(removal).toBeDefined()
     expect(removal![1]).toEqual(['9'])
-    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:${id}`, 'content_drafts:all'])
+    expect(mocks.refresh).toHaveBeenCalledWith(expect.anything(), [`content_draft:story/${id}`, 'content_drafts:story/all'])
   })
 })
 
@@ -409,6 +428,6 @@ describe('list_drafts', () => {
   })
 
   it('returns the notification channel even when there are no drafts', async () => {
-    await expect(list_drafts(actor)).resolves.toEqual({ items: [], channel: expect.stringMatching(/^content_drafts:/) })
+    await expect(list_drafts(actor)).resolves.toEqual({ items: [], channel: expect.stringMatching(/^content_drafts:story\/v1\./) })
   })
 })
