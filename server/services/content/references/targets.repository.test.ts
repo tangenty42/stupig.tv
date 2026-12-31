@@ -71,15 +71,22 @@ it.each([
   expect(c.execute).not.toHaveBeenCalled()
 })
 
-it.each(['story', 'legal'] as const)('omits only queried attachments from %s drafts and refuses them at publication', (kind) => {
-  const invalid = 'att-id://2?download=1#part'
-  const valid = 'att-id://2#part?still-fragment'
-  const source = `---\ntitle: 测试\n---\n<file-card src="${invalid}" /><file-card src="${valid}" />`
+it.each([
+  ['story', 'att-id://2', 'file-card'],
+  ['legal', 'att-id://2', 'file-card'],
+  ['story', 'story-id://2', 'content-card'],
+  ['legal', 'legal-id://2/latest', 'content-card'],
+  ['legal', 'legal-id://2/1', 'link-card'],
+] as const)('skips only the queried occurrence in %s drafts and rejects it at publication for %s', (kind, base, tag) => {
+  const invalid = `${base}?download=1#part`
+  const valid = `${base}#part?still-fragment`
+  const source = `---\ntitle: 测试\n---\n<${tag} src="${invalid}" /><${tag} src="${valid}" />`
   for (const historicalReferences of [false, true]) {
     const document = parseArchive(source, { kind, lintFormatting: false, historicalReferences })
     expect(read_id_references(source, document, kind, 'draft').map(item => item.occurrence.destination)).toEqual([valid])
     expect(() => read_id_references(source, document, kind, 'publish')).toThrow(expect.objectContaining({
       statusCode: 400, message: expect.stringMatching(/^E42.*查询参数/u),
+      public_data: { code: 'STML_DIAGNOSTIC', details: { from: source.indexOf(invalid) } },
     }))
   }
   const historical = parseArchive(source, { kind, historicalReferences: true })
@@ -151,7 +158,7 @@ it.each(['/latest', '/latest?view=all', '/2', '/2#intro', '/latest?view=all#intr
   expect(c.execute).not.toHaveBeenCalled()
 })
 
-it.each(['', '?view=all#intro'])('rejects only the exact story identity at publication, including adjacent large IDs with suffix "%s"', async (suffix) => {
+it.each(['', '#intro', '#intro?view=all'])('rejects only the exact story identity at publication, including adjacent large IDs with suffix "%s"', async (suffix) => {
   const id = '9007199254740993'
   const source = `---\ntitle: 测试\n---\n<link-card src="story-id://${id}${suffix}"></link-card>`
   const c = { execute: vi.fn().mockResolvedValue([[{ id, kind: 'story', title: '改名' }]]) } as unknown as Connection
@@ -251,7 +258,7 @@ it('checks the UTF-8 byte limit of each indexed address independently', () => {
   const source = `<link-card src="${address}z">过长</link-card><link-card src="${address}">刚好</link-card>`
   const document = parseArchive(source, { lintFormatting: false })
   expect(read_id_references(source, document, 'story', 'draft').map(({ occurrence }) => occurrence.destination)).toEqual([address])
-  expect(() => read_id_references(source, document, 'story', 'publish')).toThrow(/^E45/u)
+  expect(() => read_id_references(source, document, 'story', 'publish')).toThrow(/^E45.*请缩短 # 锚点/u)
 })
 
 it('propagates a failed lookup even alongside a broken draft reference', async () => {

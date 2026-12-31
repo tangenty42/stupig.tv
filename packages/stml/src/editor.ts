@@ -28,6 +28,7 @@ import { archiveQuoteVariants } from './quote-variants.ts'
 import { attachmentCardMarkup, attachmentGroupMarkup, canonicalArchiveReference, parseArchiveReference } from './references.ts'
 import { opaqueElements, resourceQuery, resourceSlotScope } from './resource-query.ts'
 import { archiveIndentUnit, sourceIndentation } from './source-indent.ts'
+import { splitReferenceSuffix } from './urls.ts'
 import { yamlHighlightRanges, yamlHighlightTags } from './yaml-highlights.ts'
 
 type CompletionMenu = Pick<NonNullable<Parameters<typeof autocompletion>[0]>, 'icons' | 'tooltipClass' | 'optionClass' | 'addToOptions' | 'compareCompletions'>
@@ -645,10 +646,10 @@ async function resourceOptions(target: ResourceTarget, options: StmlEditorOption
     return null
   if (target.mode !== 'insert' && target.query.startsWith('@'))
     return null
-  // The cursor can be before the query string or fragment while completing a path.
+  // Keep the full suffix, including invalid queries, when replacing only the target.
   const { query: typed, fullValue = typed } = target
-  const query = typed.split(/[?#]/u, 1)[0]!
-  const suffix = /^(?:story|att)(?:-id)?:\/\/[^?#]*([?#].*)$/iu.exec(fullValue)?.[1] ?? ''
+  const { path: query } = splitReferenceSuffix(typed)
+  const suffix = referenceProtocol(fullValue) ? splitReferenceSuffix(fullValue).suffix : ''
   const entry = target.context.state.field(pendingEntry)
   const pathFrom = target.from + (target.mode === 'insert' ? 1 : 0)
   const entryId = entry && entry.from === pathFrom && target.context.pos >= entry.to ? entry.id : undefined
@@ -671,7 +672,7 @@ async function resourceOptions(target: ResourceTarget, options: StmlEditorOption
       const address = archiveSrc ?? choice.src
       const scheme = referenceProtocol(address)
       const base = choice.directory && ! address.endsWith('/') ? `${address}/` : address
-      const src = scheme === 'legal' ? base : base + suffix
+      const src = base + suffix
       let insert = src
       let caret: number | undefined
       if (target.mode === 'insert') {

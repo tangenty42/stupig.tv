@@ -5,6 +5,7 @@ import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { content_name_key, format_attachment_ref } from '@shared/content-reference'
 import { attachment_ancestor_folders, attachment_path_is_private, attachment_privacy, attachment_redaction_path } from '@shared/content/attachment-path'
+import { policy_directory_resource } from '@shared/types/sync'
 import { inspect_folders } from '../attachments/version-folders'
 import { lock_workspace_scope } from '../attachments/workspace-auth.service'
 import { enqueue_content_refresh } from '../sync-outbox.repository'
@@ -121,7 +122,7 @@ export async function finish_namespace_change(connection: Connection, before: Aw
   await append_reference_journal(connection, before.story_id, journal.revision, changes)
   if (before.kind === 'legal') {
     await connection.execute('UPDATE content_legal_workspaces SET namespace_revision=? WHERE entry_id=?', [journal.revision, before.story_id])
-    await enqueue_content_refresh(connection, ['policies:all'])
+    await enqueue_content_refresh(connection, [policy_directory_resource])
     return { attachments: true }
   }
   await connection.execute('UPDATE content_stories SET namespace_revision = namespace_revision + 1 WHERE id = ?', [before.story_id])

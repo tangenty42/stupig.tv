@@ -59,15 +59,20 @@ async function choose(view: EditorView, label: string) {
 it.each([
   ['story', '<file-card src="att-id://2?download=1#part" />'],
   ['legal', '<link-card src="att-id://2?download=1#part">说明</link-card>'],
+  ['story', '<content-card src="story-id://8?download=1#part" />'],
+  ['legal', '<content-card src="legal-id://12345678901234567890/latest?download=1#part" />'],
+  ['legal', '<link-card src="legal-id://12345678901234567890/1?download=1#part">说明</link-card>'],
   ['story', '---\ntitle: Test\ncover: "att-id://3?download=1#part"\n---\n'],
-] as const)('keeps the %s draft editable and clears the attachment query error when fixed in %s', async (kind, body) => {
+] as const)('keeps the %s draft editable and clears the query error when fixed in %s', async (kind, body) => {
   const { view, doc, read } = mount(body, kind)
   const issue = () => readArchive(view.state)?.diagnostics.find(item => item.code === 'E42')
-  await expect.poll(issue).toMatchObject({ from: doc.indexOf('att-id://'), to: doc.indexOf('#part') + 5, severity: 'error' })
+  await expect.poll(issue).toMatchObject({ from: doc.indexOf('"') + 1, to: doc.indexOf('#part') + 5, severity: 'error' })
+  expect(readArchive(view.state)?.diagnostics.some(item => item.code === 'W48')).toBe(false)
   expect(read().source).toBe(doc)
   view.dispatch({ changes: { from: doc.indexOf('?'), to: doc.indexOf('#part') }, userEvent: 'delete' })
   await expect.poll(read).toMatchObject({ source: doc.replace('?download=1', ''), problem: null })
   expect(readArchive(view.state)?.diagnostics.filter(item => item.code === 'E42')).toEqual([])
+  expect(readArchive(view.state)?.diagnostics.some(item => item.code === 'W48')).toBe(doc.includes('/1?'))
   expect(undo(view)).toBe(true)
   await expect.poll(issue).toMatchObject({ severity: 'error' })
   expect(read().source).toBe(doc)
@@ -372,6 +377,19 @@ it('keeps @ as text until a policy edition is selected without moving adjacent t
   expect(view.state.sliceDoc()).toBe(doc.replace('前后', '前@后'))
 })
 
+it('carries the fragment through @ policy selection and keeps it inside the resulting src', async () => {
+  const { view, doc, read } = mount('<p>前@legal://#范围?说明 后</p>', 'legal')
+  view.focus()
+  view.dispatch({ selection: { anchor: doc.indexOf(' 后') } })
+  startCompletion(view)
+  await choose(view, '甲')
+  expect(view.state.sliceDoc()).toBe(doc.replace('legal://', 'legal://terms/'))
+  await choose(view, '甲')
+  const source = doc.replace('@legal://#范围?说明', '<content-card src="legal-id://12345678901234567890/latest#范围?说明"></content-card>')
+  await expect.poll(read).toMatchObject({ source, problem: null })
+  expect(readArchive(view.state)?.diagnostics.some(issue => issue.code === 'E42')).toBe(false)
+})
+
 it.each([
   ['story-id://', '示例档案', 'story-id://123'],
   ['att-id://', '封面.png', 'att-id://3'],
@@ -453,18 +471,18 @@ it('opens only images after selecting the attachment protocol for a cover', asyn
 })
 
 it.each(['/latest', '/1', '/'])('rejects a story selector %s and lets the author repair it from the root', async (version) => {
-  const { view, read, catalog, doc } = mount(`<content-card src="story-id://123${version}?view=all#章节">图注</content-card>`, 'story')
+  const { view, read, catalog, doc } = mount(`<content-card src="story-id://123${version}#章节">图注</content-card>`, 'story')
   catalog.push({ scheme: 'story', id: '456', name: '示例档案' })
   expect(read()).toMatchObject({ source: doc, problem: { from: doc.indexOf('story-id://') } })
   view.focus()
-  view.dispatch({ selection: { anchor: doc.indexOf('?view') } })
+  view.dispatch({ selection: { anchor: doc.indexOf('#章节') } })
   startCompletion(view)
   await choose(view, '示例档案')
   const expected = doc.replace(`123${version}`, '456')
   await expect.poll(read).toMatchObject({ source: expected, problem: null })
   expect(read().text).toBe(expected)
   activateHover(view, doc.indexOf('story-id://') + 2, 1)
-  await expect.poll(() => view.dom.querySelector('.cm-reference-path')?.textContent).toBe('story://示例档案?view=all#章节')
+  await expect.poll(() => view.dom.querySelector('.cm-reference-path')?.textContent).toBe('story://示例档案#章节')
   expect(undo(view)).toBe(true)
   expect(view.state.sliceDoc()).toBe(doc)
 })
@@ -532,15 +550,36 @@ it('keeps the quoted cover unchanged and rejects a non-image ID', async () => {
   expect(read().source).toBe(doc.replace('att-id://3', 'att-id://2'))
 })
 
-it.each(['latest', '1'])('resolves a typed policy key with /%s even when another title equals the key', async (edition) => {
-  const address = `legal://terms/${edition}`
+it.each(['latest', '1'])('resolves a typed policy key with /%s and a fragment even when another title equals the key', async (edition) => {
+  const address = `legal://terms/${edition}#scope`
   const { view, read, doc, lookup, catalog } = typed(`<link-card src="${address}">详情</link-card>`)
   catalog.push({ scheme: 'legal', id: '333', name: 'terms', key: 'unrelated', version: 1 })
-  const expected = doc.replace(address, `legal-id://12345678901234567890/${edition}`)
+  const expected = doc.replace(address, `legal-id://12345678901234567890/${edition}#scope`)
   await expect.poll(read).toMatchObject({ source: expected, problem: null })
   expect(lookup.mock.calls[0]![0].names).toMatchObject([{ name: 'terms', ... (edition === 'latest' ? { latest: true } : { version: 1 }) }])
   expect(view.state.sliceDoc()).toBe(expected)
   expect(readArchive(view.state)?.diagnostics.some(issue => issue.code === 'W48')).toBe(edition === '1')
+})
+
+it.each(['#范围', '#范围?说明', '?q=1#范围'])('retains %s through both levels when reselecting a policy ID', async (suffix) => {
+  const original = `legal-id://6/2${suffix}`
+  const { view, doc, read } = mount(`<content-card src="${original}">图注</content-card>`)
+  view.focus()
+  view.dispatch({ selection: { anchor: doc.indexOf(suffix) } })
+  startCompletion(view)
+  await choose(view, '甲')
+  const entry = doc.replace(original, `legal://terms/${suffix}`)
+  expect(view.state.sliceDoc()).toBe(entry)
+  expect(view.state.selection.main.head).toBe(entry.indexOf(suffix))
+  await expect.poll(() => currentCompletions(view.state)[0]?.detail).toBe('最新版')
+  await choose(view, '甲')
+  const expected = doc.replace(original, `legal-id://12345678901234567890/latest${suffix}`)
+  await expect.poll(read).toMatchObject({ source: expected, problem: null })
+  expect(readArchive(view.state)?.diagnostics.some(issue => issue.code === 'E42')).toBe(suffix.startsWith('?'))
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(entry)
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(doc)
 })
 
 it.each(['terms', 'terms/', 'terms/2', '甲/latest', 'Terms/1'])('keeps incomplete or unknown policy path %s editable without silently choosing a version', async (path) => {
@@ -602,6 +641,8 @@ it.each([
   ['<link-card src="story-id://8">档案</link-card>', 'story-id://8', 'story://另一篇'],
   ['<content-card src="legal-id://12345678901234567890/1" />', 'legal-id://', 'legal://terms/1'],
   ['<content-card src="legal-id://12345678901234567890/latest" />', 'legal-id://', 'legal://terms/latest'],
+  ['<content-card src="legal-id://12345678901234567890/latest#正文" />', 'legal-id://', 'legal://terms/latest#正文'],
+  ['<link-card src="legal-id://12345678901234567890/1#正文" />', 'legal-id://', 'legal://terms/1#正文'],
   ['---\ntitle: Test\ncover: "att-id://3"\n---\n', 'att-id://3', 'att://封面.png'],
 ])('shows a path only on hover over %s', async (source, id, path) => {
   const { view, doc, read } = mount(source, source.startsWith('---') || id.startsWith('story-id://') ? 'story' : 'legal')

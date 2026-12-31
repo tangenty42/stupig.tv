@@ -27,7 +27,7 @@ test('a folder rename keeps attachment identities; deleting it lists references 
   await content_mutation(page, 'executeWorkspaceCommand', { operation: 'move', scope_id: id, request_id: randomUUID(), parent_id: folder.id, targets: [{ id: file.id, version: file.version }] })
 
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  const saved = '<link-card src="att://docs/e2e-note.txt?download=1#part">label</link-card> <link-card src="att://docs">folder</link-card>'
+  const saved = '<link-card src="att://docs/e2e-note.txt#part">label</link-card> <link-card src="att://docs">folder</link-card>'
   const published_source = html_document(story.title, `<p>${saved}</p>`)
   const stored = (source: string) => source.replace('att://docs/e2e-note.txt', `att-id://${file.id}`).replace('att://docs', `att-id://${folder.id}`)
   const cloud_source = () => content_mutation<DraftResult>(page, 'getDraft', { story_id: id }).then(result => result.snapshot?.source)
@@ -35,10 +35,10 @@ test('a folder rename keeps attachment identities; deleting it lists references 
   await expect.poll(cloud_source, { timeout: draft_timeout }).toBe(stored(published_source))
   await editor.blur()
   const literal = editor.locator('.cm-reference-att').first()
-  const file_address = `att-id://${file.id}?download=1#part`
-  const folder_address = `att-id://${folder.id}?download=1#part`
+  const file_address = `att-id://${file.id}#part`
+  const folder_address = `att-id://${folder.id}#part`
   await expect(literal).toHaveText(file_address)
-  await expect_reference_path(literal, 'att://docs/e2e-note.txt?download=1#part')
+  await expect_reference_path(literal, 'att://docs/e2e-note.txt#part')
   await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
   await literal.click()
   await literal.evaluate((element) => {
@@ -51,7 +51,7 @@ test('a folder rename keeps attachment identities; deleting it lists references 
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(file_address)
   await page.keyboard.insertText(folder_address)
   await expect(literal).toHaveText(folder_address)
-  await expect_reference_path(literal, 'att://docs?download=1#part')
+  await expect_reference_path(literal, 'att://docs#part')
   await page.keyboard.press('Control+z')
   await expect(literal).toHaveText(file_address)
   await page.keyboard.press(process.platform === 'win32' ? 'Control+y' : process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z')
@@ -84,11 +84,11 @@ test('a folder rename keeps attachment identities; deleting it lists references 
     await page.bringToFront()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(literal).toHaveText(file_address)
-    await expect_reference_path(literal, 'att://renamed/e2e-note.txt?download=1#part')
+    await expect_reference_path(literal, 'att://renamed/e2e-note.txt#part')
     expect(await editor_text(page)).toContain('draft survives')
 
     await actor.bringToFront()
-    await expect_reference_path(actor.locator('.cm-reference-att').first(), 'att://renamed/e2e-note.txt?download=1#part')
+    await expect_reference_path(actor.locator('.cm-reference-att').first(), 'att://renamed/e2e-note.txt#part')
     await actor.locator('.folder-row:visible').filter({ hasText: 'renamed' }).first().click({ button: 'right' })
     await actor.getByRole('menuitem', { name: '删除', exact: true }).click()
     const dialog = actor.getByRole('dialog', { name: '空城计？' })

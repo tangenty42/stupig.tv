@@ -3,7 +3,7 @@ import { lintBlockSpacing } from './block-spacing-lint.ts'
 import { lintCardSlots } from './card-slot.ts'
 import { carouselFormatting } from './carousel-format.ts'
 import { archiveHtmlParser, parseArchive, scanFrontMatter } from './core.ts'
-import { parseDisplayReference, parseIdReference } from './id-references.ts'
+import { parseDisplayReference, parseIdReference, referenceQueryIssue } from './id-references.ts'
 import { editorSpacingDiagnostics } from './inline-spacing.ts'
 import { archiveSuppressions, isArchiveWarningSuppressed } from './lint-suppressions.ts'
 import { lintBareParagraphs } from './paragraph-lint.ts'
@@ -119,7 +119,7 @@ export function parseArchiveForEditor(source: string, options: Parameters<typeof
   if (options.kind === 'legal' && /legal(?:-id)?:\/\//iu.test(source)) {
     for (const { destination, value } of referenceOccurrences(source, archive)) {
       const ref = parseIdReference(destination) ?? parseDisplayReference(destination)
-      if (ref?.scheme === 'legal' && ref.version !== undefined) {
+      if (ref?.scheme === 'legal' && ref.version !== undefined && ! referenceQueryIssue(destination)) {
         fixed.push({ ... value, code: 'W48', severity: 'warning', source: 'reference',
           message: `此链接固定指向协议第 ${ref.version} 版，请检查版号是否正确` })
       }

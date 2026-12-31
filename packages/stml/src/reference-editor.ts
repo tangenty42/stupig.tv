@@ -11,6 +11,7 @@ import { parseArchive } from './core.ts'
 import { allowsReferenceKind, coverAccessMessages, coverAccessProblem, crossKindReferenceMessage, formatDisplayReference, formatIdReference, hasLegalVersion, parseDisplayReference, parseIdReference, referenceProtocol, requiresLegalVersion } from './id-references.ts'
 import { referenceLookupNameLimit } from './reference-editor-types.ts'
 import { applyReferenceChanges, encodeReferenceReplacement, referenceOccurrences } from './reference-occurrences.ts'
+import { splitReferenceSuffix } from './urls.ts'
 
 type Status = keyof typeof coverAccessMessages | 'plain' | 'navigation' | 'offline' | 'directory' | 'self' | 'bound' | 'pending' | 'invalid' | 'missing' | 'ambiguous' | 'review' | 'versionRequired' | 'wrongKind'
 interface Binding {
@@ -128,7 +129,7 @@ function matching(target: ReferenceEditorTarget, occurrence: ReferenceOccurrence
     return target.scheme === kind
   if (target.scheme !== 'att')
     return occurrence.tag === 'link-card'
-  if ('name' in requested && occurrence.destination.split(/[?#]/u, 1)[0]!.endsWith('/') && ! target.folder)
+  if ('name' in requested && splitReferenceSuffix(occurrence.destination).path.endsWith('/') && ! target.folder)
     return false
   if (occurrence.tag === 'iframe-card')
     return false
@@ -405,7 +406,7 @@ export function createReferenceEditor(options: { kind: ArchiveKind, scope: () =>
     const run = ++ generation
     // A selected directory is still a query for its children.
     const available = editor.state.field(field).filter(binding => ! binding.detached
-      && (binding.pinned || ! binding.occurrence.destination.split(/[?#]/u, 1)[0]!.endsWith('/') || ! inAddress(editor, binding)))
+      && (binding.pinned || ! splitReferenceSuffix(binding.occurrence.destination).path.endsWith('/') || ! inAddress(editor, binding)))
     const selected = available.filter(binding => binding.status === 'pending' || binding.status === 'offline' || (refresh && binding.status !== 'review' && binding.pinned && binding.id))
     const identities = selected.filter(binding => binding.pinned && binding.id)
     const names = selected.flatMap((binding) => {

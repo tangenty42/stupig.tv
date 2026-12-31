@@ -1,3 +1,5 @@
+import { forbiddenUrlChars, splitReferenceSuffix } from './urls.ts'
+
 interface ArchiveReferenceTarget {
   target: string
   key: string
@@ -52,17 +54,14 @@ export function parseArchiveReference(value: string): ArchiveReference | null {
   if (value.slice(scheme.length, scheme.length + 3) !== '://')
     return null
 
-  const payload = value.slice(scheme.length + 3)
-  const suffixAt = payload.search(/[?#]/)
-  const encoded = suffixAt < 0 ? payload : payload.slice(0, suffixAt)
-  const suffix = suffixAt < 0 ? '' : payload.slice(suffixAt)
-  if (/[\s\p{Cc}\\<>]/u.test(suffix))
+  const { path: encoded, suffix } = splitReferenceSuffix(value.slice(scheme.length + 3))
+  if (forbiddenUrlChars.test(suffix))
     return null
 
   if (scheme === 'legal') {
     const match = legalTarget.exec(encoded)
     const version = match?.[2] === undefined ? undefined : Number(match[2])
-    if (! match || suffix || (version !== undefined && version > 4_294_967_295))
+    if (! match || (version !== undefined && version > 4_294_967_295))
       return null
     return { scheme, target: encoded, key: `legal://${encoded}`, suffix, policyKey: match[1]!, version }
   }

@@ -29,7 +29,8 @@ test('writes safe names literally and preserves reference suffixes exactly', () 
 test('distinguishes current and fixed legal references and keeps them out of native links', () => {
   assert.deepEqual(parseArchiveReference('legal://privacy'), { scheme: 'legal', target: 'privacy', key: 'legal://privacy', suffix: '', policyKey: 'privacy', version: undefined })
   assert.equal(parseArchiveReference('legal://terms/4294967295')?.key, 'legal://terms/4294967295')
-  for (const value of ['legal://Terms', 'legal://terms/0', 'legal://terms/01', 'legal://terms/4294967296', 'legal://terms%2f1', 'legal://terms/1#top', 'content://历史档案'])
+  assert.deepEqual(parseArchiveReference('legal://terms/1#top'), { scheme: 'legal', target: 'terms/1', key: 'legal://terms/1', suffix: '#top', policyKey: 'terms', version: 1 })
+  for (const value of ['legal://Terms', 'legal://terms/0', 'legal://terms/01', 'legal://terms/4294967296', 'legal://terms%2f1', 'legal://terms/1#bad anchor', 'content://历史档案'])
     assert.equal(parseArchiveReference(value), null, value)
 })
 

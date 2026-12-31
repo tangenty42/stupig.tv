@@ -1,6 +1,7 @@
 import type { ArchiveKind } from './front-matter.ts'
 import type { ArchiveReference } from './references.ts'
 import { parseArchiveReference } from './references.ts'
+import { forbiddenUrlChars, splitReferenceSuffix } from './urls.ts'
 
 export type ReferenceKind = ArchiveReference['scheme']
 
@@ -40,7 +41,6 @@ export interface DisplayReference extends Omit<IdReference, 'id'> {
 
 const idValue = /^[1-9]\d{0,19}$/u
 const maxId = '18446744073709551615'
-const unsafeSuffix = /[\s\p{Cc}\\<>]/u
 
 export function validReferenceId(id: string) {
   return idValue.test(id) && (id.length < maxId.length || id <= maxId)
@@ -52,17 +52,16 @@ export function referenceProtocol(value: string) {
 }
 
 export function parseIdReference(value: string): IdReference | null {
-  const match = /^(att|story|legal)-id:\/\/([1-9]\d{0,19})(?:\/([1-9]\d{0,9}|latest))?([?#].*)?$/u.exec(value)
+  const { path, suffix } = splitReferenceSuffix(value)
+  const match = /^(att|story|legal)-id:\/\/([1-9]\d{0,19})(?:\/([1-9]\d{0,9}|latest))?$/u.exec(path)
   if (! match)
     return null
-  const [, kind, id, versionText, suffix = ''] = match
+  const [, kind, id, versionText] = match
   const scheme = kind as ReferenceKind
-  if (! validReferenceId(id!) || unsafeSuffix.test(suffix))
+  if (! validReferenceId(id!) || forbiddenUrlChars.test(suffix))
     return null
   if (scheme !== 'legal')
     return versionText === undefined ? { scheme, id: id!, suffix } : null
-  if (suffix)
-    return null
   if (versionText === 'latest')
     return { scheme, id: id!, latest: true, suffix }
   const version = versionText === undefined ? undefined : Number(versionText)
@@ -103,13 +102,17 @@ export function parseStmlReference(value: string) {
   return parseIdReference(value) ?? parseArchiveReference(value)
 }
 
-/** Keep historical links parseable. Only newly authored attachment URLs disallow queries. */
-export function attachmentQueryIssue(value: string) {
+const referenceNames = { att: '附件', story: '档案', legal: '协议' }
+
+/** Preserve the original suffix for editing and historical reads. Enforce this on authored links. */
+export function referenceQueryIssue(value: string) {
   if (! value.includes('?'))
     return
-  const ref = parseStmlReference(value)
-  if (ref?.scheme === 'att' && ref.suffix.startsWith('?'))
-    return { code: 'E42', message: '附件链接不支持查询参数，请删除问号及参数。可以保留 # 锚点。' } as const
+  // An invalid character inside a parameter shouldn't mask the unsupported query.
+  const { path, suffix } = splitReferenceSuffix(value)
+  const ref = suffix.startsWith('?') && parseStmlReference(path)
+  if (ref)
+    return { code: 'E42', message: `${referenceNames[ref.scheme]}链接不支持查询参数，请删除 ? 及其后的参数。可以保留 # 锚点。` } as const
 }
 
 export function requiresLegalVersion(kind: ArchiveKind) {

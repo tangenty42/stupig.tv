@@ -241,7 +241,7 @@ labels:
     }
   })
 
-  it.each(['', '?view=all#intro'])('resolves unversioned story IDs with suffix "%s" and rejects version selectors', (suffix) => {
+  it.each(['', '#intro', '#intro?view=all'])('resolves unversioned story IDs with suffix "%s" and rejects version selectors', (suffix) => {
     const source = `${title}<link-card src="story-id://123/latest${suffix}">无效</link-card><link-card src="story-id://123${suffix}">档案</link-card><link-card src="story-id://123/2${suffix}">无效</link-card>`
     const result = projectContentHtml(parseArchive(source), {
       canReadPrivate: false,
@@ -252,8 +252,19 @@ labels:
     expect(result?.nodes[2]).toMatchObject({ resource: { status: 'invalid' } })
   })
 
-  it('shows the resolved policy edition while keeping /latest as the destination in previews and published pages', () => {
-    const source = `${title}<content-card src="legal-id://6/latest" /><link-card src="legal-id://6/latest">协议</link-card><content-card src="legal-id://6/2" />`
+  it('keeps historical story references readable without copying authored queries into links', () => {
+    const source = `${title}<link-card src="story-id://123?view=all#intro">档案</link-card><link-card src="story://档案?view=all">旧名</link-card>`
+    const view = projectContentHtml(parseArchive(source, { historicalReferences: true }), {
+      canReadPrivate: false,
+      entryTargets: new Map([['story/123/', { id: '123', key: null, title: '档案' }]]),
+      storyLinks: [{ id: '123', title: '档案' }],
+    })
+    expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', url: '/story/123#intro' } })
+    expect(view?.nodes[1]).toMatchObject({ resource: { status: 'ready', url: '/story/123' } })
+  })
+
+  it('keeps per-link fragments and /latest while showing the resolved policy edition in previews and published pages', () => {
+    const source = `${title}<content-card src="legal-id://6/latest#scope" /><link-card src="legal-id://6/latest#intro?details">协议</link-card><content-card src="legal-id://6/2#旧版" />`
     const document = parseArchive(source, { kind: 'legal' })
     const policy = { current: true, version: 4, effective_at: '2026-12-01T00:00:00Z' }
     const entryTargets = new Map([
@@ -262,9 +273,9 @@ labels:
     ])
     const options = { canReadPrivate: false, entryTargets }
     for (const view of [projectAuthoredContentHtml(document, source, options), projectContentHtml(document, options)]) {
-      expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest', title: '新版', legal: { key: 'terms', version: 4 } } })
-      expect(view?.nodes[1]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest', title: '新版' } })
-      expect(view?.nodes[2]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/2', title: '旧版', legal: { key: 'terms', version: 2 } } })
+      expect(view?.nodes[0]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest#scope', title: '新版', legal: { key: 'terms', version: 4 } } })
+      expect(view?.nodes[1]).toMatchObject({ resource: { status: 'ready', url: '/legal/terms/latest#intro?details', title: '新版' } })
+      expect(view?.nodes[2]).toMatchObject({ resource: { status: 'ready', url: `/legal/terms/2#${encodeURIComponent('旧版')}`, title: '旧版', legal: { key: 'terms', version: 2 } } })
     }
   })
 

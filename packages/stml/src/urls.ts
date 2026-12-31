@@ -1,6 +1,6 @@
 export type ArchiveDestinationKind = 'link' | 'file' | 'image' | 'cover' | 'media'
 
-const forbiddenUrlChars = /[\s\p{Cc}\\<>]/u
+export const forbiddenUrlChars = /[\s\p{Cc}\\<>]/u
 const httpsOnly = ['https://']
 const imageSources = ['https://', 'att://']
 const authoredForms = new Map<string, readonly string[]>([
@@ -24,6 +24,22 @@ export const archiveIframeProviders = [
 
 export function archiveUrlForms(tag: string): readonly string[] {
   return authoredForms.get(tag) ?? httpsOnly
+}
+
+/** A question mark after the first # is part of the fragment. */
+export function splitReferenceSuffix(value: string) {
+  const index = value.search(/[?#]/u)
+  return index < 0 ? { path: value, suffix: '' } : { path: value.slice(0, index), suffix: value.slice(index) }
+}
+
+/** Only the fragment comes from the author. Keep the resolved URL's own query intact. */
+export function withReferenceFragment(value: string, suffix = '') {
+  const hash = suffix.indexOf('#')
+  if (hash < 0)
+    return value
+  const url = new URL(value, 'https://archive.invalid/')
+  url.hash = suffix.slice(hash)
+  return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href
 }
 
 /** Check the author's address before resolving it into a browser URL such as /story/42. */
@@ -56,7 +72,7 @@ export function matchArchiveIframe(value: string) {
   if (forbiddenUrlChars.test(value))
     return null
   // Compare the authored prefix before URL normalization can rewrite it.
-  const [prefix] = value.split(/[?#]/, 1)
+  const { path: prefix } = splitReferenceSuffix(value)
   const provider = archiveIframeProviders.find(entry => entry.srcPrefix === prefix)
   if (! provider)
     return null

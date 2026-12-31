@@ -10,7 +10,7 @@ import mysql from 'mysql2/promise'
 import { initialize_cli_environment } from '../../config/lib/environment.mjs'
 import { load_script, read_migrations } from '../migration/catalog'
 import { prepare_migration_scripts, run_migrations } from '../migration/local'
-import { draft_actor, save_policy_draft } from './draft-actor'
+import { acquire_policy_lease, draft_actor, save_policy_draft } from './draft-actor'
 
 initialize_cli_environment()
 const config = runtime_config()
@@ -62,7 +62,7 @@ try {
     (entry_id,parent_id,name,name_key,file_name,object_key,version,mime_type,file_size) VALUES(?,?,'cover.png','cover.png','cover.png','content/att/isolated-cover','v1','image/png',10)`, [sourceEntry, root])
   const oldStory = storyDocument('有引用的档案', '<p>🐷</p>\n\n<link-card src="story://同名目标?tab=1&amp;view=all#top">固定文案</link-card>')
     .replace('title: 有引用的档案', 'title: 有引用的档案\ncover: "att://cover.png"')
-  const parsedStory = parseArchive(oldStory, { lintFormatting: false })
+  const parsedStory = parseArchive(oldStory, { lintFormatting: false, historicalReferences: true })
   const storyCache = build_stml_version(oldStory, '1', parsedStory)
   await connection.execute(`UPDATE content_versions SET source=?,source_hash=?,ast=?,ast_public=?,metadata=JSON_SET(metadata,'$.cover','cover.png','$.archive',CAST(? AS JSON)) WHERE id=?`,
     [oldStory, storyCache.source_hash, storyCache.ast, storyCache.ast_public, JSON.stringify(parsedStory.meta), sourceRow!.id])
@@ -171,7 +171,7 @@ try {
   assert.equal((await storedDraft()).source, editedDraftSource)
   const correctedBase = { ... privacyBase, revision: corrected.revision }
   const correctedPreview = await policy.preview({ ... correctedBase, source: editedDraftSource, for_publication: true })
-  const published = await policy.publish(actor, { ... correctedBase, publication_hash: correctedPreview.publication_hash!, mode: 'renew',
+  const published = await policy.publish(actor, { ... correctedBase, lease: await acquire_policy_lease(actor, correctedBase.key), publication_hash: correctedPreview.publication_hash!, mode: 'renew',
     reason: '修复旧引用', effective_at: null, submission_id: randomUUID() })
   assert.equal(published.version, 1)
   const [[converted]] = await connection.query<RowDataPacket[]>('SELECT source,source_revision,ast,ast_public FROM content_versions WHERE id=?', [sourceRow!.id])

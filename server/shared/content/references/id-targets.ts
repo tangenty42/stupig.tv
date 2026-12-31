@@ -2,11 +2,11 @@ import type { ArchiveDocument } from '@stupig/stml'
 import type { ArchiveDiagnosticCode } from '@stupig/stml/lint-codes'
 import type { ReferenceOccurrence } from '@stupig/stml/reference-occurrences'
 import type { ContentKind } from '../kinds'
-import { allowsReferenceKind, attachmentQueryIssue, coverAccessProblem, crossKindReferenceMessage, hasLegalVersion, parseIdReference, referenceProtocol, requiresLegalVersion } from '@stupig/stml/id-references'
+import { allowsReferenceKind, coverAccessProblem, crossKindReferenceMessage, hasLegalVersion, parseIdReference, referenceProtocol, referenceQueryIssue, requiresLegalVersion } from '@stupig/stml/id-references'
 import { referenceOccurrences } from '@stupig/stml/reference-occurrences'
 import { attachment_mime_type } from '../attachment-path'
 
-// content_references.destination is a MySQL TEXT column, including any query and fragment.
+// content_references.destination is a MySQL TEXT column, including the fragment.
 const maxDestinationBytes = 65_535
 
 const encoder = new TextEncoder()
@@ -39,13 +39,13 @@ export function collect_id_references(source: string, document: ArchiveDocument,
     const scheme = ref?.scheme ?? referenceProtocol(occurrence.destination.trim())
     if (! strict?.restore && scheme && ! allowsReferenceKind(kind, scheme))
       return reject(occurrence, 'E41', crossKindReferenceMessage(kind))
-    const issue = ! strict?.restore && attachmentQueryIssue(occurrence.destination)
+    const issue = ! strict?.restore && referenceQueryIssue(occurrence.destination)
     if (issue)
       return reject(occurrence, issue.code, issue.message)
     if (! ref || badRanges.has(`${occurrence.value.from}:${occurrence.value.to}`))
       return reject(occurrence, 'E45', '引用须使用有效的稳定 ID，请刷新编辑器后核对引用')
     if (! strict?.restore && encoder.encode(occurrence.destination).length > maxDestinationBytes)
-      return reject(occurrence, 'E45', '引用地址过长，请缩短查询参数或锚点')
+      return reject(occurrence, 'E45', '引用地址过长，请缩短 # 锚点')
     if (occurrence.tag === 'content-card' && ref.scheme !== kind)
       return reject(occurrence, 'E41', `<content-card> 的 src 需要有效的 ${kind}:// 引用`)
     if (requiresLegalVersion(kind) && ref.scheme === 'legal' && ! hasLegalVersion(ref))

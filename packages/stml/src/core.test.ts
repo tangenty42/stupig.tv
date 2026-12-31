@@ -32,15 +32,46 @@ test('reports authored attachment queries at each address, including encoded sep
   assert.equal(parseArchive(source, { historicalReferences: true }).meta?.cover, cover)
 })
 
-test('keeps attachment fragments and unrelated URL queries valid', () => {
+test('rejects queries before the fragment in ID and name links at the authored range', () => {
+  for (const [kind, addresses] of [
+    ['story', ['story-id://3?view=full#part', 'story://档案&#63;q=1', 'story-id://3?', 'story-id://3?q=two words']],
+    ['legal', ['legal-id://6/latest?view=full#part', 'legal-id://6/3&#63;p', 'legal://terms/latest?', 'legal://terms/2?x=1', 'legal-id://6/3?q=two words']],
+  ] as const) {
+    for (const tag of ['content-card', 'link-card']) {
+      const source = prefix + addresses.map(address => `<${tag} src="${address}" />`).join('\n')
+      const issues = parseArchive(source, { kind }).diagnostics.filter(issue => issue.source === 'reference')
+      assert.deepEqual(issues.map(issue => source.slice(issue.from, issue.to)), addresses)
+      for (const issue of issues) {
+        assert.equal(issue.code, 'E42')
+        assert.equal(issue.severity, 'error')
+        assert.match(issue.message, /查询参数.*# 锚点/u)
+      }
+    }
+  }
+})
+
+test('prioritizes the query diagnostic over invalid characters in a parameter, without accepting the URL', () => {
+  const address = 'att-id://3?name=two words#crop'
+  const source = `---\ntitle: 范例\ncover: "${address}"\n---\n<image-card src="${address}" />`
+  const doc = parseArchive(source)
+  const issues = doc.diagnostics.filter(issue => issue.source === 'reference')
+  assert.deepEqual(issues.map(issue => [issue.code, source.slice(issue.from, issue.to)]), [['E42', address], ['E42', address]])
+  assert.equal(doc.meta, null)
+  const image = doc.nodes[0]
+  assert.ok(image?.type === 'element' && image.attrs.src === undefined)
+})
+
+test('keeps fragments, question marks within fragments and unrelated URL queries valid', () => {
   const source = prefix + [
     '<file-card src="att-id://2#part?still-fragment" />',
-    '<link-card src="story-id://3?view=full#part" />',
+    '<link-card src="story-id://3#part?still-fragment" />',
     '<link-card src="https://example.test/?download=1" />',
     '<!-- <file-card src="att-id://4?x=1" /> -->',
     '<p>att-id://4?x=1</p>',
   ].join('\n')
   assert.deepEqual(parseArchive(source).diagnostics.filter(issue => issue.source === 'reference'), [])
+  const policy = `${prefix}<content-card src="legal-id://6/latest#part?x" /><link-card src="legal://terms/3#条款" />`
+  assert.deepEqual(parseArchive(policy, { kind: 'legal' }).diagnostics.filter(issue => issue.source === 'reference'), [])
 })
 
 test('highlights only the address in a quoted cover diagnostic', () => {

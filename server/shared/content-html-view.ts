@@ -1,4 +1,5 @@
 import type { ArchiveDocument, ArchiveElement, ArchiveMeta, ArchiveNode } from '@stupig/stml'
+import type { IdReference } from '@stupig/stml/id-references'
 import type { ReferenceEditorTarget } from '@stupig/stml/reference-editor-types'
 import type { ArchiveDestinationKind } from '@stupig/stml/urls'
 import type { ContentAttachment, ContentStorySummary } from './types/content'
@@ -6,7 +7,7 @@ import { archiveCardTags } from '@stupig/stml'
 import { archiveChildrenInline, createArchiveLayout } from '@stupig/stml/archive-layout'
 import { parseIdReference, referenceProtocol } from '@stupig/stml/id-references'
 import { parseArchiveReference } from '@stupig/stml/references'
-import { archiveAttachmentRoute, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl } from '@stupig/stml/urls'
+import { archiveAttachmentRoute, archiveIframeUrl, authoredArchiveUrl, nativeWebUrl, withReferenceFragment } from '@stupig/stml/urls'
 import { content_name_key } from './content-reference'
 import { attachment_base_name, attachment_name_without_private_suffix, attachment_path_is_private, attachment_privacy, attachment_redaction_path, folder_item_count, is_attachment_folder } from './content/attachment-path'
 import { story_path } from './content/story-path'
@@ -87,26 +88,6 @@ const fallbackOrigin = 'https://archive.invalid'
 const denied = Object.freeze({ status: 'denied' } as const)
 const invalid = Object.freeze({ status: 'invalid' } as const)
 const anchorWrappers = new Set(['carousel', 'good', 'image-card', 'iframe-card', 'link-card'])
-
-function withReferenceSuffix(value: string, suffix: string) {
-  if (! suffix)
-    return value
-  const url = new URL(value, fallbackOrigin)
-  const hash = suffix.indexOf('#')
-  for (const [name, option] of new URLSearchParams(hash < 0 ? suffix : suffix.slice(0, hash))) {
-    if (! url.searchParams.has(name))
-      url.searchParams.append(name, option)
-  }
-  if (hash >= 0)
-    url.hash = suffix.slice(hash)
-  return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href
-}
-
-// The attachment route accepts only the query issued for this viewer and representation.
-function withAttachmentFragment(url: string, suffix: string) {
-  const hash = suffix.indexOf('#')
-  return hash < 0 ? url : withReferenceSuffix(url, suffix.slice(hash))
-}
 
 /** Strip private descendants while retaining the layout facts needed to place placeholders. */
 export function buildPublicContentHtmlBody(document: ArchiveDocument) {
@@ -228,7 +209,7 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
       if ((use === 'image' || use === 'cover') && publicTwin && ! publicTwin.is_image)
         return invalid
       return {
-        status: 'ready', url: withAttachmentFragment(url, suffix), privacy: 'redacted', image: imagePresentation(file.redacted_image ?? publicTwin?.image),
+        status: 'ready', url: withReferenceFragment(url, suffix), privacy: 'redacted', image: imagePresentation(file.redacted_image ?? publicTwin?.image),
         attachmentUrl: url, downloadName: publicTwin?.file_name, title: path ? attachment_base_name(publicTwin?.file_name ?? path) : undefined,
         mime: publicTwin?.mime_type ?? file.mime_type, bytes: publicTwin?.file_size ?? file.file_size,
       }
@@ -239,7 +220,7 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
     if (! url || ((use === 'image' || use === 'cover') && ! file.is_image))
       return invalid
     return {
-      status: 'ready', url: withAttachmentFragment(url, suffix), attachmentUrl: url, downloadName: file.file_name,
+      status: 'ready', url: withReferenceFragment(url, suffix), attachmentUrl: url, downloadName: file.file_name,
       title: attachment_name_without_private_suffix(attachment_base_name(file.file_name)), bytes: file.file_size, mime: file.mime_type,
       privacy: restricted ? 'private' : file.is_redaction ? 'redacted' : undefined, image: imagePresentation(file.image),
     }
@@ -258,12 +239,12 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
     }, kind: folderKind }
   }
 
-  function legalResource(key: string | null, version: number | undefined, target: { title: string, description?: string | null, policy?: ReferenceEditorTarget['policy'] }, card: boolean, latest = false): ContentHtmlResource {
+  function legalResource(key: string | null, { version, latest, suffix }: Pick<IdReference, 'version' | 'latest' | 'suffix'>, target: { title: string, description?: string | null, policy?: ReferenceEditorTarget['policy'] }, card: boolean): ContentHtmlResource {
     const edition = latest ? target.policy?.version : version
     if (! key || (card && ! edition))
       return invalid
     return {
-      status: 'ready', url: `/legal/${key}/${version ?? 'latest'}`, title: target.title,
+      status: 'ready', url: withReferenceFragment(`/legal/${key}/${version ?? 'latest'}`, suffix), title: target.title,
       legal: card && edition ? { key, version: edition, description: target.description, policy: target.policy } : undefined,
     }
   }
@@ -290,7 +271,7 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
       if (stable.scheme === 'legal') {
         if (! target)
           return { resource: pending ? { status: 'pending' } : invalid, kind }
-        return { resource: legalResource(target.key, stable.version, target, kind === 'legal', stable.latest), kind }
+        return { resource: legalResource(target.key, stable, target, kind === 'legal'), kind }
       }
       // Draft SSR can already have the published catalog before CodeMirror resolves IDs.
       const story = storiesById.get(stable.id)
@@ -299,7 +280,7 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
       if (! target && (! pending || kind !== 'story'))
         return { resource: pending ? { status: 'pending' } : invalid, kind }
       return { resource: {
-        status: 'ready', url: withReferenceSuffix(story_path(stable.id), stable.suffix),
+        status: 'ready', url: withReferenceFragment(story_path(stable.id), stable.suffix),
         story: kind === 'story' && story ? storyPresentation(story, cover => webResource(cover, 'cover')) : undefined,
       }, kind }
     }
@@ -313,13 +294,13 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
         const id = story?.id ?? storyLinks.get(key)
         if (use !== 'link' || ! id || (kind === 'story' && ! story))
           return { resource: invalid, kind }
-        const url = withReferenceSuffix(story_path(id), reference.suffix)
+        const url = withReferenceFragment(story_path(id), reference.suffix)
         const resource: ContentHtmlResource = { status: 'ready', url, story: kind === 'story' && story ? storyPresentation(story, cover => webResource(cover, 'cover')) : undefined }
         return { resource, kind }
       }
       if (reference.scheme === 'legal') {
         const target = legal.get(reference.version === undefined ? reference.policyKey : reference.target)
-        return { resource: use === 'link' && target ? legalResource(reference.policyKey, reference.version, target, kind === 'legal') : invalid, kind }
+        return { resource: use === 'link' && target ? legalResource(reference.policyKey, reference, target, kind === 'legal') : invalid, kind }
       }
       const file = byPath.get(content_name_key(reference.target))
       if (file)

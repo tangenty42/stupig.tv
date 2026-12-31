@@ -7,7 +7,7 @@ import { parser } from '@lezer/html'
 import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { lintCardSpacing } from './card-spacing.ts'
 import { frontMatterAddressRange, frontMatterKeys, frontMatterValueRange, splitFrontMatter } from './front-matter.ts'
-import { allowsReferenceKind, attachmentQueryIssue, crossKindReferenceMessage, parseStmlReference, referenceProtocol } from './id-references.ts'
+import { allowsReferenceKind, crossKindReferenceMessage, parseStmlReference, referenceProtocol, referenceQueryIssue } from './id-references.ts'
 import { archiveLintSeverity } from './lint-codes.ts'
 import { normalizePreLayout } from './pre-layout.ts'
 import { lintProseSpacing } from './prose-spacing.ts'
@@ -18,7 +18,7 @@ import { sourceIndentation } from './source-indent.ts'
 import { lintTableSpans, tableSpanValueWarning } from './table-spans.ts'
 import { archiveFlowWrappers, lintTagLayout } from './tag-layout.ts'
 import { collectTagRecovery } from './tag-recovery.ts'
-import { archiveIframeUrl, nativeWebUrl } from './urls.ts'
+import { archiveIframeUrl, nativeWebUrl, splitReferenceSuffix } from './urls.ts'
 
 export type { ArchiveKind, FrontMatter, FrontMatterBoundary, FrontMatterField, FrontMatterScalar } from './front-matter.ts'
 export { scanFrontMatter, splitFrontMatter } from './front-matter.ts'
@@ -227,18 +227,21 @@ function validEventTime(value: string) {
   return parts.length === 2 && start && end && start.hasDay === end.hasDay && start.value <= end.value
 }
 
-function referenceIssue(value: string, tag: string, attribute: string, { checkReference, historicalReferences }: ArchiveParseOptions) {
-  const issue = ! historicalReferences && attachmentQueryIssue(value)
-  if (issue)
-    return issue
-  if (! checkReference)
-    return undefined
+function checkReferenceUrl(value: string, use: UrlUse, tag: string, attribute: string, { checkReference, historicalReferences }: ArchiveParseOptions) {
+  const valid = isArchiveUrl(value, use)
+  const query = ! historicalReferences && referenceQueryIssue(value)
+  if (query && (valid || isArchiveUrl(splitReferenceSuffix(value).path, use)))
+    return { valid, issue: query }
+  if (! valid || ! checkReference)
+    return { valid }
   const reference = parseArchiveReference(value)
   if (reference && checkReference(reference, { tag, attribute }) === false) {
-    return reference.scheme === 'att'
+    const issue = reference.scheme === 'att'
       ? { code: 'W05', message: '附件引用无法解析' } as const
       : { code: 'W06', message: '内容引用无法解析' } as const
+    return { valid, issue }
   }
+  return { valid }
 }
 
 function readStoryMeta(reader: MetadataReader, options: ArchiveParseOptions): ArchiveMeta | null {
@@ -253,16 +256,16 @@ function readStoryMeta(reader: MetadataReader, options: ArchiveParseOptions): Ar
   const field = fields.get('cover')
   const value = text('cover')
   if (field && value) {
-    let issue: { code: ArchiveDiagnosticCode, message: string } | undefined
-    if (/^!\[/.test(value) || ! isArchiveUrl(value, 'media')) {
+    const checked = checkReferenceUrl(value, 'media', 'front-matter', 'cover', options)
+    let issue: { code: ArchiveDiagnosticCode, message: string } | undefined = checked.issue
+    if (checked.valid && ! /^!\[/.test(value)) {
+      cover = value
+    }
+    else if (! issue) {
       if (referenceProtocol(value))
         issue = { code: 'SW03', message: '封面请填写一条有效的图片链接' }
       else
         report(frontMatterAddressRange(field), 'SE08', '封面请填写一条图片链接')
-    }
-    else {
-      cover = value
-      issue = referenceIssue(cover, 'front-matter', 'cover', options)
     }
     if (issue) {
       diagnostics.push({ ... frontMatterAddressRange(field), ... (field.blockContent ? { suppressionFrom: field.valueFrom } : {}),
@@ -473,8 +476,9 @@ export function parseArchive(source: string, options: ArchiveParseOptions = {}):
       const rawValue = valueNode ? raw(valueNode) : ''
       const quote = quoted && /^['"]/.test(rawValue) ? 1 : 0
       const closedQuote = quote && rawValue.length >= 2 && rawValue[0] === rawValue.at(- 1) ? 1 : 0
-      const valueFrom = valueNode ? valueNode.from + offset + quote : undefined
-      const valueTo = valueNode ? valueNode.to + offset - closedQuote : undefined
+      const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
+      const valueFrom = valueNode ? range.from + offset : undefined
+      const valueTo = valueNode ? range.to + offset : undefined
       attributes.push({ ... position(item), name, valueFrom, valueTo })
 
       if (! spec)
@@ -503,30 +507,39 @@ export function parseArchive(source: string, options: ArchiveParseOptions = {}):
       }
       const value = decodeHTMLAttribute(rawValue.slice(quote, rawValue.length - closedQuote))
       if (tag === 'blockquote' && name === 'var' && ! isArchiveQuoteVariant(value)) {
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
         report(range, 'SE18', `<blockquote> 的 var 只能是 ${archiveQuoteVariants.join('、')}`, 'schema')
         continue
       }
       const use = urlUse(tag, name, options.kind)
+      if (! use || (tag === 'a' && name === 'href' && value === '')) {
+        attrs[name] = value
+        continue
+      }
       const cardSource = name === 'src' && archiveCardTags.has(tag)
       if (cardSource && tag === 'link-card' && ! options.historicalReferences) {
         const scheme = referenceProtocol(value.trim())
         const kind = options.kind ?? 'story'
         if (scheme && ! allowsReferenceKind(kind, scheme)) {
-          const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
           report(range, 'E41', crossKindReferenceMessage(kind), 'reference')
           continue
         }
       }
-      if (use && ! (tag === 'a' && name === 'href' && value === '') && ! isArchiveUrl(value, use, cardSource)) {
+      const { valid, issue } = cardSource
+        ? checkReferenceUrl(value, use, tag, name, options)
+        : { valid: isArchiveUrl(value, use, false), issue: undefined }
+      if (issue) {
+        report(range, issue.code, issue.message, 'reference')
+      }
+      else if (! valid) {
         const trimmed = value.trim()
         const protocol = referenceProtocol(trimmed)
         const allowedForm = protocol || (use === 'iframe-card' && (! trimmed || /^https?:/i.test(trimmed)))
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
         if (protocol && ! cardSource)
           report(range, 'W07', `<${tag}> 的 ${name} 需要普通网址，${protocol}:// 引用请写在卡片的 src 中`, 'reference')
         else if ((use === 'story' || use === 'link') && trimmed.startsWith('story-id://'))
-          report(range, 'W07', '档案引用应写为 story-id://编号，查询参数和锚点紧跟编号', 'reference')
+          report(range, 'W07', '档案引用应写为 story-id://编号，末尾可加 # 锚点', 'reference')
+        else if ((use === 'legal' || use === 'link') && protocol === 'legal')
+          report(range, 'W07', '协议引用应写为 legal-id://编号/latest 或 legal-id://编号/版号，末尾可加 # 锚点', 'reference')
         else if (use === 'attachment')
           report(range, allowedForm ? 'W08' : 'E42', `属性 ${name} 需要有效的附件链接`, 'reference')
         else if (use === 'story' || use === 'legal')
@@ -535,14 +548,9 @@ export function parseArchive(source: string, options: ArchiveParseOptions = {}):
           report(range, allowedForm ? 'SW04' : 'SE17', `请在 ${name} 中填写受支持的嵌入地址`, 'reference')
         else
           report(range, allowedForm ? 'W07' : 'E41', `属性 ${name} 需要有效的链接`, 'reference')
-        continue
       }
-      const issue = cardSource && referenceIssue(value, tag, name, options)
-      if (issue) {
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
-        report(range, issue.code, issue.message, 'reference')
-      }
-      attrs[name] = value
+      if (valid)
+        attrs[name] = value
     }
     if (requiredSources.has(tag) && ! seen.has('src'))
       report(open, 'E40', `<${tag}> 需要 src 属性`, 'reference')

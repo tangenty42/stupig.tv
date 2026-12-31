@@ -97,8 +97,11 @@ test('discard restores the published ID after target deletion and allows further
   await expect(reference).toHaveClass(/cm-reference-issue/)
   await expect(reference).toHaveText(`story-id://${target.id}`)
   await editor.press('Control+End')
-  const extra = '\n\n<p>修改无关段落</p>'
+  // The published source already ends in a newline. Type into that empty line.
+  expect(original.endsWith('\n')).toBe(true)
+  const extra = '<p>修改无关段落</p>'
   await page.keyboard.insertText(extra)
+  await expect(editor.locator('.cm-line').last()).toHaveText(extra)
   await expect.poll(async () => (await read_draft()).source).toBe(original + extra)
   await expect(publish).toBeDisabled()
   await place_editor_caret(reference, 'story-id://')
