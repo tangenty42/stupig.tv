@@ -54,6 +54,13 @@ async function expect_run_layout(page: Page, columns: 1 | 2) {
   await expect(main.locator('details, summary')).toHaveCount(0)
 }
 
+async function expect_settled_height(container: Locator) {
+  await expect.poll(() => container.evaluate(el =>
+    ! el.hasAttribute('data-height-animating')
+    && Math.abs(el.getBoundingClientRect().height - el.firstElementChild!.getBoundingClientRect().height) < 1,
+  )).toBe(true)
+}
+
 function observe_height(container: Locator) {
   return container.evaluateHandle((el) => {
     const events: string[] = []
@@ -245,7 +252,7 @@ test('the console combines runtime status, keeps legacy links and loads storage 
     const results_height = list.locator(':scope > .my-height-transition')
     await expect(results_height.getByRole('list', { name: '用户卡片' })).toBeVisible()
     for (const container of [controls_height, results_height])
-      await expect.poll(() => container.evaluate(el => Math.abs(el.getBoundingClientRect().height - el.firstElementChild!.getBoundingClientRect().height))).toBeLessThan(1)
+      await expect_settled_height(container)
     const before = await controls_height.evaluate(el => el.getBoundingClientRect().height)
     expect(await results_height.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(0)
     const previous_update = await time.getAttribute('datetime')
@@ -257,6 +264,8 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       await expect.poll(() => events.jsonValue()).toEqual(expect.arrayContaining(['transitionrun', 'transitionend']))
       await events.dispose()
     }
+    // A transitionend can belong to the loading state, before the empty state resizes the controls again.
+    await expect_settled_height(controls_height)
     expect(Math.abs(await controls_height.evaluate(el => el.getBoundingClientRect().height) - before)).toBeGreaterThan(1)
     await expect(results_height).toHaveCSS('height', '0px')
     await expect(time).not.toHaveAttribute('datetime', previous_update!)
@@ -310,6 +319,80 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       await reader_context.close()
     }
   })
+})
+
+test('masks other phones in both SSR payloads and marks phone filters before execution', async ({ page }) => {
+  await login(page)
+  await page.setViewportSize({ width: 320, height: 812 })
+  const sensitive: string[] = []
+  page.on('request', (request) => {
+    if (/admin\.(?:viewPhone|filterUsersByPhone)/.test(request.url()))
+      sensitive.push(request.method())
+  })
+  const list = await page.goto('/admin')
+  expect(await list!.text()).not.toContain('10000000001')
+  await ready(page)
+  const card = page.getByRole('listitem').filter({ has: page.getByText('user', { exact: true }) })
+  await expect(card).toContainText('100****0001')
+  const masked_phone = '100****0001（受审计）'
+  const card_phone = card.getByRole('button', { name: masked_phone })
+  await expect(card_phone).toBeVisible()
+  await expect(card_phone).toHaveClass(/\blink\b/)
+  await expect(card_phone.locator('.link')).toHaveCount(0)
+  const input = page.getByRole('combobox', { name: '筛选条件或管理命令' })
+  await input.fill('id > 0 ORDER BY u.PHONE')
+  await expect(page.getByRole('button', { name: '执行筛选或命令（受审计）' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  const profile = await page.goto('/u/2')
+  expect(await profile!.text()).not.toContain('10000000001')
+  await ready(page)
+  const profile_phone = page.getByRole('button', { name: masked_phone })
+  await expect(profile_phone).toBeVisible()
+  await expect(profile_phone).toHaveText(masked_phone)
+  await expect(profile_phone.locator('.link')).toHaveCount(0)
+  expect(sensitive).toEqual([])
+  const pending = Promise.withResolvers<void>()
+  await page.route(/admin\.viewPhone/, async (route) => {
+    await pending.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    await profile_phone.click()
+    const loading = page.getByRole('button', { name: '正在加载手机号' })
+    await expect(loading).toBeDisabled()
+    await expect(loading.locator('.iconify')).toBeVisible()
+    await expect(loading.locator('.iconify')).toHaveCSS('animation-name', 'spin')
+  }
+  finally {
+    pending.resolve()
+  }
+  await expect(page.getByText('10000000001', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '10000000001', exact: true }).click()
+  await expect(profile_phone).toBeVisible()
+  await page.goto('/admin')
+  await ready(page)
+  await input.fill('phone = \'10000000001\'')
+  const [search] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('admin.filterUsersByPhone')),
+    page.getByRole('button', { name: '执行筛选或命令（受审计）' }).click(),
+  ])
+  expect(search.ok()).toBe(true)
+  expect(search.url()).not.toContain('10000000001')
+  expect(await search.text()).not.toContain('10000000001')
+  await expect(card).toContainText('100****0001')
+  await expect(page.getByRole('button', { name: '刷新（受审计）', exact: true })).toBeVisible()
+  await card_phone.click()
+  await expect(card).toContainText('10000000001')
+  expect(sensitive).toEqual(['POST', 'POST', 'POST'])
+  const audit = await page.request.post('/api/trpc/admin.actions.list', { data: { scope: 'audit', action: ['phone_filter', 'phone_view'], limit: 3 } })
+  expect(audit.ok()).toBe(true)
+  const { result } = await audit.json()
+  expect(result.data.items).toMatchObject([
+    { action: 'phone_view', target_user_id: '2' },
+    { action: 'phone_filter', match_count: '1' },
+    { action: 'phone_view', target_user_id: '2' },
+  ])
+  expect(JSON.stringify(result.data)).not.toContain('10000000001')
 })
 
 test('an administrator can grant, edit and remove a verification note', async ({ page }) => {
@@ -766,6 +849,8 @@ test('follows a typed operation ID from an audit and returns to the same narrow 
   await page.goto('/admin?view=actions')
   await ready(page)
   const operation = page.getByLabel('操作编号', { exact: true })
+  const submit = page.getByRole('button', { name: '查询', exact: true })
+  await expect(submit).toBeEnabled()
   await operation.fill(`AUD #${audit.id}`)
   await operation.press('Enter')
   await expect(page.getByText(/编号类型不匹配/)).toBeVisible()
@@ -777,7 +862,7 @@ test('follows a typed operation ID from an audit and returns to the same narrow 
   await page.getByLabel('记录类型', { exact: true }).getByText('受审计查阅记录', { exact: true }).click()
   const number = page.getByLabel('审计编号', { exact: true })
   await expect(number).toHaveValue('')
-  await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled()
+  await expect(submit).toBeEnabled()
   await number.fill(`AUD #${audit.id}`)
   await number.press('Enter')
   const table = page.getByRole('table', { name: '受审计查阅记录' })

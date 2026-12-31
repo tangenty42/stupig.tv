@@ -8,14 +8,17 @@ import { get_error_status } from '~/composables/useApi'
 type UserListSnapshot = { result: AdminUserList, received_at: number } | { result: null, received_at: null }
 
 /** Paged user list for the admin console, polled for presence-derived fields. */
-export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>, filter: Ref<string> }, on_data: (value: AdminUserList | null) => void) {
+export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>, filter: Ref<string>, audited?: Ref<boolean> }, on_data: (value: AdminUserList | null) => void) {
   const { admin } = useApi()
+  const { error: toast_error } = useMyToast()
+  let generation = 0
   // Transfer the server's snapshot once. Overlapping client views must never share their results.
   const initial = useSyncedState<UserListSnapshot | null>('admin-users-snapshot', () => null)
   const list = import.meta.server ? initial : useSyncedState(ref(useNuxtApp().isHydrating ? initial.value : null))
   if (import.meta.client) {
     initial.value = null
     onBeforeUnmount(() => {
+      generation ++
       list.value = null
     })
   }
@@ -24,7 +27,7 @@ export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>
   const loading = ref(false)
   const failed = ref(list.value?.result === null)
   const access_denied = ref(false)
-  const snapshot = () => ({ page: query.page.value, page_size: query.page_size.value, filter: query.filter.value })
+  const snapshot = () => ({ page: query.page.value, page_size: query.page_size.value, filter: query.filter.value, audited: !! query.audited?.value })
   // Applied together so a page and page-size change start one request, not two.
   const params = ref(snapshot())
   let refresh: () => Promise<void> = async () => {}
@@ -39,25 +42,15 @@ export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>
     loading,
     {
       share: false,
-      fetch_without_resource: true,
       refresh_policy: 'latest',
-      query_key: computed(() => `admin-users:${JSON.stringify(params.value)}`),
+      // Detach the polling query entirely during a phone search, including during identity refreshes.
+      query_key: computed(() => params.value.audited ? null : `admin-users:${JSON.stringify(params.value)}`),
       polling_interval: settings.app.admin.pollIntervalSeconds * 1000,
       on_data: (value) => {
         failed.value = false
         on_data(value?.result ?? null)
       },
-      on_error: (error) => {
-        failed.value = true
-        const status = get_error_status(error)
-        if (status === 401 || status === 403) {
-          discard_list()
-          access_denied.value = true
-        }
-        else {
-          list.value ??= { result: null, received_at: null }
-        }
-      },
+      on_error: report_failure,
       default_error_toast: error => ! [401, 403].includes(get_error_status(error) ?? 0),
     },
   ).then((synced) => {
@@ -69,16 +62,53 @@ export function useAdminUsers(query: { page: Ref<number>, page_size: Ref<number>
     on_data(null)
   }
 
+  function report_failure(error: unknown) {
+    failed.value = true
+    const status = get_error_status(error)
+    if (status === 401 || status === 403) {
+      discard_list()
+      access_denied.value = true
+    }
+    else {
+      list.value ??= { result: null, received_at: null }
+    }
+  }
+
+  async function read_by_phone({ page, page_size, filter }: ReturnType<typeof snapshot>, request: number) {
+    loading.value = true
+    try {
+      const result = await admin.filter_users_by_phone({ page, page_size, filter })
+      if (request !== generation)
+        return
+      list.value = { result, received_at: Date.now() }
+      failed.value = false
+      on_data(result)
+    }
+    catch (error) {
+      if (request !== generation)
+        return
+      report_failure(error)
+      if (! access_denied.value)
+        toast_error(error)
+    }
+    finally {
+      if (request === generation)
+        loading.value = false
+    }
+  }
+
   /** Load the current page and filter; a changed query replaces the list, an unchanged one is refreshed. */
   function reload() {
     const next = snapshot()
+    const request = ++ generation
     if (JSON.stringify(next) !== JSON.stringify(params.value)) {
       discard_list()
       failed.value = false
       params.value = next
-      return Promise.resolve()
+      if (! next.audited)
+        return Promise.resolve()
     }
-    return refresh()
+    return next.audited ? read_by_phone(next, request) : refresh()
   }
 
   async function run(command: AdminUserCommand, id: number, verified_note?: string | null) {

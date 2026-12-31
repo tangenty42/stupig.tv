@@ -1,8 +1,9 @@
 <template>
   <div class="space-y-8 sm:space-y-12">
-    <slot name="header" :updated_at="updated_at" />
+    <slot name="header" :updated_at="updated_at" :manual="audited_filter" />
     <MyAdminSectionCard title="命令">
       <MyAdminCmdBar
+        :key="`${auth_user?.id}:${can_manage}`"
         :selected_ids="selected_ids"
         :can_manage="can_manage"
         @execute-filter="apply_filter"
@@ -15,7 +16,7 @@
         <MyBadge outlined :type="active_filter ? 'warning' : 'info'" class="max-w-full gap-2">
           <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="font-medium">筛选条件</span>
-            <span class="ms-2 font-mono">{{ active_filter || '全部用户，按 UID 倒序' }}</span>
+            <span class="ms-2 font-mono">{{ audited_filter ? '涉及手机号（受审计）' : active_filter || '全部用户，按 UID 倒序' }}</span>
           </span>
           <Button
             v-if="active_filter"
@@ -37,7 +38,7 @@
             </Button>
           </Transition>
           <Button
-            severity="secondary" outlined :disabled="users_loading" label="刷新" size="small"
+            severity="secondary" outlined :disabled="users_loading" :label="audited_filter ? '刷新（受审计）' : '刷新'" size="small"
             class="whitespace-nowrap !border-slate-300 !font-medium !text-slate-700 dark:!border-slate-600 dark:!text-slate-300" @click="reload_users()"
           >
             <template #icon>
@@ -78,6 +79,9 @@
         </div>
       </div>
 
+      <p v-if="audited_filter" class="mt-3 text-xs text-slate-500 dark:text-slate-400">
+        已暂停自动刷新。翻页和更改每页条数也会留下查阅记录。管理用户后请手动刷新。
+      </p>
       <Paginator
         aria-label="用户列表分页"
         class="mt-3"
@@ -263,11 +267,12 @@ const permission_options = PERMISSIONS.map(item => ({
 }))
 
 const active_filter = ref('')
+const audited_filter = ref(false)
 const page = ref(1)
 const page_size = ref(rows_per_page_options[0]!)
 
 const selected_ids = ref(new Set<number>())
-const users_query = useAdminUsers({ page, page_size, filter: active_filter }, (result) => {
+const users_query = useAdminUsers({ page, page_size, filter: active_filter, audited: audited_filter }, (result) => {
   if (result)
     reconcile_targets(result.users)
   else
@@ -322,8 +327,11 @@ function reset_permission_dialog() {
 }
 
 watch([() => auth_user.value?.id, can_manage], ([id, allowed], [previous_id]) => {
-  if (! allowed || id !== previous_id)
+  if (! allowed || id !== previous_id) {
     reset_management()
+    if (audited_filter.value)
+      clear_filter()
+  }
 }, { flush: 'sync' })
 watch(users_query.access_denied, (denied) => {
   if (denied)
@@ -402,16 +410,15 @@ function reload_users() {
   return users_query.refresh()
 }
 
-function apply_filter(filter: string) {
+function apply_filter(filter: string, audited = false) {
+  audited_filter.value = audited
   active_filter.value = filter.trim()
   page.value = 1
   void reload_users()
 }
 
 function clear_filter() {
-  active_filter.value = ''
-  page.value = 1
-  void reload_users()
+  apply_filter('')
 }
 
 function change_page(event: { first: number, rows: number }) {
@@ -499,13 +506,15 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
     if (stopped)
       error(stopped.error)
     if (rejected.size || stopped) {
-      await reload_users()
+      if (! audited_filter.value)
+        await reload_users()
       return false
     }
 
     ok(() => render_user_toast_line(`${success_map[command]}：`, username, ids.length > 1 ? `等，共 ${ids.length} 名用户` : ''))
     clear_selection()
-    await reload_users()
+    if (! audited_filter.value)
+      await reload_users()
     return current()
   }
   catch (ex) {
@@ -659,7 +668,8 @@ async function submit_permissions() {
     const username = target.username || `#${target.id}`
     ok(() => render_user_toast_line('已更新', username, '的权限'))
     reset_permission_dialog()
-    await reload_users()
+    if (! audited_filter.value)
+      await reload_users()
   }
   catch (ex) {
     if (permission_target.value === target && get_error_status(ex) !== 401)

@@ -107,10 +107,10 @@ describe('profile visibility', () => {
   it.each([
     ['a visitor', null, null, false, false],
     ['another user', viewer({}), null, false, false],
-    ['a console reader', viewer({ permissions: [{ field: 'admin_access', level: 'readonly' }] }), row.phone, true, false],
+    ['a console reader', viewer({ permissions: [{ field: 'admin_access', level: 'readonly' }] }), '138****8001', true, false],
     ['a stored full console grant', viewer({ permissions: [{ field: 'admin_access', level: 'full' }] }), null, false, false],
     ['the owner', viewer({ id: 7 }), row.phone, true, true],
-    ['an administrator', viewer({ is_admin: true }), row.phone, true, true],
+    ['an administrator', viewer({ is_admin: true }), '138****8001', true, true],
   ])('shows sensitive fields to %s as permitted', (_name, auth_user, phone, sensitive_readable, editable) => {
     expect(format_profile_row(auth_user, row, row.id)).toMatchObject({ phone, sensitive_readable, editable })
   })

@@ -107,6 +107,12 @@
                 </MyBadge>
               </div>
             </template>
+            <MyAccountAuditedPhone
+              v-else-if="item.key === 'phone' && is_operating_other && profile.phone"
+              :target-id="profile.id"
+              :masked="profile.phone"
+              :can-view="profile.editable"
+            />
             <span v-else class="break-all mr-2">{{ item.value ?? '-' }}</span>
           </div>
         </div>

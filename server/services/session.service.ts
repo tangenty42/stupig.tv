@@ -5,8 +5,8 @@ import { runtime_config } from '@config/loader'
 import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { get_client_ip } from '@server/lib/session'
+import { transaction } from '@server/lib/transaction'
 import { ua_label } from '@server/lib/ua'
-import { account_transaction } from '@server/services/account-transaction'
 import { require_live_session } from '@server/services/session-authorization'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
@@ -78,7 +78,7 @@ export async function create_login_session(
   device: DeviceContext,
   verified: LoginProof,
 ) {
-  return account_transaction(async (connection) => {
+  return transaction(async (connection) => {
     // 密码和短信验证不占用锁。与封禁、强退共用同一行锁，等锁后再核对登录凭据。
     const [[user]] = await connection.execute<LoginAccount[]>(
       `SELECT id, username, phone, password_hash, avatar_file, avatar_version, is_verified, is_admin, is_banned, permissions
@@ -186,7 +186,7 @@ export async function refresh_login_session(params: {
   last_seen_ip: string | null
 }) {
   const { session_id, presented_generation_id, next, last_seen_ip } = params
-  return account_transaction(async (connection) => {
+  return transaction(async (connection) => {
     await require_live_session(connection, session_id, presented_generation_id, 'update')
     const [updated] = await connection.execute<ResultSetHeader>(
       `UPDATE user_login_sessions
@@ -315,7 +315,7 @@ export async function logout_session(id: number, connection: PoolConnection | ty
 }
 
 export function logout_current_session(id: number, generation_id: number | undefined) {
-  return account_transaction(async (connection) => {
+  return transaction(async (connection) => {
     await require_live_session(connection, id, generation_id, 'update')
     await logout_session(id, connection)
   })

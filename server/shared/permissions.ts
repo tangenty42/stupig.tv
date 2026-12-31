@@ -22,8 +22,8 @@ export const PERMISSIONS = [
     name: '控制台',
     unassigned_description: '无权访问控制台、不能以管理员身份访问用户主页',
     levels: [
-      { level: 'readonly', name: '只读', description: '可查看用户列表、普通操作日志、运行状态及存储异常明细，也可读取用户主页私密信息' },
-      { level: 'full', name: '完全', description: '可管理用户；管理员特有', grantable: false },
+      { level: 'readonly', name: '只读', description: '可查看用户列表、遮盖后的手机号、普通操作日志、运行状态及存储异常明细' },
+      { level: 'full', name: '完全', description: '可管理用户，查看完整手机号、按手机号筛选或排序均受审计。管理员特有', grantable: false },
     ],
   },
   {

@@ -23,9 +23,9 @@ function envelope(value: unknown) {
 }
 const select_envelope = envelope(parser.astify('SELECT id FROM users', { database: 'MySQL' }))
 
-/** Every caller of the user list holds 『控制台·只读』 or above, which also reads phone numbers. */
+/** 仅管理员能用原始号码筛选或排序，包括间接比较。 */
 export function admin_filter_fields(viewer: AuthUser) {
-  return ADMIN_FILTER_FIELDS.filter(field => field !== 'phone' || has_permission(viewer, 'admin_access', 'readonly'))
+  return ADMIN_FILTER_FIELDS.filter(field => field !== 'phone' || has_permission(viewer, 'admin_access', 'full'))
 }
 
 /** Compile only approved AST nodes; no source SQL or literal is forwarded to MySQL. */
@@ -34,8 +34,9 @@ export function compile_admin_filter(viewer: AuthUser, source = '') {
   if (source.length > 4096)
     return invalid_filter()
   const params: SqlValue[] = []
+  let uses_phone = false
   if (! source.trim())
-    return { where: '1=1', order_by: 'u.id DESC', params }
+    return { where: '1=1', order_by: 'u.id DESC', params, uses_phone }
   let parsed: unknown
   try {
     parsed = parser.astify(`SELECT id FROM users WHERE ${source}`, { database: 'MySQL' })
@@ -55,7 +56,10 @@ export function compile_admin_filter(viewer: AuthUser, source = '') {
       || (node.table != null && ! ['users', 'u'].includes(String(node.table).toLowerCase()))) {
       return invalid_filter()
     }
-    return `u.${node.column.toLowerCase()}`
+    const field = node.column.toLowerCase()
+    if (field === 'phone')
+      uses_phone = true
+    return `u.${field}`
   }
   const bind = (value: SqlValue) => {
     params.push(value)
@@ -134,5 +138,5 @@ export function compile_admin_filter(viewer: AuthUser, source = '') {
   })
   if (! order_by.some(value => value.startsWith('u.id ')))
     order_by.push('u.id DESC')
-  return { where, order_by: order_by.join(', '), params }
+  return { where, order_by: order_by.join(', '), params, uses_phone }
 }

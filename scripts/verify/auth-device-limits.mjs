@@ -420,6 +420,17 @@ async function verify() {
         assert.equal(Object.hasOwn(redacted, key), false)
       assert.equal((await conn.query(`SELECT COUNT(*) n FROM action_log_subjects s JOIN action_logs l ON l.id=s.action_log_id WHERE l.target_user_id IS NOT NULL`))[0][0].n, 0)
       const violation = { code: 'ER_CHECK_CONSTRAINT_VIOLATED' }
+      await audit_user_query(12, '34', 'phone_view')
+      await audit_user_query(12, '12', 'phone_view')
+      await audit_user_query(12, null, 'phone_filter', 0)
+      await assert.rejects(audit_user_query(12, null, 'phone_view'), violation)
+      await assert.rejects(audit_user_query(12, '34', 'phone_view', 1), violation)
+      await assert.rejects(audit_user_query(12, '34', 'phone_filter', 1), violation)
+      await assert.rejects(audit_user_query(12, null, 'phone_filter'), violation)
+      const phoneReads = await list_actions({ scope: 'audit', action: ['phone_view', 'phone_filter'], limit: 5 }, viewer)
+      assert.deepEqual(phoneReads.items.map(row => [row.action, row.target_user_id, row.match_count]), [
+        ['phone_filter', null, '0'], ['phone_view', '12', null], ['phone_view', '34', null],
+      ])
       await audit_user_query(12, '34', 'session_query')
       config.app.actionRetention.accessAuditHours = 'forever'
       await audit_user_query(12, '34', 'session_query')

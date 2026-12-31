@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { test as base, expect } from '@playwright/test'
-import { story_draft_format } from '@shared/content-draft'
+import { draft_source_format } from '@shared/content-draft'
 import { settings } from '@shared/settings'
 import { stringify } from 'yaml'
 
@@ -54,7 +54,33 @@ export const test = base.extend({
   },
 })
 
+async function interrupted_bootstrap(page: Page) {
+  // Include independent visitor contexts. Ignore messages from earlier documents.
+  const scripts = new URL('/_nuxt/', page.url()).href
+  const messages = await page.consoleMessages({ filter: 'since-navigation' })
+  const interrupted = messages.some(message => message.type() === 'error' && message.text().endsWith('net::ERR_NETWORK_CHANGED')
+    && message.location().url.startsWith(scripts) && message.location().url.endsWith('.js'))
+  if (! interrupted)
+    return false
+  const started = await page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+    const state = window as Window & { __STUPIG_E2E_READY__?: () => boolean }
+    return navigation?.responseStatus === 200 && ! state.__STUPIG_E2E_READY__?.() ? performance.timeOrigin : null
+  })
+  if (started === null)
+    return false
+  // Do not replay a page that has already sent a write, including a form navigation.
+  const requests = await page.requests()
+  return ! requests.some(request => request.method() !== 'GET' && request.timing().startTime >= started)
+}
+
 async function wait_for_hydration(page: Page, timeout: number) {
+  // Reload even when the URL has a fragment and a same-URL goto would only scroll.
+  if (await interrupted_bootstrap(page)) {
+    test.info().annotations.push({ type: 'ERR_NETWORK_CHANGED', description: 'Reopened interrupted Nuxt bootstrap' })
+    console.warn('E2E: reopening initial document after net::ERR_NETWORK_CHANGED interrupted Nuxt scripts')
+    await page.reload()
+  }
   await page.waitForFunction(() => (window as unknown as { __STUPIG_E2E_READY__?: () => boolean }).__STUPIG_E2E_READY__?.(), undefined, { timeout })
 }
 
@@ -180,7 +206,7 @@ export async function content_query<T>(page: Page, operation: string, input: obj
 }
 
 export async function content_mutation<T>(page: Page, operation: string, input: object): Promise<T> {
-  const data = ['createDraft', 'getDraft', 'acquireDraft', 'commandDraft'].includes(operation) ? { ... input, source_format: story_draft_format } : input
+  const data = ['createDraft', 'getDraft', 'acquireDraft', 'commandDraft'].includes(operation) ? { ... input, source_format: draft_source_format } : input
   const response = await page.request.post(`/api/trpc/content.${operation}`, { data })
   expect(response.ok(), `${operation}: HTTP ${response.status()}`).toBe(true)
   const payload = await response.json()

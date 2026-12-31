@@ -103,17 +103,25 @@ describe('tRPC router contracts', () => {
     expect(body).not.toContain('body_revision')
   })
 
-  it('returns the refresh prompt over HTTP for legacy saves without echoing the source', async () => {
+  it.each([
+    'content.commandDraft', 'admin.policies.editLease', 'admin.policies.saveDraft',
+    'admin.policies.discardDraft', 'admin.policies.preview', 'admin.policies.publish',
+  ])('prompts an outdated %s client to refresh without echoing the source', async (operation) => {
     auth_mocks.require_auth_user.mockResolvedValueOnce(auth_user)
     const response = await fetchRequestHandler({
       endpoint: '/api/trpc',
-      req: new Request('http://localhost/api/trpc/content.commandDraft', {
+      req: new Request(`http://localhost/api/trpc/${operation}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: 'a'.repeat(32), lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(64), epoch: 1 },
-          seq: 1, kind: 'sync', source_format: 'stml-id', markdown: 'private draft text',
-        }),
+        body: JSON.stringify(operation === 'content.commandDraft'
+          ? {
+              id: 'a'.repeat(32), lease: { page_id: 'b'.repeat(32), token: 'c'.repeat(64), epoch: 1 },
+              seq: 1, kind: 'sync', source_format: 'stml-id', markdown: 'private draft text',
+            }
+          : {
+              key: 'terms', source_format: operation === 'admin.policies.saveDraft' ? 'stml-id' : undefined,
+              page_id: crypto.randomUUID(), token: crypto.randomUUID(), source: 'private draft text',
+            }),
       }),
       router: app_router,
       createContext: () => ({ event: create_event() }),

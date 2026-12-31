@@ -9,7 +9,7 @@
         v-bind="selected_view === 'status' ? { focusStorage: route.query.view === 'storage' } : {}"
         @access-denied="leave_console"
       >
-        <template #header="{ updated_at }">
+        <template #header="header">
           <header>
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
               <h1 class="text-3xl sm:text-4xl">
@@ -30,7 +30,7 @@
                 </template>
               </SelectButton>
             </div>
-            <MyAdminUpdateFrequency class="mt-4" :poll-seconds="poll_seconds" :updated-at="updated_at" />
+            <MyAdminUpdateFrequency class="mt-4" :poll-seconds="'manual' in header && header.manual ? null : poll_seconds" :updated-at="header.updated_at" />
           </header>
         </template>
       </component>

@@ -73,31 +73,90 @@ it.each([
   expect(state.execute).not.toHaveBeenCalled()
 })
 
-it('uses bound values in both queries and shows phone numbers to a console reader', async () => {
+it('uses bound values in both queries and shows only masked phones to a console reader', async () => {
   const result = await caller().listUsers({ page: 2, page_size: 10, filter: 'is_verified = 1 AND username LIKE \'ali%\' ORDER BY username ASC' })
-  expect(result).toMatchObject({ total: 1, users: [{ id: 2, phone: '13800138001', is_online: null, last_online_at: null, last_login_at: null }] })
+  expect(result).toMatchObject({ total: 1, users: [{ id: 2, phone: '138****8001', is_online: null, last_online_at: null }] })
+  expect(result.users[0]).not.toHaveProperty('last_login_at')
   const [count, rows] = state.execute.mock.calls
   expect(count![0]).toContain('FROM users u WHERE')
   expect(count![0]).not.toContain('ORDER BY')
   expect(count![0]).not.toContain('ali%')
   expect(count![1]).toEqual([1, 'ali%'])
   expect(rows![0]).toContain('ORDER BY u.username ASC')
-  expect(rows![1]).toEqual([16, 1, 'ali%', '10', '10'])
+  expect(rows![1]).toEqual([16, viewer.id, 1, 'ali%', '10', '10'])
 })
 
-it('allows a console reader to filter by phone while still forbidding secrets and subqueries', async () => {
+it('applies mutual consent to admin cards and never includes the last login', async () => {
+  state.user.mockResolvedValue({ ... viewer, is_admin: true })
+  const target = { id: 2, is_online: 1, last_seen_at: '2026-12-13', last_login_at: '2026-12-10' }
+  state.execute.mockResolvedValueOnce([[{ total: 3 }]]).mockResolvedValueOnce([[
+    target,
+    { ... target, id: 3, shared_since: new Date('2026-12-14') },
+    { ... target, id: 4, shared_since: new Date('2026-12-12') },
+  ]])
+  const { users } = await caller().listUsers({})
+  expect(users).toMatchObject([
+    { is_online: null, last_online_at: null },
+    { is_online: null, last_online_at: null },
+    { is_online: true, last_online_at: target.last_seen_at },
+  ])
+  for (const user of users)
+    expect(user).not.toHaveProperty('last_login_at')
+})
+
+it('denies a console reader phone filters as well as secrets and subqueries', async () => {
   await expect(caller().listUsers({ page: 1, page_size: 10, filter: 'phone = \'13800138001\'' }))
-    .resolves.toMatchObject({ users: [{ phone: '13800138001' }] })
-  expect(state.execute.mock.calls[0]![1]).toEqual(['13800138001'])
-  state.execute.mockClear()
+    .rejects.toMatchObject({ code: 'BAD_REQUEST' })
   await expect(caller().listUsers({ page: 1, page_size: 10, filter: 'password_hash LIKE \'%\'' }))
     .rejects.toMatchObject({ code: 'BAD_REQUEST' })
   expect(state.execute).not.toHaveBeenCalled()
 })
 
+it('reserves raw numbers and phone filters for administrators even if a non-admin has a stored full grant', async () => {
+  for (const permissions of [viewer.permissions, [{ field: 'admin_access', level: 'full' }]] satisfies AuthUser['permissions'][]) {
+    state.user.mockResolvedValue({ ... viewer, permissions })
+    await expect(caller().viewPhone({ id: 2 })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(caller().filterUsersByPhone({ filter: 'phone IS NOT NULL' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  }
+  expect(state.execute).not.toHaveBeenCalled()
+})
+
+it('masks admin cards including self, and records each targeted read before returning a number', async () => {
+  state.user.mockResolvedValue({ ... viewer, is_admin: true, id: 2 })
+  const result = await caller().listUsers({})
+  expect(result.users[0]?.phone).toBe('138****8001')
+  expect(state.execute).toHaveBeenCalledTimes(2)
+  expect(await caller().viewPhone({ id: 2 })).toEqual({ phone: '13800138001' })
+  expect(state.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT INTO action_access_audit'), [2, '2', 'phone_view', 168, null])
+  state.execute.mockResolvedValueOnce([[]])
+  await expect(caller().viewPhone({ id: 3 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  expect(state.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT INTO action_access_audit'), [2, '3', 'phone_view', 168, null])
+})
+
+it('prevents unlogged list requests and records phone searches including zero matches without the input', async () => {
+  state.user.mockResolvedValue({ ... viewer, is_admin: true })
+  const filter = 'id > 0 ORDER BY users.`Phone`'
+  await expect(caller().listUsers({ filter })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  await expect(caller().filterUsersByPhone({ filter: 'username = \'phone\'' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  expect(state.execute).not.toHaveBeenCalled()
+  expect((await caller().filterUsersByPhone({ filter })).users[0]?.phone).toBe('138****8001')
+  expect(state.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT INTO action_access_audit'), [7, null, 'phone_filter', 168, 1])
+  state.execute.mockResolvedValueOnce([[{ total: 0 }]]).mockResolvedValueOnce([[]])
+  await expect(caller().filterUsersByPhone({ filter: 'phone = \'13800138001\'' })).resolves.toEqual({ total: 0, users: [] })
+  expect(state.execute).toHaveBeenLastCalledWith(expect.stringContaining('INSERT INTO action_access_audit'), [7, null, 'phone_filter', 168, 0])
+})
+
+it('withholds raw numbers, results and counts on audit failure', async () => {
+  state.user.mockResolvedValue({ ... viewer, is_admin: true })
+  state.execute.mockResolvedValueOnce([[{ phone: '13800138001' }]]).mockRejectedValueOnce(new Error('audit unavailable'))
+  await expect(caller().viewPhone({ id: 2 })).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' })
+  state.execute.mockResolvedValueOnce([[{ total: 1 }]]).mockResolvedValueOnce([[{ id: 2 }]]).mockRejectedValueOnce(new Error('audit unavailable'))
+  await expect(caller().filterUsersByPhone({ filter: 'phone IS NOT NULL' })).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' })
+})
+
 it('serves the shared command metadata to authorized console readers only', async () => {
   await expect(caller().getKeywords()).resolves.toEqual({
-    fields: ADMIN_FILTER_FIELDS,
+    fields: ADMIN_FILTER_FIELDS.filter(field => field !== 'phone'),
     keywords: ADMIN_FILTER_KEYWORDS,
     commands: ADMIN_COMMANDS,
   })

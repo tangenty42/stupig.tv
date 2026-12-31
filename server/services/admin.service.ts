@@ -8,7 +8,8 @@ import { ApiError } from '@server/errors/ApiError'
 import { db } from '@server/lib/db'
 import { publish_refresh, sync_resource } from '@server/lib/sync'
 import { with_admin_target } from '@server/services/account-transaction'
-import { format_profile_row, select_profile_row_sql } from '@server/services/profile.service'
+import { audit_user_query } from '@server/services/action-admin.service'
+import { format_profile_row, mask_phone, select_profile_row_sql } from '@server/services/profile.service'
 import { logout_all_user_sessions } from '@server/services/session.service'
 import { has_permission, normalize_permission_grants } from '@shared/permissions'
 import { compile_admin_filter } from './admin-filter'
@@ -55,14 +56,26 @@ export async function unban_user(actor: AuthUser, target_id: number) {
   publish_user_refresh(target_id)
 }
 
+export async function view_user_phone(actor: AuthUser, target_id: number) {
+  const [rows] = await db.execute<(RowDataPacket & { phone: string | null })[]>('SELECT phone FROM users WHERE id = ?', [target_id])
+  await audit_user_query(actor.id, String(target_id), 'phone_view')
+  if (! rows[0])
+    throw new ApiError(404, '用户不存在')
+  return { phone: rows[0].phone }
+}
+
 export async function list_users(
   viewer: AuthUser,
   options: { page: number, page_size: number, filter?: string },
+  mode: 'list' | 'phone_filter' = 'list',
 ) {
   const { page, page_size } = options
   const offset = (page - 1) * page_size
 
-  const { where: where_clause, order_by, params } = compile_admin_filter(viewer, options.filter)
+  const { where: where_clause, order_by, params, uses_phone } = compile_admin_filter(viewer, options.filter)
+  // Never let a polling GET read by phone, even if the caller bypasses the command bar.
+  if (uses_phone !== (mode === 'phone_filter'))
+    throw new ApiError(400, '手机号筛选和排序须使用受审计的查询')
 
   const [count_rows] = await db.execute<CountRow[]>(
     `SELECT COUNT(*) AS total FROM users u WHERE ${where_clause}`,
@@ -75,8 +88,11 @@ export async function list_users(
      WHERE ${where_clause}
      ORDER BY ${order_by}
      LIMIT ? OFFSET ?`,
-    [config.app.online.timeoutSeconds, ... params, String(page_size), String(offset)],
+    [config.app.online.timeoutSeconds, viewer.id, ... params, String(page_size), String(offset)],
   )
+
+  if (uses_phone)
+    await audit_user_query(viewer.id, null, 'phone_filter', total)
 
   return {
     total,
@@ -86,16 +102,15 @@ export async function list_users(
       return {
         id: profile.id,
         username: profile.username,
-        phone: profile.phone,
+        phone: mask_phone(user.phone),
         avatar_file: profile.avatar_file,
         avatar_version: profile.avatar_version,
         is_verified: profile.is_verified,
         is_admin: profile.is_admin,
         is_banned: Boolean(user.is_banned),
         created_at: profile.created_at,
-        last_login_at: activity ? user.last_login_at ?? null : null,
-        last_online_at: activity ? user.last_seen_at ?? null : null,
-        is_online: activity ? Boolean(user.is_online) : null,
+        last_online_at: activity ? profile.last_seen_at : null,
+        is_online: activity ? profile.is_online : null,
         verified_note: profile.verified_note,
         permissions: profile.permissions,
       }

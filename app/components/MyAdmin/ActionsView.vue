@@ -355,6 +355,8 @@ const action_names = {
 } satisfies Record<Extract<ListRow, { kind: 'action' }>['action'], string>
 // Display codes are independent of the stored access_type.
 const audit_types = {
+  phone_view: { label: '查看手机号', code: 'audit.view_phone' },
+  phone_filter: { label: '按手机号筛选或排序', code: 'audit.filter_phone' },
   session_query: { label: '查看登录记录', code: 'audit.view_sessions' },
   user_query: { label: '查询用户记录', code: 'audit.query_user' },
   resource: { label: '查看关联资源', code: 'audit.view_resource' },

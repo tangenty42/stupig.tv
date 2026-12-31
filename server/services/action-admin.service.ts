@@ -109,7 +109,7 @@ async function audit_search(actor: number, uuid: string, start: Date | null, end
   connection.release()
 }
 
-export async function audit_user_query(actor: number, user: string, ... [type, count]: ['user_query', number] | ['session_query']) {
+export async function audit_user_query(actor: number, ... [user, type, count]: [string, 'user_query', number] | [string, 'session_query' | 'phone_view'] | [null, 'phone_filter', number]) {
   const { expiry, value } = audit_expiry()
   await db.execute(`INSERT INTO action_access_audit(actor_user_id,target_user_id,access_type,created_at,expires_at,match_count)
     VALUES(?,?,?,UTC_TIMESTAMP(3),${expiry},?)`, [actor, user, type, value, count ?? null])
@@ -117,7 +117,7 @@ export async function audit_user_query(actor: number, user: string, ... [type, c
 
 type Query = z.infer<typeof filters> | z.infer<typeof exact>
 interface Summary { action: string, admitted: number, limited: number, failed: number, unknown: number, disabled: number, inconclusive: number, degraded: number, required: number }
-const access_types = ['inspect', 'search', 'search_query', 'resource', 'user_query', 'session_query'] as const
+const access_types = ['inspect', 'search', 'search_query', 'resource', 'user_query', 'session_query', 'phone_view', 'phone_filter'] as const
 type AccessType = typeof access_types[number]
 interface AccessRow {
   id: string

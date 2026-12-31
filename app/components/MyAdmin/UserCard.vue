@@ -23,7 +23,10 @@
           </div>
 
           <div class="mt-0.5 text-xs text-slate-500">
-            {{ user.phone ? `手机号 ${user.phone}` : '未绑定手机号' }}
+            <MyAccountAuditedPhone v-if="user.phone" :target-id="user.id" :masked="user.phone" :can-view="can_manage" prefix="手机号 " />
+            <template v-else>
+              未绑定手机号
+            </template>
           </div>
 
           <div class="mt-0.5 text-xs text-slate-500">
@@ -48,16 +51,10 @@
               <MyIcon name="lucide:user-plus" class="me-1 shrink-0" aria-hidden="true" />
               {{ relative_time(user.created_at) }} 注册
             </MyBadge>
-            <template v-if="show_activity">
-              <MyBadge v-if="user.last_login_at" outlined type="raw">
-                <MyIcon name="lucide:log-in" class="me-1 shrink-0" aria-hidden="true" />
-                {{ relative_time(user.last_login_at) }} 登录
-              </MyBadge>
-              <MyBadge v-if="user.last_online_at" outlined type="raw">
-                <MyIcon name="lucide:activity" class="me-1 shrink-0" aria-hidden="true" />
-                {{ relative_time(user.last_online_at) }} 活跃
-              </MyBadge>
-            </template>
+            <MyBadge v-if="show_activity && user.last_online_at" outlined type="raw">
+              <MyIcon name="lucide:activity" class="me-1 shrink-0" aria-hidden="true" />
+              {{ relative_time(user.last_online_at) }} 活跃
+            </MyBadge>
           </div>
         </div>
       </div>

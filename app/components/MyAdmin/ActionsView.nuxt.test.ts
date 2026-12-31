@@ -143,6 +143,8 @@ it.each([
   ['inspect', '查看敏感主体', { action_log_id: '42' }, '目标操作编号OP #42'],
   ['search_query', '反查 TSI 身份', { match_count: '0' }, 'TSI UUID未记录查询时间范围未记录命中数量0'],
   ['session_query', '查看登录记录', { target_user_id: '42' }, '目标用户UID #42'],
+  ['phone_view', '查看手机号', { target_user_id: '42' }, '目标用户UID #42'],
+  ['phone_filter', '按手机号筛选或排序', { match_count: '0' }, '命中数量0'],
 ] as const)('separates %s fields from the audit record itself', async (action, title, fields, expected) => {
   const wrapper = await open(true)
   const item = { kind: 'audit', action, id: '105', actor_user_id: '1', created_at: '2026-12-01T00:00:00.000Z', expires_at: null, ... fields }
@@ -210,7 +212,7 @@ it('filters access types without hidden operation filters, and shows the recorde
   await flushPromises()
   expect(wrapper.find('#field-request_id').exists()).toBe(false)
   expect(wrapper.findAllComponents(MultiSelect)).toHaveLength(1)
-  expect(select('action').props('options')).toHaveLength(6)
+  expect(select('action').props('options')).toHaveLength(8)
   expect(select('action').props('options')!.every(item => item.code.startsWith('audit.'))).toBe(true)
   select('action').vm.$emit('update:modelValue', ['resource'])
   const item = { kind: 'audit', action: 'resource', id: '1', actor_user_id: '7', action_log_id: '38', resource_result: 'forbidden', expires_at: null }

@@ -4,6 +4,7 @@ import type { H3Event } from 'h3'
 import { ApiError } from '@server/errors/ApiError'
 import { INTERNAL_ERROR_MESSAGE } from '@server/errors/public-message'
 import { require_auth_user } from '@server/services/auth-guards.service'
+import { draft_upgrade_message } from '@shared/content-draft'
 import { parse_application_error } from '@shared/content/references/reference-error'
 import { has_permission } from '@shared/permissions'
 import { initTRPC, TRPCError } from '@trpc/server'
@@ -64,12 +65,14 @@ const t = initTRPC.context<TrpcContext>().create({
     const cause = error.cause
     const applicationError = cause instanceof ApiError ? parse_application_error(cause.public_data) : undefined
     if (path?.includes('policies.') || path?.startsWith('admin.actions.')) {
+      const stale_editor = path.startsWith('admin.policies.') && cause instanceof ZodError
+        && get_validation_message(cause) === draft_upgrade_message
       const editor_diagnostic = (path === 'admin.policies.preview' || path === 'admin.policies.publish')
         && error.code === 'BAD_REQUEST' && applicationError?.code === 'STML_DIAGNOSTIC'
       return {
         ... shape,
         data: { ... shape.data, stack: undefined, applicationError: editor_diagnostic ? applicationError : undefined },
-        message: cause instanceof ApiError ? cause.message : cause instanceof ZodError ? '查询参数无效' : INTERNAL_ERROR_MESSAGE,
+        message: cause instanceof ApiError ? cause.message : stale_editor ? draft_upgrade_message : cause instanceof ZodError ? '查询参数无效' : INTERNAL_ERROR_MESSAGE,
       }
     }
     return {

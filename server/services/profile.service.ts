@@ -32,7 +32,6 @@ export interface UserRow extends RowDataPacket {
   avatar_version: string | null
   birthday: string | null
   created_at: string
-  last_login_at: string | null
   last_seen_at: string | null
   is_online: number
   shared_since?: Date | null
@@ -72,7 +71,14 @@ export function is_profile_editable(viewer: AuthUser | null, target_id: number) 
   return has_permission(viewer, 'admin_access', 'full') || viewer?.id === target_id
 }
 
-/** 手机号：本人和『控制台』任一级别可读，只有本人和管理员可改。 */
+/** 个人主页仅本人拿到完整号码。控制台列表里的本人也要遮盖。 */
+export function mask_phone(phone: string | null) {
+  if (! phone)
+    return null
+  return /^\d{11}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(- 4)}` : '****'
+}
+
+/** 本人和『控制台』任一级别可见手机号一栏。 */
 export function is_profile_sensitive_readable(viewer: AuthUser | null, target_id: number) {
   return has_permission(viewer, 'admin_access', 'readonly') || viewer?.id === target_id
 }
@@ -88,7 +94,7 @@ export function format_profile_row(viewer: AuthUser | null, user: UserRow, targe
   return {
     id: user.id,
     username: user.username,
-    phone: sensitive_readable ? user.phone : null,
+    phone: own ? user.phone : sensitive_readable ? mask_phone(user.phone) : null,
     avatar_file: user.avatar_file,
     avatar_version: user.avatar_version,
     birthday: user.birthday,
@@ -110,24 +116,22 @@ export const select_profile_row_sql = `
   SELECT
     u.id, u.username, u.phone, u.avatar_file, u.avatar_version, u.birthday, u.created_at,
     u.is_verified, u.is_admin, u.verified_note, u.is_banned, u.permissions,
-    (SELECT MAX(s.login_at) FROM user_login_sessions s WHERE s.user_id = u.id) AS last_login_at,
     (SELECT MAX(s.last_seen_at) FROM user_login_sessions s WHERE s.user_id = u.id) AS last_seen_at,
     EXISTS(
       SELECT 1 FROM user_login_sessions s
       WHERE s.user_id = u.id AND s.is_logged_out = 0 AND s.expires_at > NOW() AND s.last_seen_at >= NOW() - INTERVAL ? SECOND
-    ) AS is_online
+    ) AS is_online,
+    IF(target.presence = 1 AND viewer.presence = 1 AND target.presence_epoch=${epoch('presence')} AND viewer.presence_epoch=target.presence_epoch,
+      GREATEST(target.presence_changed_at, viewer.presence_changed_at), NULL) AS shared_since
   FROM users u
+  LEFT JOIN account_social_privacy target ON target.user_id = u.id
+  LEFT JOIN account_social_privacy viewer ON viewer.user_id = ?
 `
 
 export async function get_profile(viewer: AuthUser | null, target_id: number) {
   const [rows] = await db.execute<UserRow[]>(
-    `SELECT account.*,
-        IF(target.presence = 1 AND viewer.presence = 1 AND target.presence_epoch=${epoch('presence')} AND viewer.presence_epoch=target.presence_epoch,
-          GREATEST(target.presence_changed_at, viewer.presence_changed_at), NULL) AS shared_since
-      FROM (${select_profile_row_sql} WHERE u.id = ?) account
-      LEFT JOIN account_social_privacy target ON target.user_id = account.id
-      LEFT JOIN account_social_privacy viewer ON viewer.user_id = ?`,
-    [config.app.online.timeoutSeconds, target_id, viewer?.id ?? null],
+    `${select_profile_row_sql} WHERE u.id = ?`,
+    [config.app.online.timeoutSeconds, viewer?.id ?? null, target_id],
   )
 
   const user = rows[0]

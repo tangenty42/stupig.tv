@@ -10,6 +10,7 @@ import {
   set_user_admin_role,
   set_user_permissions,
   unban_user,
+  view_user_phone,
 } from '@server/services/admin.service'
 import { get_background_status } from '@server/services/background/status.service'
 import { get_storage_audit_findings } from '@server/services/storage-audit/service'
@@ -50,6 +51,14 @@ export const admin_router = router({
   listUsers: admin_read_procedure
     .input(api_schema.admin.list_users)
     .query(({ ctx, input }) => list_users(ctx.auth_user, input)),
+
+  filterUsersByPhone: admin_full_procedure
+    .input(api_schema.admin.list_users)
+    .mutation(({ ctx, input }) => list_users(ctx.auth_user, input, 'phone_filter')),
+
+  viewPhone: admin_full_procedure
+    .input(api_schema.profile.get)
+    .mutation(({ ctx, input }) => view_user_phone(ctx.auth_user, input.id)),
 
   setBanned: admin_full_procedure
     .input(api_schema.admin.set_banned)

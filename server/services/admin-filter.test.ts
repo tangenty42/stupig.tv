@@ -32,16 +32,16 @@ it.each([
   ['username = \'x\'\' OR 1=1 -- \'', 'x\' OR 1=1 -- '],
 ])('binds quoted values without allowing their contents to become SQL: %s', (source, value) => {
   expect(compile_admin_filter(reader, source)).toEqual({
-    where: source.includes(' LIKE ') ? '(u.username LIKE ?)' : '(u.username = ?)', params: [value], order_by: 'u.id DESC',
+    where: source.includes(' LIKE ') ? '(u.username LIKE ?)' : '(u.username = ?)', params: [value], order_by: 'u.id DESC', uses_phone: false,
   })
 })
 
 it('separates ordering from the predicate and stabilizes pagination with the user id', () => {
   expect(compile_admin_filter(reader, 'id > 0 ORDER BY username, created_at DESC')).toEqual({
-    where: '(u.id > ?)', params: [0], order_by: 'u.username ASC, u.created_at DESC, u.id DESC',
+    where: '(u.id > ?)', params: [0], order_by: 'u.username ASC, u.created_at DESC, u.id DESC', uses_phone: false,
   })
   expect(compile_admin_filter(reader, 'id > 0 ORDER BY id ASC').order_by).toBe('u.id ASC')
-  expect(compile_admin_filter(reader, '  ')).toEqual({ where: '1=1', params: [], order_by: 'u.id DESC' })
+  expect(compile_admin_filter(reader, '  ')).toEqual({ where: '1=1', params: [], order_by: 'u.id DESC', uses_phone: false })
 })
 
 it.each([
@@ -73,15 +73,26 @@ it.each([
   expect(() => compile_admin_filter({ ... reader, is_admin: true }, source)).toThrowError(expect.objectContaining({ statusCode: 400 }))
 })
 
-it.each(['phone = \'13800138000\'', 'id > 0 ORDER BY phone'])('lets console readers filter by phone, but nobody without console access: %s', (source) => {
-  expect(() => compile_admin_filter(reader, source)).not.toThrow()
-  expect(admin_filter_fields(reader)).toContain('phone')
+it.each([
+  'phone = \'13800138000\'',
+  'id > 0 ORDER BY u.`PHONE` DESC',
+  'NOT (id = 3 OR users.Phone LIKE \'138%\')',
+  'username IN (username, phone)',
+  '\'13800138000\' = Phone',
+])('identifies phone references for audit and rejects them for non-admins: %s', (source) => {
+  const admin = { ... reader, is_admin: true }
+  expect(compile_admin_filter(admin, source).uses_phone).toBe(true)
+  expect(admin_filter_fields(admin)).toContain('phone')
   // A stored full grant on a non-admin is not a console grant at all.
-  for (const permissions of [[], [{ field: 'admin_access', level: 'full' }]] satisfies AuthUser['permissions'][]) {
+  for (const permissions of [reader.permissions, [], [{ field: 'admin_access', level: 'full' }]] satisfies AuthUser['permissions'][]) {
     const outsider = { ... reader, permissions } satisfies AuthUser
     expect(() => compile_admin_filter(outsider, source)).toThrowError(expect.objectContaining({ statusCode: 400 }))
     expect(admin_filter_fields(outsider)).not.toContain('phone')
   }
+})
+
+it('does not treat text inside a quoted value as a phone reference', () => {
+  expect(compile_admin_filter(reader, 'username = \'phone\'').uses_phone).toBe(false)
 })
 
 it.each([

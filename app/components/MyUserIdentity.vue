@@ -1,5 +1,5 @@
 <template>
-  <div class="inline-flex min-w-0 max-w-full items-center gap-[0.5em]">
+  <div class="inline-flex min-w-0 max-w-full items-center gap-3">
     <MyAvatar :user="user" size="inline" :previewable="previewable" :aria-hidden="previewable ? undefined : true" />
     <span class="min-w-0" :class="{ 'hidden sm:block': compactOnMobile }">
       <span class="flex items-center gap-[0.35em] font-medium">

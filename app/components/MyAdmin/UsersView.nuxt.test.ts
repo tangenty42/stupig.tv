@@ -13,7 +13,7 @@ import MyHeightTransition from '../MyHeightTransition.vue'
 import UserCard from './UserCard.vue'
 import UsersView from './UsersView.vue'
 
-const boundary = vi.hoisted(() => ({ list_users: vi.fn(), set_admin_role: vi.fn(), set_permissions: vi.fn(), ok: vi.fn(), error: vi.fn(), warn: vi.fn() }))
+const boundary = vi.hoisted(() => ({ list_users: vi.fn(), filter_users_by_phone: vi.fn(), view_phone: vi.fn(), set_admin_role: vi.fn(), set_permissions: vi.fn(), ok: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const readonly_grant: PermissionGrant = { field: 'admin_access', level: 'readonly' }
 const viewer = ref({ id: 7, is_admin: false, permissions: [readonly_grant] })
 mockNuxtImport('useApi', () => () => ({ admin: boundary }))
@@ -40,7 +40,7 @@ async function open(is_admin: boolean, others: Partial<AdminUser>[] = []) {
   const user: AdminUser = {
     id: 8, username: '小猪', is_admin: true, is_verified: false, is_banned: false, is_online: false,
     phone: null, avatar_file: null, avatar_version: null, permissions: [], verified_note: null,
-    created_at: '2026-11-01T00:00:00Z', last_login_at: null, last_online_at: null,
+    created_at: '2026-11-01T00:00:00Z', last_online_at: null,
   }
   const users = [user, ... others.map(other => ({ ... user, ... other }))]
   boundary.list_users.mockResolvedValue({ total: users.length, users })
@@ -66,7 +66,12 @@ it('lets a read-only viewer filter users and explains a typed management command
   expect(wrapper.get('.admin-user-card').find('button').exists()).toBe(false)
   const suggestions = wrapper.getComponent(AutoComplete)
   suggestions.vm.$emit('complete', { originalEvent: new Event('focus'), query: '' })
-  await vi.waitFor(() => expect(suggestions.props('suggestions')).toEqual([... ADMIN_FILTER_FIELDS, ... ADMIN_FILTER_KEYWORDS]))
+  await vi.waitFor(() => expect(suggestions.props('suggestions')).toEqual([... ADMIN_FILTER_FIELDS.filter(field => field !== 'phone'), ... ADMIN_FILTER_KEYWORDS]))
+
+  await input.setValue('id > 0 ORDER BY phone')
+  await wrapper.get('button[aria-label="应用筛选条件"]').trigger('click')
+  expect(wrapper.get('.form-error').text()).toContain('只有管理员')
+  expect(boundary.list_users).toHaveBeenCalledOnce()
 
   await input.setValue('demote')
   await wrapper.get('button[aria-label="应用筛选条件"]').trigger('click')
@@ -78,6 +83,71 @@ it('lets a read-only viewer filter users and explains a typed management command
   await flushPromises()
   expect(boundary.list_users).toHaveBeenLastCalledWith({ page: 1, page_size: 10, filter: 'id = 8' })
   expect(wrapper.find('.form-error').exists()).toBe(false)
+})
+
+it('reveals a single number on demand, does not select the card, and forgets late results after a downgrade', async () => {
+  const wrapper = await open(true, [{ id: 9, phone: '130****0009' }])
+  const card = wrapper.findAllComponents(UserCard)[1]!
+  const phone = card.get('button.link')
+  expect(card.findAll('.link')).toHaveLength(1)
+  expect(phone.text()).toBe('130****0009（受审计）')
+  expect(boundary.view_phone).not.toHaveBeenCalled()
+  const lookup = Promise.withResolvers<{ phone: string }>()
+  boundary.view_phone.mockReturnValueOnce(lookup.promise)
+  await phone.trigger('click')
+  expect(phone.attributes('disabled')).toBeDefined()
+  expect(phone.attributes('aria-busy')).toBe('true')
+  expect(phone.find('.motion-safe\\:animate-spin').exists()).toBe(true)
+  await phone.trigger('click')
+  lookup.resolve({ phone: '13000000009' })
+  await flushPromises()
+  expect(boundary.view_phone).toHaveBeenCalledExactlyOnceWith(9)
+  expect(card.props('selected')).toBe(false)
+  expect(phone.find('.motion-safe\\:animate-spin').exists()).toBe(false)
+  expect(phone.text()).toBe('13000000009')
+  expect(card.props('user').phone).toBe('130****0009')
+  await phone.trigger('click')
+  expect(phone.text()).toBe('130****0009（受审计）')
+  expect(card.text()).not.toContain('13000000009')
+  const pending = Promise.withResolvers<{ phone: string }>()
+  boundary.view_phone.mockReturnValueOnce(pending.promise)
+  await phone.trigger('click')
+  viewer.value = { id: 7, is_admin: false, permissions: [readonly_grant] }
+  await flushPromises()
+  pending.resolve({ phone: '13000000009' })
+  await flushPromises()
+  expect(card.text()).not.toContain('13000000009')
+  expect(card.text()).toContain('130****0009')
+  expect(card.text()).not.toContain('（受审计）')
+  expect(card.find('.link').exists()).toBe(false)
+})
+
+it('labels actual phone columns, keeps the filter private, and ignores late results after clearing it', async () => {
+  const wrapper = await open(true)
+  const input = wrapper.get('input[role="combobox"]')
+  const button = 'button[aria-label="执行筛选或命令（受审计）"]'
+  await input.setValue('username = \'phone\'')
+  expect(wrapper.find(button).exists()).toBe(false)
+  await input.setValue('id > 0 ORDER BY users.`Phone` DESC')
+  expect(wrapper.get(button).text()).toContain('（受审计）')
+  const filter = 'NOT (id = 7 OR u.PHONE = \'13000000009\')'
+  await input.setValue(filter)
+  boundary.filter_users_by_phone.mockResolvedValueOnce({ users: [], total: 0 })
+  await wrapper.get(button).trigger('click')
+  await flushPromises()
+  expect(boundary.filter_users_by_phone).toHaveBeenCalledExactlyOnceWith({ filter, page: 1, page_size: 10 })
+  expect(boundary.list_users).toHaveBeenCalledOnce()
+  expect(wrapper.text()).not.toContain('13000000009')
+  expect(wrapper.text()).toContain('已暂停自动刷新')
+  const pending = Promise.withResolvers<AdminUserList>()
+  boundary.filter_users_by_phone.mockReturnValueOnce(pending.promise)
+  await wrapper.get('button[aria-label="刷新（受审计）"]').trigger('click')
+  await wrapper.get('button[aria-label="清除筛选条件"]').trigger('click')
+  pending.resolve({ users: [], total: 0 })
+  await flushPromises()
+  expect(boundary.filter_users_by_phone).toHaveBeenCalledTimes(2)
+  expect(boundary.list_users).toHaveBeenCalledTimes(2)
+  expect(wrapper.text()).toContain('小猪')
 })
 
 it('names the action target and enables the batch action only after a user is selected', async () => {
@@ -297,7 +367,7 @@ it('shows the selected permission level and omits the permission badge title', a
 
   await admin_levels!.findAll('button').find(button => button.text() === '只读')!.trigger('click')
   await content_levels!.findAll('button').find(button => button.text() === '未授予')!.trigger('click')
-  expect(dialog.text()).toContain('也可读取用户主页私密信息')
+  expect(dialog.text()).toContain('遮盖后的手机号')
   expect(dialog.text()).not.toContain(admin_unassigned)
   expect(dialog.text()).toContain(content_unassigned)
 })
@@ -321,15 +391,16 @@ it('discards a pending permission edit if a refresh makes its target an administ
 })
 
 it('clears open management controls on downgrade and the list itself on a denied refresh', async () => {
-  const activity = { is_online: true, last_login_at: '2026-11-05T10:00:00Z', last_online_at: '2026-11-05T11:00:00Z' }
+  const activity = { is_online: true, last_online_at: '2026-11-05T11:00:00Z' }
   const wrapper = await open(true, [
-    { id: 9, username: '另一只猪', phone: '13000000009', is_admin: false, ... activity },
+    { id: 9, username: '另一只猪', phone: '130****0009', is_admin: false, ... activity },
     { id: 7, username: '我', ... activity },
   ])
   const card = wrapper.findAllComponents(UserCard)[1]!
   const self = wrapper.findAllComponents(UserCard)[2]!
   expect(card.find('.avatar-online-badge').exists()).toBe(true)
-  expect(card.text()).toMatch(/登录.*活跃/)
+  expect(card.text()).toContain('活跃')
+  expect(card.text()).not.toContain('登录')
   await card.trigger('click')
   await card.get('button[aria-label="修改权限"]').trigger('click')
   expect(wrapper.get('[role="dialog"] .badge-info-outlined').text()).toBe('另一只猪')
@@ -339,11 +410,12 @@ it('clears open management controls on downgrade and the list itself on a denied
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
   expect(card.props('selected')).toBe(false)
-  expect(card.text()).toContain('13000000009')
+  expect(card.text()).toContain('130****0009')
   expect(card.find('.avatar-online-badge').exists()).toBe(false)
   expect(card.text()).not.toMatch(/登录|活跃/)
   expect(self.find('.avatar-online-badge').exists()).toBe(true)
-  expect(self.text()).toMatch(/登录.*活跃/)
+  expect(self.text()).toContain('活跃')
+  expect(self.text()).not.toContain('登录')
   await card.trigger('click')
   expect(card.props('selected')).toBe(true)
 
@@ -352,7 +424,7 @@ it('clears open management controls on downgrade and the list itself on a denied
   await flushPromises()
   expect(wrapper.emitted('access-denied')).toHaveLength(1)
   expect(wrapper.findComponent(UserCard).exists()).toBe(false)
-  expect(wrapper.text()).not.toContain('13000000009')
+  expect(wrapper.text()).not.toContain('130****0009')
   expect(wrapper.get('time').attributes('datetime')).toBeUndefined()
 })
 
