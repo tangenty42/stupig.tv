@@ -496,7 +496,7 @@
   @apply ml-auto h-3.5 w-3.5 shrink-0 opacity-70;
 }
 
-.story-body :deep(.card-brand-label > .iconify) {
+.story-body :deep(.card-brand-label > .iconify:not(.card-brand-logo)) {
   @apply me-1.5 size-[1em];
 }
 

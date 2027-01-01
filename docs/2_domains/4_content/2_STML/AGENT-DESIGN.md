@@ -48,6 +48,10 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 
 `<iframe-card>` 与档案引用卡共用 `CardFrame` 的品牌标条。调用方传入名称、配色和图标插槽，`CardFrame` 负责排版。嵌入地址规则同时登记品牌名称、图标和配色。B 站旧版字标由 Nuxt Icon 内联，填充色跟随标条的 CSS `color`。两种主题下标条均为 `#fb7299`，名称和字标均为白色。视频卡的标条仅展示品牌信息，交互由播放器控件和图注链接各自处理。[地址与品牌规则](../../../../packages/stml/src/urls.ts) · [品牌标条](../../../../app/components/MyContent/Html/CardBrand.vue)
 
+[视频卡](../../../../app/components/MyContent/Html/MediaCard.vue)固定声明 `#brandIcon` 插槽，把 `v-if` 放在插槽内的 `MyIcon` 上。条件写在插槽上会让 `CardFrame` 转发时丢失服务端渲染的 SVG。[详情水合测试](../../../../tests/e2e/content-html-hydration.spec.ts)检查普通视频卡和轮播内的视频卡在首屏就有字标，水合后沿用原节点。
+
+[标条样式](../../../../app/components/MyContent/Stml/story-body.css)中，字标按名称字号取高 `1em`，宽度沿用 SVG 原比例。方形图标的尺寸规则排除字标，避免横向字标被缩小。[生产样式测试](../../../../tests/e2e/css-production-html-parity.spec.ts)在宽屏和窄屏下检查字标实际绘制高度。
+
 普通链接条在作者写的内容右侧显示跳转箭头。目标为 `story-id://编号` 的 `<link-card>` 也使用普通链接条，空内容时显示解析后的档案地址。空的外部链接用目标地址作标签。链接条嵌套时，每层的箭头打开该层的目标。
 
 链接卡内容可以包含内层链接卡和机密内容。内容有独立控件时，外层链接的点击区避开这些控件，末尾图标标示外层目标。悬停时由指针所在的链接提供亮度反馈。内外层各有自己的键盘焦点。
