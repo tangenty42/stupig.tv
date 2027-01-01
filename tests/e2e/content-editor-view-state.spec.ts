@@ -19,8 +19,21 @@ test('restores editor focus and selection when returning to a draft', async ({ p
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
+  // Native selection moves before CodeMirror receives selectionchange. Do not
+  // simulate hiding the tab between those two steps of the last keystroke.
+  const selection = await page.evaluateHandle(() => {
+    const observed = { text: '' }
+    document.addEventListener('selectionchange', function changed() {
+      observed.text = document.getSelection()?.toString() ?? ''
+      if (observed.text === 'beta')
+        document.removeEventListener('selectionchange', changed)
+    })
+    return observed
+  })
   for (let i = 0; i < 'beta'.length; i += 1)
     await page.keyboard.press('Shift+ArrowLeft')
+  await expect.poll(() => selection.jsonValue()).toEqual({ text: 'beta' })
+  await selection.dispose()
   const selected_text = () => page.evaluate(() => document.getSelection()?.toString())
   await expect.poll(selected_text).toBe('beta')
 

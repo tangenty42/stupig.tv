@@ -247,6 +247,11 @@ export async function expect_reference_path(reference: Locator, path: string) {
   }).toPass({ timeout: draft_timeout })
 }
 
+export async function redo_editor_change(page: Page) {
+  // With Shift, KeyZ produces "Z". A literal "z" matches CodeMirror's undo binding first.
+  await page.keyboard.press(process.platform === 'win32' ? 'Control+y' : 'ControlOrMeta+Shift+KeyZ')
+}
+
 export async function editor_text(page: Page) {
   return (await page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true }).locator('.cm-line').allTextContents()).join('\n').trimEnd()
 }

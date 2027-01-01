@@ -2,7 +2,7 @@ import type { ContentStoryBody } from '@shared/types/content'
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, editor_text, expect_reference_path, html_document, local_storage, login, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, editor_text, expect_reference_path, html_document, local_storage, login, ready, redo_editor_change, test } from '../support/e2e-browser'
 
 interface Workspace {
   root_id: number
@@ -54,7 +54,7 @@ test('a folder rename keeps attachment identities; deleting it lists references 
   await expect_reference_path(literal, 'att://docs#part')
   await page.keyboard.press('Control+z')
   await expect(literal).toHaveText(file_address)
-  await page.keyboard.press(process.platform === 'win32' ? 'Control+y' : process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z')
+  await redo_editor_change(page)
   await expect(literal).toHaveText(folder_address)
   await page.keyboard.press('Control+z')
   await expect(literal).toHaveText(file_address)

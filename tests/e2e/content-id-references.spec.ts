@@ -1,7 +1,7 @@
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, expect_reference_path, html_document, login, place_editor_caret, ready_to_interact, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, expect_reference_path, html_document, login, place_editor_caret, ready_to_interact, redo_editor_change, test } from '../support/e2e-browser'
 
 test('story editor saves an invalid reference, blocks publication and follows a rename after undo', async ({ page, context, browser }) => {
   test.setTimeout(180_000)
@@ -42,7 +42,7 @@ test('story editor saves an invalid reference, blocks publication and follows a 
   await page.keyboard.press('Control+z')
   await expect(source).toHaveText(address)
   await expect(page.getByRole('button', { name: '首次发布', exact: true })).toBeEnabled()
-  await page.keyboard.press(process.platform === 'win32' ? 'Control+y' : process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z')
+  await redo_editor_change(page)
   await expect(editor).toContainText('错')
   await expect(editor.locator('.cm-reference.cm-reference-issue')).toHaveCount(1)
   await page.keyboard.press('Control+z')
