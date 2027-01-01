@@ -5,6 +5,8 @@ import { parseArchive } from '@stupig/stml'
 import { planArchiveFormat } from '@stupig/stml/format-fixes'
 import { flushPromises } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { observe_table_widths } from '~/features/content/stml/preview/table-widths'
 import DraftPreview from './DraftPreview.vue'
 import Preview from './Preview.vue'
@@ -554,6 +556,36 @@ it('renders a file caption separately and keeps empty media slots uncaptioned', 
     expect(wrapper.get('img[src="https://example.test/empty.png"]').attributes('alt')).toBe('图片')
     expect(wrapper.get('iframe').attributes('src')).toBe('https://player.bilibili.com/player.html?id=1')
     expect(wrapper.find('.link-chip[href="#more"]').exists()).toBe(true)
+  }
+  finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps block captions inside their authored paragraphs in SSR and the mounted preview', async () => {
+  const image = '<image-card src="https://example.test/photo.png"><p>图注</p></image-card>'
+  const markup = `${prefix}<p id="direct" class="photo" title="段落">前 ${image} 后</p>
+<p id="nested"><em>${image}</em></p>
+<p id="redacted"><image-card src="https://example.test/photo.png">
+  <good>${secret}</good>
+</image-card></p>
+<p id="plain"><image-card src="https://example.test/photo.png">行内图注</image-card></p>`
+  const view = projectAuthoredContentHtml(parseArchive(markup), markup, { canReadPrivate: false })!
+  const template = document.createElement('template')
+  template.innerHTML = await renderToString(h(Preview, { view }))
+  const wrapper = await mountSuspended(Preview, { props: { view } })
+  try {
+    for (const body of [template.content.querySelector('.story-body')!, wrapper.get('.story-body').element]) {
+      const direct = body.querySelector('div#direct.photo[role="paragraph"][title="段落"][data-line="0"]')
+      expect(direct?.firstChild?.textContent).toBe('前 ')
+      expect(direct?.querySelector('div.carousel-caption > p')?.textContent).toBe('图注')
+      expect(direct?.lastChild?.textContent).toBe(' 后')
+      expect(body.querySelector('div#nested[role="paragraph"] > em .carousel-caption > p')?.textContent).toBe('图注')
+      expect(body.querySelector('div#redacted[role="paragraph"] .carousel-caption div.content-placeholder-private')).not.toBeNull()
+      expect(body.textContent).not.toContain(secret)
+      expect(body.querySelector('p#plain span.carousel-caption')?.textContent).toBe('行内图注')
+      expect(body.children).toHaveLength(4)
+    }
   }
   finally {
     wrapper.unmount()

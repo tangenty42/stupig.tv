@@ -2,11 +2,9 @@ import type { ArchiveDiagnostic, ArchiveDocument, ArchiveElement, ArchiveNode, A
 import type { ArchiveSuppressions } from './lint-suppressions.ts'
 import { decodeHTML } from 'entities'
 import { archiveBlockCheck, hasSourceLineBoundary, isSourcePlacedWrapper, standsOnOwnLine } from './archive-layout.ts'
-import { archiveTags, htmlWhitespaceOnly } from './core.ts'
+import { archiveChildrenInline, archiveTags, htmlWhitespaceOnly } from './core.ts'
 import { literalTags } from './source-format.ts'
-import { archiveFlowWrappers } from './tag-layout.ts'
 
-const phrasingParents = new Set(['dt', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'summary'])
 const lineBreak = /[\r\n]/u
 const blankLine = /(?:\r\n|\r(?!\n)|\n)[ \t]*[\r\n]/u
 const lineEnding = /\r\n|\n|\r/u
@@ -139,7 +137,7 @@ export function lintBlockSpacing(source: string, archive: ArchiveDocument, suppr
       }
       if (node.type === 'element' && ! literalTags.has(node.tag) && node.closeFrom !== undefined && node.closeTo !== undefined) {
         const childParent = { tag: node.tag, from: node.openFrom, openTo: node.openTo, closeFrom: node.closeFrom, to: node.closeTo, parent }
-        walk(node.children, childParent, inline || phrasingParents.has(node.tag) || (! archiveTags[node.tag]?.block && ! archiveFlowWrappers.has(node.tag)), depth + 1)
+        walk(node.children, childParent, archiveChildrenInline(node.tag, inline), depth + 1)
       }
     }
   }

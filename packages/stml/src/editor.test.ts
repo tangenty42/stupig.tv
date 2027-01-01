@@ -189,6 +189,33 @@ test('save writes paragraph repairs in one undo step and still accepts unresolve
   assert.equal(view.text(), body)
 })
 
+test('save wraps each standalone image card with a paragraph and list in its caption, in one undo step', () => {
+  const card = [
+    '<image-card src="att-id://20">',
+    '  <p>每人记有『德育分』：</p>',
+    '',
+    '  <ul>',
+    '    <li>迟到扣分❌；</li>',
+    '    <li>早到加分✅；</li>',
+    '  </ul>',
+    '</image-card>',
+  ]
+  const bare = card.join('\n')
+  const wrapped = `<p>\n${card.map(line => line && `  ${line}`).join('\n')}\n</p>`
+  const body = `<p></p>\n\n${bare}\n\n${bare}\n`
+  const expected = `<p></p>\n\n${wrapped}\n\n${wrapped}\n`
+  const e = editor(body, body.length, body.length, { save: { write: () => {} } })
+  assert.deepEqual(readArchive(e.view.state)?.diagnostics.map(issue => issue.code), ['W30', 'W30'])
+  assert.equal(e.key('Mod-s'), true)
+  assert.equal(e.text(), expected)
+  assert.deepEqual(readArchive(e.view.state)?.diagnostics, [])
+  assert.equal(e.key('Mod-s'), true)
+  assert.equal(undo(e.view), true)
+  assert.equal(e.text(), body)
+  assert.equal(redo(e.view), true)
+  assert.equal(e.text(), expected)
+})
+
 test('save normalizes either code-block layout in one undoable change', () => {
   for (const [body, expected] of [
     ['<pre><code>\n  111\n</code></pre>', '<pre><code>111</code></pre>'],

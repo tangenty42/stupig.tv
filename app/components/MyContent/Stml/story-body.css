@@ -111,14 +111,17 @@
   content: '######';
 }
 
-.story-body :deep(p) {
+.story-body :deep(p),
+.story-body :deep([role='paragraph']) {
   @apply my-2;
 }
 
 /* After the section wrapping, former top-level blocks live one level deeper;
    keep their roomier margins in both positions. */
 .story-body :deep(> p),
-.story-body :deep(section > p) {
+.story-body :deep(section > p),
+.story-body :deep(> [role='paragraph']),
+.story-body :deep(section > [role='paragraph']) {
   @apply my-6;
 }
 
@@ -790,7 +793,8 @@
   padding-top: var(--iframe-height, 56.25%);
 }
 
-.story-body :deep(.carousel-caption p) {
+.story-body :deep(.carousel-caption p),
+.story-body :deep(.carousel-caption [role='paragraph']) {
   @apply my-1;
 }
 

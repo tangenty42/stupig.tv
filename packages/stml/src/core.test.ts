@@ -561,11 +561,11 @@ test('rejects the retired iframe protocol on native iframes and iframe cards', (
   }
 })
 
-test('allows phrasing iframe cards inside paragraphs and keeps block captions outside them', () => {
+test('allows block captions inside inline iframe cards but keeps native iframes out of paragraphs', () => {
   const src = 'https://player.bilibili.com/player.html?aid=123'
   assert.deepEqual(parseArchive(`${prefix}<p><iframe-card src="${src}">图注</iframe-card></p>`).diagnostics, [])
-  const invalid = parseArchive(`${prefix}<p><iframe-card src="${src}"><blockquote>引用</blockquote></iframe-card></p>`)
-  assert.ok(invalid.diagnostics.some(issue => issue.severity === 'error'))
+  const caption = parseArchive(`${prefix}<p><iframe-card src="${src}"><blockquote>引用</blockquote></iframe-card></p>`)
+  assert.ok(publicArchive(caption))
   const native = parseArchive(`${prefix}<p><iframe src="${src}"></iframe></p>`)
   assert.ok(native.diagnostics.some(issue => issue.severity === 'error'))
 })
@@ -711,8 +711,8 @@ test('card shapes adapt to their parents and explicit direct table rows are acce
     '<table>\n  <tr><td>1</td></tr>\n</table>',
   ].join('\n\n')
   assert.deepEqual(parseArchive(prefix + body).diagnostics, [])
-  const invalid = parseArchive(`${prefix}<p><image-card src="att://示意.png"><p>图注</p></image-card></p>`)
-  assert.equal(publicArchive(invalid), null)
+  const image = parseArchive(`${prefix}<p><image-card src="att://示意.png"><p>图注</p></image-card></p>`)
+  assert.ok(publicArchive(image))
 })
 
 test('blockquote variants and plain-text titles are optional and scoped to the quote', () => {

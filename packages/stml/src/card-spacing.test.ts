@@ -20,6 +20,7 @@ test('requires space at each inline card boundary, including source HTML links a
     '<a href="https://example.test">链接</a>',
     '<img src="att://图.png">',
     '<image-card src="att://图.png">图注</image-card>',
+    '<image-card src="att://图.png"><p>图注</p></image-card>',
     '<good>机密</good>',
     '<carousel>轮播</carousel>',
   ]) {

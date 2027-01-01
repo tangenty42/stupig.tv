@@ -16,7 +16,7 @@ import { isScalar, parseDocument, stringify } from 'yaml'
 import { blockCompletion, indentedBlock } from './block-completion.ts'
 import { isCompactBlockChild } from './block-spacing-lint.ts'
 import { compactCardSlot } from './card-slot.ts'
-import { archiveCardTags, archiveHtmlParser, archiveTags, canContainParagraph, isLegalTag, legalAddressAttribute, scanFrontMatter, splitFrontMatter } from './core.ts'
+import { archiveCardTags, archiveChildrenInline, archiveHtmlParser, archiveTags, canContainParagraph, isLegalTag, legalAddressAttribute, scanFrontMatter, splitFrontMatter } from './core.ts'
 import { parseArchiveForEditor } from './editor-archive.ts'
 import { planArchiveFormat } from './format-fixes.ts'
 import { frontMatterKeys, yamlComments } from './front-matter.ts'
@@ -231,6 +231,7 @@ function textContext(state: EditorState, pos: number) {
 
   let parent: string | undefined
   let paragraphAllowed = true
+  let inCaption = false
   let carousel = false
   let cardsAllowed = true
   for (const node of ancestors(state, pos)) {
@@ -246,8 +247,10 @@ function textContext(state: EditorState, pos: number) {
       const name = tagName(state, open) ?? undefined
       if (name && opaqueElements.has(name))
         return { allowed: false }
-      if (name && ! canContainParagraph(name) && (/^(?:p|dt|summary|h[1-6])$/u.test(name) || archiveTags[name]?.block === false))
-        paragraphAllowed = false
+      if (name && ! inCaption) {
+        paragraphAllowed &&= ! archiveChildrenInline(name, false)
+        inCaption = archiveCardTags.has(name)
+      }
       const scope = name && resourceSlotScope(name, editorKind(state))
       if (! scope || (! parent && scope !== 'direct'))
         cardsAllowed = false

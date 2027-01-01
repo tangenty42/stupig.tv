@@ -49,9 +49,13 @@ test('offers to wrap standalone inline cards and inline good as ordinary paragra
   assert.deepEqual(contentIssues(`<div>${cards}</div>`), [cards])
 })
 
-test('allows standalone carousel, good with block descendants and cards with block captions', () => {
-  const blocks = '<good><p>整块机密</p></good>\n\n<iframe-card src="https://player.bilibili.com/player.html?aid=1"><p>图注</p></iframe-card>\n\n<carousel>原样</carousel>'
-  assert.deepEqual(contentIssues(blocks), [])
+test('treats cards with block captions as inline without changing standalone good or carousel', () => {
+  const card = '<iframe-card src="https://player.bilibili.com/player.html?aid=1"><p>图注</p></iframe-card>'
+  const blocks = `<good><p>整块机密</p></good>\n\n${card}\n\n<carousel>原样</carousel>`
+  assert.deepEqual(contentIssues(blocks), [card])
+  assert.deepEqual(contentIssues(`<div>查看 ${card} 详情</div>`), [`查看 ${card} 详情`])
+  assert.deepEqual(contentIssues(`<good>${card}</good>`), [`<good>${card}</good>`])
+  assert.deepEqual(contentIssues(`<p>${card}</p>`), [])
 })
 
 test('treats an existing slot or tight list item as a content boundary', () => {

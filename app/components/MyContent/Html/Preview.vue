@@ -107,6 +107,14 @@ function has_caption(nodes: readonly ContentHtmlNode[]) {
   return nodes.some(node => node.type !== 'text' || /[^\t\n\f\r ]/u.test(node.text))
 }
 
+// An inline card can contain a block caption, even through another inline
+// wrapper. The HTML parser would close a native <p> at that inner block.
+function contains_block(node: ContentHtmlNode): boolean {
+  if (node.type === 'redacted')
+    return node.placement === 'block'
+  return node.type === 'element' && (node.block || node.children.some(contains_block))
+}
+
 function has_control(nodes: readonly ContentHtmlNode[]): boolean {
   return nodes.some(node => node.type === 'element' && (
     (node.tag === 'a' && node.resource?.status !== 'denied')
@@ -194,6 +202,8 @@ function render_node(node: ContentHtmlNode, path: string): VNodeChild {
   const attrs = { ... node.attrs, key: path }
   const line = props.flowSpans ? undefined : node.line
   const children = () => render_children(node.children, path)
+  if (node.tag === 'p' && node.children.some(contains_block))
+    return h('div', { ... attrs, 'role': 'paragraph', 'data-line': line }, children())
   switch (node.tag) {
     case 'a':
       if (resource.status === 'denied')

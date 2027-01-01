@@ -493,6 +493,33 @@ it('counts the visible end-of-file row in the consecutive blank-line warning', (
   expect(api.format_for_save()).toBe(baseline)
 })
 
+it('validates identical block captions the same way inside a paragraph and at the document root', () => {
+  const card = [
+    '<image-card src="att-id://20">',
+    '  <p>每人记有『德育分』：</p>',
+    '',
+    '  <ul>',
+    '    <li>迟到、自习吵闹、不交作业扣分❌；</li>',
+    '    <li>早到打卡、成绩排名靠前加分✅；</li>',
+    '  </ul>',
+    '</image-card>',
+  ]
+  const nested = card.map(line => line && `    ${line}`).join('\n')
+  const bare = card.join('\n')
+  const source = `${baseline}\n<div>\n  <p>\n${nested}\n  </p>\n</div>\n\n${bare}\n`
+  const { api, mount } = create(source)
+  const from = source.lastIndexOf('<image-card')
+  const expected = [expect.objectContaining({ from, code: 'W30', severity: 'warning' })]
+  expect(api.issues.value).toEqual(expected)
+  const view = mount()
+  expect(api.validate()).toEqual(expected)
+  const wrapped = `<p>\n${card.map(line => line && `  ${line}`).join('\n')}\n</p>`
+  view.dispatch({ changes: { from, to: from + bare.length, insert: wrapped }, userEvent: 'input.paste' })
+  expect(api.validate()).toEqual([])
+  expect(undo(view)).toBe(true)
+  expect(api.validate()).toEqual(expected)
+})
+
 it('reports a single nesting error for an explicitly closed table cell before and after mounting', () => {
   const source = '---\ntitle: 样例\n---\n<table><tbody><tr><td>外<td>内</td></td></tr></tbody></table>'
   const { api, mount } = create(source)

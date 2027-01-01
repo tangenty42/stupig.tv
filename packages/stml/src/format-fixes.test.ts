@@ -367,20 +367,31 @@ test('uses visible punctuation on both sides of inline tags when formatting gaps
 })
 
 test('preserves the inline media label separator after a private child is redacted', () => {
-  const source = `${header}<image-card src="att://封面.png"><p><span>one </span><good> two</good>。three</p></image-card>\n`
+  const source = `${header}<p><image-card src="att://封面.png"><p><span>one </span><good> two</good>。three</p></image-card></p>\n`
   assert.equal(planArchiveFormat(source).source, source.replace('<good> two', '<good>two'))
 })
 
-test('expands a compact caption list when the card has no explicit media label', () => {
+test('keeps legal cards with block captions in the same paragraph as surrounding prose', () => {
+  const card = '<content-card src="legal-id://6/latest"><p>协议正文</p></content-card>'
+  const source = `${header}查看${card}了解详情\n`
+  const options = { kind: 'legal' } as const
+  const formatted = planArchiveFormat(source, undefined, options)
+  assert.equal(formatted.source, `${header}<p>查看 ${card} 了解详情</p>\n`)
+  assert.deepEqual(parseArchiveForEditor(formatted.source, options).diagnostics, [])
+})
+
+test('wraps every card type in a paragraph and expands the caption list independently', () => {
   const cards = [
     ['image-card', 'att://足球01.png'],
     ['iframe-card', 'https://player.bilibili.com/player.html?bvid=BV1GJ411x7h7'],
     ['file-card', 'att://规则.txt'],
     ['content-card', 'story://足球规则'],
+    ['link-card', 'https://example.test/rules'],
   ]
   for (const [tag, url] of cards) {
     const source = `${header}<div><${tag} src="${url}"><ul><li>一共六人，分两队</li><li>只用 <strong>一枚硬币</strong></li><li>先得 <code>N</code> 分</li></ul></${tag}></div>\n`
-    const expected = source.replace('<ul><li>', '<ul>\n  <li>').replaceAll('</li><li>', '</li>\n  <li>').replace('</li></ul>', '</li>\n</ul>')
+    const expected = source.replace('<div>', '<div><p>').replace('</div>', '</p></div>')
+      .replace('<ul><li>', '<ul>\n  <li>').replaceAll('</li><li>', '</li>\n  <li>').replace('</li></ul>', '</li>\n</ul>')
     const plan = planArchiveFormat(source)
 
     assert.equal(plan.source, expected)
@@ -554,10 +565,10 @@ test('preserves comments, entities, private captions and literal code in paired 
   assert.equal(planArchiveFormat(source, archive).source, `${header + [... cards.map(card => `<p>${card}</p>`), literal].join('\n\n')}\n`)
 })
 
-test('leaves containers with block content and compact card placements unwrapped', () => {
+test('leaves block good, wrapped captions, carousel items and compact card placements unchanged', () => {
   const body = [
     '<good><p>机密段落</p></good>',
-    '<file-card src="att://说明.txt"><p>附件图注</p></file-card>',
+    '<p><file-card src="att://说明.txt"><p>附件图注</p></file-card></p>',
     '<carousel><image-card src="/图.png" /> <good>轮播项</good></carousel>',
     '<ul>\n  <li><file-card src="att://说明.txt" /></li>\n</ul>',
   ].join('\n\n')
