@@ -10,7 +10,7 @@ import type { LintListItem } from './editor/diagnostics'
 import type { StmlEditorPosition } from './editor/view-state'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
 import { closeBrackets, deleteBracketPair } from '@codemirror/autocomplete'
-import { deleteCharBackward, deleteCharForward, history, historyField, historyKeymap } from '@codemirror/commands'
+import { deleteCharBackward, deleteCharForward, history, historyField, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { bracketMatching } from '@codemirror/language'
 import { lintGutter } from '@codemirror/lint'
 import { Compartment, EditorState } from '@codemirror/state'
@@ -470,7 +470,12 @@ export function useStmlEditor(options: StmlEditorOptions) {
     const end = from + insert.length
     const selection = view.state.selection
     const at_caret = selection.ranges.length === 1 && selection.main.empty && selection.main.head === from
-    view.dispatch({ changes: { from, to, insert }, selection: ! keep_selection || at_caret ? { anchor: end } : undefined })
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: ! keep_selection || at_caret ? { anchor: end } : undefined,
+      // A drop can replace a reference inside a carousel inserted just one gesture earlier.
+      annotations: isolateHistory.of('full'),
+    })
     if (! keep_selection)
       view.focus()
     return end

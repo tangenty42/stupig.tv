@@ -481,6 +481,22 @@ it.each(['prefix ', 'prefix\t', '---\ncover: '])('inserts directly after existin
 
 const image_card = '<image-card src="att-id://42" />'
 const file_card = '<file-card src="att-id://43" />'
+
+it('undoes a quick attachment replacement separately from the drop that inserted its carousel', () => {
+  const { api, mount } = create(baseline)
+  const view = mount()
+  const at = baseline.indexOf('<p>')
+  expect(api.track_attachment_insertion(at)([image_card, file_card])).toBe(true)
+  const inserted = view.state.sliceDoc()
+  expect(inserted).toContain(`<carousel>${image_card}${file_card}</carousel>`)
+  expect(api.handle_attachment_drop(inserted.indexOf('att-id://43') + 5, [cover_image])).toBe(true)
+  expect(view.state.sliceDoc()).toBe(inserted.replace('att-id://43', 'att-id://42'))
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(inserted)
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline)
+})
+
 it.each([
   '|<p>后</p>', '<p>前</p>\n|\n<p>后</p>', '<p>前</p>\n|', '<p>图|。</p>', '<p>🎨|图片</p>',
   '<p>|</p>', '<p>前|后</p>', `<p><carousel>${image_card}|${image_card}</carousel></p>`,
