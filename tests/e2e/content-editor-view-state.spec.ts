@@ -120,8 +120,16 @@ test('restores per-draft editor layout and scroll after re-entry and reload', as
 
   await page.getByRole('button', { name: '退出全屏', exact: true }).click()
   await page.getByRole('button', { name: '微服私访', exact: true }).click()
-  // Wait for the preview to grow, then scroll the document past the sticky preview.
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(1800)
+  // ResizeObserver can clip the first tall preview frame while the editor is still growing.
+  await expect(editor).not.toBeVisible()
+  const preview = page.locator('.story-preview-pane')
+  await expect.poll(() => preview.evaluate((pane) => {
+    const box = pane.closest('.my-height-transition')
+    const content = box?.firstElementChild
+    return !! box && !! content && ! box.hasAttribute('data-height-animating')
+      && Math.abs(box.getBoundingClientRect().height - content.getBoundingClientRect().height) < 1
+      && document.documentElement.scrollHeight - window.innerHeight > 1800
+  })).toBe(true)
   const page_top = 1100
   await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), page_top)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(page_top)
