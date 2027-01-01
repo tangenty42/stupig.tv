@@ -124,6 +124,10 @@ ID 引用迁移还间接使用旧配置和错误结构。新增的仅供构建�
 
 档案与协议共用[边缘预热](7_storage/AGENT-DESIGN.md#各后台任务)。提交前重新核对各自工作区及对象状态，读取时各自授权。未改变生产环境启用条件。
 
+## 2027-01-01 历史迁移的卡片排版
+
+现行 STML 允许行内卡片使用块级图注。为保留六份历史迁移的原始产物，[迁移构建](../../../scripts/migration/build.ts)沿用 `a387ca4b` 的[段落排版](../../../scripts/migration/frozen-stml/packages/stml/src/archive-layout.ts.txt)。内容卡迁移另用同一版的[卡片间距](../../../scripts/migration/frozen-content-card/packages/stml/src/card-spacing.ts.txt)和[标签排版](../../../scripts/migration/frozen-content-card/packages/stml/src/tag-layout.ts.txt)。[冻结测试](../../../scripts/migration/frozen.test.ts)仍按原摘要核对。
+
 ## 编辑与阅读走查
 
 编号沿用 2026-12-16 的 47 个场景，按现行入口和引用规则复核。既有[11 个定向用例](#2026-12-16--编辑工作区复用)和[草稿交接记录](1_drafts/AGENT.md#2026-12-17-编辑权交接断网和冲突恢复验收)只证明各自范围。未逐项跑完人工验收。核对时记录入口、身份、数据、触发动作和实际结果，重点看窄屏深色模式、中文输入法、键盘与读屏、跨标签及跨浏览器焦点。原图和撤权的替身结果不能替代[真实存储与边缘读取](6_access/AGENT.md#待办)。
