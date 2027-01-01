@@ -15,9 +15,9 @@
     </div>
 
     <div ref="body_wrapper" :style="body_min_height === null ? undefined : { minHeight: `${body_min_height}px` }">
-      <div class="overflow-x-auto pb-2">
-        <div class="min-w-[56rem] overflow-hidden rounded-sm border border-slate-200 dark:border-slate-700">
-          <div class="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+      <div class="flex overflow-x-auto pb-2">
+        <div class="min-w-[56rem] flex-1 rounded-sm border border-slate-200 dark:border-slate-700" :style="month_margins">
+          <div class="grid grid-cols-7 rounded-t-sm border-b border-slate-200 bg-slate-50 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
             <span
               v-for="(day, index) in week_labels"
               :key="day"
@@ -31,9 +31,9 @@
           <div
             v-for="row in rows"
             :key="row.key"
-            class="relative border-b border-slate-200 last:border-b-0 dark:border-slate-700"
+            class="relative border-b border-slate-200 last:rounded-b-sm last:border-b-0 dark:border-slate-700"
           >
-            <div class="grid grid-cols-7">
+            <div class="grid grid-cols-7 overflow-hidden rounded-[inherit]">
               <div
                 v-for="(cell, index) in row.cells"
                 :key="index"
@@ -326,6 +326,13 @@ function build_rows(month: Dayjs): CalendarRow[] {
 }
 
 const rows = computed(() => build_rows(displayed_month.value))
+
+// A segment extending left of the scroll origin is unreachable. Reserve space
+// on the grid itself only where a month continuation crosses its outer border.
+const month_margins = computed(() => ({
+  marginLeft: rows.value[0]?.segments.some(segment => segment.stretch_back && segment.start_col === 0) ? `${MONTH_STRETCH}px` : undefined,
+  marginRight: rows.value.at(- 1)?.segments.some(segment => segment.stretch_forward && segment.end_col === 6) ? `${MONTH_STRETCH}px` : undefined,
+}))
 
 // Sticky floor: measured from the rendered wrapper (header, borders, padding
 // and the horizontal scrollbar included) after each month renders, and only

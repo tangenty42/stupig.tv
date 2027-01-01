@@ -176,6 +176,52 @@ test('calendar titles, square underlines and continuation arrows share the event
   await expect(others.last()).toHaveCSS('color', muted)
 })
 
+test('cross-month links extend past the calendar and remain reachable at both scroll limits', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/stml-layout?calendar=1')
+  await ready(page)
+  const calendar = page.locator('section.p-4 > div').first()
+  const scroller = calendar.locator('.overflow-x-auto')
+  const width = () => scroller.evaluate(node => node.scrollWidth)
+  const next = calendar.getByRole('button', { name: '下个月' })
+  const links = calendar.getByRole('link', { name: '寒假活动' })
+
+  // December has room inside the grid. January ends on Sunday, February
+  // starts on Monday and ends on Sunday, and March only starts on Monday.
+  const regular = await width()
+  await next.click()
+  const one_side = await width()
+  expect(one_side).toBeGreaterThan(regular)
+  await next.click()
+  await expect(links).toHaveCount(4)
+  expect(await width()).toBeGreaterThan(one_side)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+
+  for (const viewport of [375, 1100]) {
+    await page.setViewportSize({ width: viewport, height: 800 })
+    await scroller.scrollIntoViewIfNeeded()
+    const scrollable = await scroller.evaluate(node => node.scrollWidth > node.clientWidth)
+    expect(scrollable).toBe(viewport === 375)
+    for (const left of [true, false]) {
+      await scroller.evaluate((node, left) => {
+        node.scrollLeft = left ? 0 : node.scrollWidth
+      }, left)
+      const link = left ? links.first() : links.last()
+      const day = calendar.getByText(left ? '一' : '日', { exact: true })
+      const edge = await day.evaluate((node, left) => node.getBoundingClientRect()[left ? 'left' : 'right'], left)
+      const hit = await link.evaluate((node, { left, edge }) => {
+        const rect = node.getBoundingClientRect()
+        const x = left ? rect.left + 1 : rect.right - 1
+        return (left ? x < edge : x > edge) && node.contains(document.elementFromPoint(x, rect.top + rect.height / 2))
+      }, { left, edge })
+      expect(hit).toBe(true)
+    }
+  }
+  await page.setViewportSize({ width: 375, height: 800 })
+  await next.click()
+  expect(await width()).toBe(one_side)
+})
+
 test('a direct list cover waits for decoding and paints blended pixels through its reveal', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.addInitScript(() => {

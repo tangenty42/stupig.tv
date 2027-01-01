@@ -12,7 +12,7 @@
           :key="editor_session_key"
           ref="story_editor"
           v-model="source"
-          :header="header_meta ? { title: header_meta.title, labels: header_labels, desc: header_desc, cover: header_cover, coverUrl: header_cover_url, coverImage: header_cover_image, date: header_date } : null"
+          :header="editor_header"
           :panel="is_edit ? attachment_panel : undefined"
           :upload-picks="upload_picks"
           :history-key="cloud.lease_epoch"
@@ -85,6 +85,7 @@ import { draft_upgrade_message } from '@shared/content-draft'
 import { content_name_key } from '@shared/content-reference'
 import { parse_story_html, story_lint_limits } from '@shared/content-story-html'
 import { settings } from '@shared/settings'
+import { story_rating_rank } from '@shared/types/content'
 import { coverAccessProblem, parseIdReference } from '@stupig/stml/id-references'
 import { withReferenceFragment } from '@stupig/stml/urls'
 import { content_browser_navigation } from '~/features/content/browser-navigation'
@@ -136,7 +137,8 @@ if (import.meta.client) {
 }
 await editing.ready
 const { user, source, existing_stories, stories_completion_failure, attachment_panel } = editing
-useBreadcrumbTitle(() => existing_stories.value?.find(story => story.id === story_id)?.title)
+const published_story = computed(() => existing_stories.value?.find(story => story.id === story_id))
+useBreadcrumbTitle(() => published_story.value?.title)
 
 const story_source_config = computed(() => ({
   ... story_lint_limits(settings.app.content.kinds.story),
@@ -151,14 +153,8 @@ const header_meta = computed(() => parse_story_html(header_source.value, story_s
 useHead({ title: '蠢猪档案 - 编辑' })
 
 useSeoMeta({ robots: 'noindex, nofollow' })
-const header_labels = computed(() => header_meta.value?.labels ?? [])
-const header_desc = computed(() => header_meta.value?.description ?? null)
 const header_cover_source = computed(() => header_meta.value?.cover ?? null)
 const header_cover_reference = computed(() => parseIdReference(header_cover_source.value ?? ''))
-const header_date = computed(() => {
-  const meta = header_meta.value
-  return meta ? format_event_range(meta.event_precision, meta.event_entries, time_context.value.timezone) : null
-})
 
 const stored_attachments = computed(() => attachment_panel.catalog.data.value?.attachments ?? (attachment_panel.catalog.active ? null : []))
 const header_cover_file = computed(() => {
@@ -168,12 +164,24 @@ const header_cover_file = computed(() => {
   const stable = header_cover_reference.value
   return stored_attachments.value?.find(item => (stable ? (item.reference_id ?? String(item.id)) === stable.id : content_name_key(item.file_name) === content_name_key(cover)) && item.is_image && ! coverAccessProblem(item.is_private, item.original_only))
 })
-const header_cover_url = computed(() => {
-  const url = header_cover_file.value?.url
-  return url ? withReferenceFragment(url, header_cover_reference.value?.suffix) : null
+const editor_header = computed(() => {
+  const meta = header_meta.value
+  if (! meta)
+    return null
+  const file = header_cover_file.value
+  const reference = header_cover_reference.value
+  return {
+    title: meta.title,
+    labels: meta.labels,
+    rating: story_rating_rank(meta.labels),
+    desc: meta.description,
+    cover: reference ? file?.file_name ?? null : meta.cover,
+    coverUrl: file?.url ? withReferenceFragment(file.url, reference?.suffix) : null,
+    coverImage: file?.image,
+    date: format_event_range(meta.event_precision, meta.event_entries, time_context.value.timezone),
+    views: published_story.value?.visit_total,
+  }
 })
-const header_cover_image = computed(() => header_cover_file.value?.image)
-const header_cover = computed(() => header_cover_reference.value ? header_cover_file.value?.file_name ?? null : header_cover_source.value)
 
 const { cloud, private_blocked, editor_session_key,
   draft_status, save_pending, tab_writable,

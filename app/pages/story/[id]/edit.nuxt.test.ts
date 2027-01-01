@@ -1,3 +1,4 @@
+import type { ContentStorySummary } from '@shared/types/content'
 import type { ContentDeleteImpact } from '@shared/types/content-delete-impact'
 import type { ContentDraftSnapshot, DraftCommand, DraftResult } from '@shared/types/content-draft'
 import type { LintListItem } from '~/features/content/stml/editor/diagnostics'
@@ -384,6 +385,36 @@ it('preserves a cover fragment after the server-issued image query in the editor
   store.source = '---\ntitle: 档案\ncover: "att-id://4#crop?wide"\n---\n'
   await nextTick()
   expect(wrapper.get('.story-header-band img').attributes('src')).toContain('/api/links/attachments/4?version=v1#crop?wide')
+})
+
+it.each([7, null])('previews the draft rating in the detail header without recent visitors (story %s)', async (story_id) => {
+  const stories = useState<ContentStorySummary[] | null>('stories')
+  const previous = stories.value
+  onTestFinished(() => {
+    stories.value = previous
+  })
+  stories.value = [{
+    id: 7, title: '正式版', labels: ['#人上人'], visit_total: 17, event_dates: [], event_precision: 'day',
+    desc: null, cover: null, cover_url: null, cover_version: null, created_at: '', updated_at: '',
+  }]
+  const { wrapper, store } = await mount_active_editor({ story_id })
+  onTestFinished(() => wrapper.unmount())
+  const header = wrapper.get('.story-header-band')
+  for (const [label, rank] of [['夯', '5'], ['NPC', '2']] as const) {
+    store.source = `---\ntitle: 草稿\nlabels:\n  - /${label}\n  - 活动\n---\n<unknown>`
+    await nextTick()
+    expect(header.get('.story-watermark-detail').attributes('data-rating')).toBe(rank)
+    expect(header.text()).toContain('活动')
+    expect(header.find('.story-visitors').exists()).toBe(false)
+  }
+  if (story_id === null)
+    expect(header.find('.story-views').exists()).toBe(false)
+  else
+    expect(header.get('.story-views').text()).toBe('浏览量17')
+
+  store.source = '---\ntitle: 草稿\n---\n'
+  await nextTick()
+  expect(header.find('.story-watermark').exists()).toBe(false)
 })
 
 it('replaces invalid story metadata with a dash and restores the current title despite body errors', async () => {

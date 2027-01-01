@@ -127,6 +127,8 @@
 
 云端草稿就绪时，连接转圈淡出，随后编辑内容淡入。编辑页复用全站页面的过渡时长和减少动态效果设置。
 
+编辑页头与[详情页](../0_pages/0_story/AGENT-DESIGN.md#特殊标签)共用评分水印。新增、更换或移除草稿里的评分标签时，水印随之更新。已发布档案的浏览量取自已有的列表摘要。编辑页不显示最近访客，也不记录到访。
+
 首次读取或新建草稿失败时，显示『重新加载』并以 Toast 说明失败来源。按原保活间隔自动重试，连续失败时保留按钮并合并 Toast。手动重试期间显示连接转圈，失败时可再次提示。新建重试复用同一页的 `request_id`。首次读取确认 404 时返回档案列表。确认 403 时显示云端草稿无权访问并停止打开请求。
 
 ### 状态文字
@@ -209,7 +211,7 @@
 | 档案未发布前不能上传附件 | `editing.test.ts` 的 “rejects attachment uploads before a story exists” |
 | 跨标签页、过期、丢失回复、舍弃的完整流程 | `tests/e2e/content-draft-*.spec.ts` |
 | 服务端的租约判定、命令序号、重放、`snapshot_changed`、发布基线、`reset`、列表查询范围与排序 | [draft.service.test.ts](../../../../server/services/content/kinds/story/draft.service.test.ts)使用数据库替身。实际的写入、回滚和并发见[临时库专项](../../../../scripts/verify/cloud-drafts.ts) |
-| 恢复区对话框 | [编辑页组件测试](../../../../app/pages/story/[id]/edit.nuxt.test.ts) |
+| 页头评分预览、浏览量与恢复区对话框 | [编辑页组件测试](../../../../app/pages/story/[id]/edit.nuxt.test.ts) |
 
 ## 档案和协议共用的草稿会话
 

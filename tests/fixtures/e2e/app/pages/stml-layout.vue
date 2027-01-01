@@ -87,6 +87,7 @@ const calendar_stories = [
   { ... stories[0]!, id: 1, title: '冬季运动会', event_dates: ['2026-11-30', '2026-12-08'] },
   { ... stories[0]!, id: 2, title: '校园艺术节', event_dates: ['2026-12-05', '2026-12-10'] },
   { ... stories[0]!, id: 3, title: '元旦晚会', event_dates: ['2026-12-31', '2027-01-01'] },
+  { ... stories[0]!, id: 4, title: '寒假活动', event_dates: ['2027-01-31', '2027-03-01'] },
 ]
 const spacing_fixture = useRoute().query.spacing === '1'
 const nested_links_fixture = useRoute().query.nestedLinks === '1'
