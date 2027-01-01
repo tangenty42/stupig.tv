@@ -40,6 +40,25 @@ export class MigrationFailure extends Error {
   constructor(public code: string, message: string) { super(message) }
 }
 
+// This frozen bundle returns BIGINT cursors as strings named "id". MySQL resolves
+// ORDER BY id to that alias, but WHERE id>? to the numeric column. Qualify only
+// the two affected page reads so the next batch cannot repeat or skip rows.
+function backfill_page_sql(file: MigrationFile, sql: unknown) {
+  if (file.filename !== '20261214130000_content_engine_backfill.ts'
+    || file.checksum !== '0f4c4349af0f030f37391af46c9a63f8261e00fb0c09cf42f17d456c45581abc'
+    || typeof sql !== 'string') {
+    return sql
+  }
+  switch (sql.replace(/\s+/gu, ' ')) {
+    case 'SELECT CAST(id AS CHAR) id,created_by,created_at FROM content_stories WHERE id>? ORDER BY id LIMIT 20':
+      return sql.replace('ORDER BY id', 'ORDER BY content_stories.id')
+    case 'SELECT CAST(id AS CHAR) id,policy_key,created_at FROM policies WHERE id>? ORDER BY id LIMIT 20':
+      return sql.replace('ORDER BY id', 'ORDER BY policies.id')
+    default:
+      return sql
+  }
+}
+
 // Both SQL files are frozen. Check under the migration lock before recording
 // an attempt, including when resuming a chain between rename and retirement.
 async function guard_action_cutover(connection: mysql.Connection, filename: string) {
@@ -280,7 +299,9 @@ export async function run_migrations(options: MigrationOptions = {}) {
       [file.filename, file.checksum, phase, checkpoint_json(checkpoint), attempt, attempt])
       const db_call = async (method: 'query' | 'execute', sql: unknown, values?: unknown) => {
         await assert_active()
-        return method === 'query' ? connection.query(sql as string, values as Parameters<mysql.Connection['query']>[1]) : connection.execute(sql as string, values as Parameters<mysql.Connection['execute']>[1])
+        if (method === 'query')
+          return connection.query(sql as string, values as Parameters<mysql.Connection['query']>[1])
+        return connection.execute(backfill_page_sql(file, sql) as string, values as Parameters<mysql.Connection['execute']>[1])
       }
       const db = { query: (sql: unknown, values?: unknown) => db_call('query', sql, values), execute: (sql: unknown, values?: unknown) => db_call('execute', sql, values) } as MigrationDatabase
       const ctx: MigrationContext = {

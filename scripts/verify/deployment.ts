@@ -233,7 +233,12 @@ async function verify() {
     await connection.query('UPDATE content_stories SET markdown=\'<p>case</p>\' WHERE id=1')
     const [[body]] = await connection.query<RowDataPacket[]>('SELECT body_revision FROM content_stories WHERE id=1')
     assert.equal(Number(body!.body_revision), 2)
+    // A single short page can still repeat its two-digit IDs if its last cursor is "4".
+    await connection.query('UPDATE policies SET id=10 WHERE policy_key=\'presence\'')
     await run_migrations({ ... empty, maintenance: true, through: '20261227000100_retire_transfer_reserved_path.sql' })
+    const [policy_ids] = await connection.query<RowDataPacket[]>(`SELECT p.id FROM policies p
+      JOIN content_entries e ON e.id=p.entry_id AND e.kind='legal' ORDER BY p.id`)
+    assert.deepEqual(policy_ids.map(row => Number(row.id)), [1, 2, 3, 4, 10])
     await connection.query(`INSERT INTO content_story_visits(story_id,visitor_key,last_viewed_at)
       VALUES(1,UNHEX(REPEAT('12',32)),UTC_TIMESTAMP(6))`)
     await connection.query(`INSERT INTO users(id,username,phone,password_hash) VALUES(1,'reader','13800000001','unused')`)
@@ -350,6 +355,13 @@ async function verify() {
     const options = await create('revised')
     const name = options.database_config.name
     await prepare_predecessor(connection, revised_stml_cutover)
+    // Exercise the packaged backfill across both a digit boundary and its 20-row page boundary.
+    const extra_stories = Array.from({ length: 20 }, (_, index) => {
+      const id = index + 2
+      const title = `Fixture ${id}`
+      return [id, title, 'day', '[]', story.replace('Fixture', title), 'public cache fixture']
+    })
+    await connection.query('INSERT INTO content_stories (id,title,event_precision,event_dates,markdown,public_html_body) VALUES ?', [extra_stories])
     await seed_legacy_redaction_history(connection)
     const original_rows = await snapshot(connection, true)
     const before = (await run_migrations({ ... options, preflight: true })).preflight!
