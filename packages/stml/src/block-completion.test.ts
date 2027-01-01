@@ -54,9 +54,9 @@ test('indents each block and puts the caret in its first child after accepting',
   }
 })
 
-test('completes all six heading levels on their own indented source line', () => {
-  for (let level = 1; level <= 6; level += 1) {
-    const trigger = `${'#'.repeat(level)} `
+test('completes all six heading levels with or without a trailing space', () => {
+  for (const trigger of ['#', '##', '###', '####', '#####', '######'].flatMap(marker => [marker, `${marker} `])) {
+    const level = trigger.trimEnd().length
     const source = `---\ntitle: 测试\n---\n<section>\n  ${trigger}\n</section>`
     const e = completion(source, source.indexOf(trigger) + trigger.length)
     const result = blockCompletion(e.context, true)
@@ -71,12 +71,14 @@ test('completes all six heading levels on their own indented source line', () =>
   }
 })
 
-test('requires exactly one ASCII space in an otherwise empty block position', () => {
-  for (const source of ['-', '1.', '>', '-  ', '1.\t', '>  ', '>\u00A0', '文字 - ', '2. ', '#', '#  ', '###\t', '##\u00A0', '####### ', '正文 # '])
+test('requires a single ASCII space for lists and quotes and allows at most one for headings', () => {
+  for (const source of ['-', '1.', '>', '-  ', '1.\t', '>  ', '>\u00A0', '文字 - ', '2. ', '#######', '#  ', '###\t', '##\u00A0', '####### ', '正文 #', '正文 # '])
     assert.equal(blockCompletion(completion(source).context, true), null, source)
   assert.equal(blockCompletion(completion('- ', 2).context, false), null)
   assert.equal(blockCompletion(completion('- 文字', 2).context, true), null)
   assert.equal(blockCompletion(completion('# ', 2).context, false), null)
+  assert.equal(blockCompletion(completion('#').context, false), null)
+  assert.equal(blockCompletion(completion('#文字', 1).context, true), null)
   assert.equal(blockCompletion(completion('# 文字', 2).context, true), null)
 
   const e = completion('- ')

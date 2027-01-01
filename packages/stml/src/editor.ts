@@ -791,7 +791,8 @@ function codeOptions(context: CompletionContext): CompletionResult | null {
 
 function blockOptions(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context
-  if (pos === 0 || state.sliceDoc(pos - 1, pos) !== ' ')
+  const last = pos > 0 ? state.sliceDoc(pos - 1, pos) : ''
+  if (last !== ' ' && last !== '#')
     return null
   return blockCompletion(context, textContext(state, pos).paragraphAllowed === true)
 }
