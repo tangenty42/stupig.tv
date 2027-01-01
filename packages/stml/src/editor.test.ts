@@ -3,7 +3,7 @@ import type { StmlEditorOptions } from './editor.ts'
 import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test -- The standalone package runs these tests with Node.
 import { test } from 'node:test'
-import { history, undo } from '@codemirror/commands'
+import { history, redo, undo } from '@codemirror/commands'
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
@@ -66,6 +66,47 @@ function editorAtCaret(source: string) {
   assert.ok(caret >= 0)
   return editor(source.replace('|', ''), caret)
 }
+
+test('paste stays separate from adjacent typing in both directions', () => {
+  const e = editor('')
+  const insert = (text: string, event: string, time: number) => e.view.dispatch({
+    ... e.view.state.replaceSelection(text),
+    annotations: Transaction.time.of(time),
+    userEvent: event,
+  })
+  insert('A', 'input.type', 1000)
+  insert('一\n二', 'input.paste', 1010)
+  insert('B', 'input.type', 1020)
+  insert('C', 'input.type', 1030)
+
+  for (const text of ['A一\n二', 'A', '']) {
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), text)
+    assert.deepEqual(e.selection(), [text.length, text.length])
+  }
+  assert.equal(undo(e.view), false)
+  for (const text of ['A', 'A一\n二', 'A一\n二BC']) {
+    assert.equal(redo(e.view), true)
+    assert.equal(e.text(), text)
+    assert.deepEqual(e.selection(), [text.length, text.length])
+  }
+})
+
+test('backspace after replacing a selection by paste or cut can be undone separately', () => {
+  for (const [event, text] of [['input.paste', '粘贴'], ['delete.cut', '']] as const) {
+    const e = editor('a原文b', 3, 1)
+    e.view.dispatch({ ... e.view.state.replaceSelection(text), userEvent: event, annotations: Transaction.time.of(1000) })
+    const from = e.view.state.selection.main.head - 1
+    e.view.dispatch({ changes: { from, to: from + 1 }, selection: { anchor: from }, userEvent: 'delete.backward', annotations: Transaction.time.of(1010) })
+
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), `a${text}b`)
+    assert.deepEqual(e.selection(), [1 + text.length, 1 + text.length])
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), 'a原文b')
+    assert.deepEqual(e.selection(), [3, 1])
+  }
+})
 
 function checkStructuredEnter(before: string, after: string) {
   const e = editorAtCaret(before)
@@ -146,6 +187,33 @@ test('save writes paragraph repairs in one undo step and still accepts unresolve
   assert.deepEqual(readArchive(view.view.state)?.diagnostics.map(issue => issue.code), ['SW05', 'SW05', 'SW05'])
   assert.equal(undo(view.view), true)
   assert.equal(view.text(), body)
+})
+
+test('save wraps each standalone image card with a paragraph and list in its caption, in one undo step', () => {
+  const card = [
+    '<image-card src="att-id://20">',
+    '  <p>每人记有『德育分』：</p>',
+    '',
+    '  <ul>',
+    '    <li>迟到扣分❌；</li>',
+    '    <li>早到加分✅；</li>',
+    '  </ul>',
+    '</image-card>',
+  ]
+  const bare = card.join('\n')
+  const wrapped = `<p>\n${card.map(line => line && `  ${line}`).join('\n')}\n</p>`
+  const body = `<p></p>\n\n${bare}\n\n${bare}\n`
+  const expected = `<p></p>\n\n${wrapped}\n\n${wrapped}\n`
+  const e = editor(body, body.length, body.length, { save: { write: () => {} } })
+  assert.deepEqual(readArchive(e.view.state)?.diagnostics.map(issue => issue.code), ['W30', 'W30'])
+  assert.equal(e.key('Mod-s'), true)
+  assert.equal(e.text(), expected)
+  assert.deepEqual(readArchive(e.view.state)?.diagnostics, [])
+  assert.equal(e.key('Mod-s'), true)
+  assert.equal(undo(e.view), true)
+  assert.equal(e.text(), body)
+  assert.equal(redo(e.view), true)
+  assert.equal(e.text(), expected)
 })
 
 test('save normalizes either code-block layout in one undoable change', () => {

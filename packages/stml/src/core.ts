@@ -156,6 +156,11 @@ const requiredSources = new Set([... archiveCardTags, 'iframe', 'img', 'source']
 const textNodes = new Set(['Text', 'EntityReference', 'CharacterReference', 'InvalidEntity'])
 const phrasingParents = new Set(['dt', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'pre', 'summary'])
 
+export function archiveChildrenInline(tag: string, inline: boolean) {
+  // A caption starts its own flow, independent of the enclosing paragraph.
+  return ! archiveCardTags.has(tag) && (inline || phrasingParents.has(tag) || (! archiveTags[tag]?.block && ! archiveFlowWrappers.has(tag)))
+}
+
 export interface SourceRange {
   from: number
   to: number
@@ -683,7 +688,7 @@ export function parseArchive(source: string, options: ArchiveParseOptions = {}):
         : `<${tag}> 不能直接出现在此处`
       report(open, 'E35', message, 'schema')
     }
-    const children = project(node, tag, inline || phrasingParents.has(tag) || (! spec.block && ! archiveFlowWrappers.has(tag)), depth + 1)
+    const children = project(node, tag, archiveChildrenInline(tag, inline), depth + 1)
     const { attrs, attributes } = readAttributes(open, tag, spec)
     const opener = position(open)
 

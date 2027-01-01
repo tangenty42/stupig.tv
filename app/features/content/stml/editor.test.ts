@@ -1,5 +1,5 @@
 import type { EditorState, Transaction, TransactionSpec } from '@codemirror/state'
-import type { ViewUpdate } from '@codemirror/view'
+import type { EditorViewConfig, ViewUpdate } from '@codemirror/view'
 import type { ContentAttachment, ContentStorySummary, ContentWorkspaceNode } from '@shared/types/content'
 import { completionStatus, startCompletion } from '@codemirror/autocomplete'
 import { redo, undo } from '@codemirror/commands'
@@ -30,14 +30,23 @@ vi.mock('@codemirror/view', async (original) => {
     destroy = vi.fn(() => boundary.lifecycle.push('destroy'))
     plugin = () => null
     posAtCoords = () => null
-    constructor(options: { state: EditorState }) {
+    readonly dispatchTransactions: EditorViewConfig['dispatchTransactions']
+    constructor(options: EditorViewConfig & { state: EditorState }) {
       this.state = options.state
+      this.dispatchTransactions = options.dispatchTransactions
       boundary.views.push(this)
     }
 
     dispatch = (spec: TransactionSpec | Transaction) => {
+      const transaction = 'startState' in spec ? spec : this.state.update(spec)
+      if (this.dispatchTransactions)
+        this.dispatchTransactions([transaction], this as unknown as EditorView)
+      else
+        this.update([transaction])
+    }
+
+    update([transaction]: readonly [Transaction]) {
       const startState = this.state
-      const transaction = 'startState' in spec ? spec : startState.update(spec)
       this.state = transaction.state
       const update = { view: this, startState, state: this.state, transactions: [transaction], changes: transaction.changes, docChanged: transaction.docChanged } as unknown as ViewUpdate
       for (const listener of this.state.facet(actual.EditorView.updateListener))
@@ -399,6 +408,47 @@ it('locks editing immediately without remounting', async () => {
   expect(boundary.views).toHaveLength(1)
 })
 
+it('blocks undo and redo without consuming the paste when the write permit expires before the read-only state changes', () => {
+  const { model, allow_write, mount } = create()
+  const view = mount()
+  view.dispatch({ changes: { from: baseline.length, insert: 'paste' }, userEvent: 'input.paste' })
+  allow_write.value = false
+  undo(view)
+  expect(view.state.sliceDoc()).toBe(`${baseline}paste`)
+  expect(model.value).toBe(view.state.sliceDoc())
+  allow_write.value = true
+  expect(undo(view)).toBe(true)
+  expect(model.value).toBe(baseline)
+  allow_write.value = false
+  redo(view)
+  expect(view.state.sliceDoc()).toBe(baseline)
+  expect(model.value).toBe(baseline)
+  allow_write.value = true
+  expect(redo(view)).toBe(true)
+  expect(model.value).toBe(`${baseline}paste`)
+})
+
+it('restores the original selection on undo and the paste cursor on redo even after moving away', () => {
+  const { mount } = create()
+  const view = mount()
+  const from = baseline.indexOf('alpha')
+  const original = { anchor: from + 5, head: from }
+  view.dispatch({ selection: original })
+  view.dispatch({ ... view.state.replaceSelection('新内容'), userEvent: 'input.paste' })
+  for (let round = 0; round < 3; round ++) {
+    if (round === 1)
+      view.dispatch({ selection: { anchor: 0 } })
+    expect(undo(view)).toBe(true)
+    expect(view.state.sliceDoc()).toBe(baseline)
+    expect(view.state.selection.main).toMatchObject(original)
+    expect(redo(view)).toBe(true)
+    expect(view.state.sliceDoc()).toBe(baseline.replace('alpha', '新内容'))
+    expect(view.state.selection.main).toMatchObject({ anchor: from + 3, head: from + 3 })
+  }
+  view.dispatch({ ... view.state.replaceSelection('！'), userEvent: 'input.type' })
+  expect(view.state.sliceDoc()).toBe(baseline.replace('alpha', '新内容！'))
+})
+
 it('mounts read-only if reference reconciliation began before the editor was ready', () => {
   const { readonly, mount } = create()
   readonly.value = true
@@ -443,6 +493,33 @@ it('counts the visible end-of-file row in the consecutive blank-line warning', (
   expect(api.format_for_save()).toBe(baseline)
 })
 
+it('validates identical block captions the same way inside a paragraph and at the document root', () => {
+  const card = [
+    '<image-card src="att-id://20">',
+    '  <p>每人记有『德育分』：</p>',
+    '',
+    '  <ul>',
+    '    <li>迟到、自习吵闹、不交作业扣分❌；</li>',
+    '    <li>早到打卡、成绩排名靠前加分✅；</li>',
+    '  </ul>',
+    '</image-card>',
+  ]
+  const nested = card.map(line => line && `    ${line}`).join('\n')
+  const bare = card.join('\n')
+  const source = `${baseline}\n<div>\n  <p>\n${nested}\n  </p>\n</div>\n\n${bare}\n`
+  const { api, mount } = create(source)
+  const from = source.lastIndexOf('<image-card')
+  const expected = [expect.objectContaining({ from, code: 'W30', severity: 'warning' })]
+  expect(api.issues.value).toEqual(expected)
+  const view = mount()
+  expect(api.validate()).toEqual(expected)
+  const wrapped = `<p>\n${card.map(line => line && `  ${line}`).join('\n')}\n</p>`
+  view.dispatch({ changes: { from, to: from + bare.length, insert: wrapped }, userEvent: 'input.paste' })
+  expect(api.validate()).toEqual([])
+  expect(undo(view)).toBe(true)
+  expect(api.validate()).toEqual(expected)
+})
+
 it('reports a single nesting error for an explicitly closed table cell before and after mounting', () => {
   const source = '---\ntitle: 样例\n---\n<table><tbody><tr><td>外<td>内</td></td></tr></tbody></table>'
   const { api, mount } = create(source)
@@ -467,6 +544,24 @@ it('keeps a single instance across external updates and inserts at a position wi
   expect(view.focus).toHaveBeenCalledOnce()
   await nextTick()
   expect(boundary.views).toHaveLength(1)
+})
+
+it.each(['undo', 'redo'])('does not append fragments of a previous document on %s after an external replacement', async (command) => {
+  const { model, mount } = create()
+  const view = mount()
+  const from = baseline.indexOf('alpha')
+  view.dispatch({ selection: { anchor: from, head: from + 5 } })
+  view.dispatch({ ... view.state.replaceSelection('paste'), userEvent: 'input.paste' })
+  if (command === 'redo')
+    expect(undo(view)).toBe(true)
+  await nextTick()
+  const replacement = baseline.replace('alpha alpha', '恢复的正文')
+  model.value = replacement
+  await nextTick()
+  const applied = command === 'redo' ? redo(view) : undo(view)
+  expect(view.state.sliceDoc()).toBe(replacement)
+  expect(applied).toBe(false)
+  expect(model.value).toBe(replacement)
 })
 
 it.each(['prefix ', 'prefix\t', '---\ncover: '])('inserts directly after existing whitespace in %j', (initial) => {
@@ -577,6 +672,45 @@ it('inserts a landed upload at its mapped paste position and leaves continued ty
   expect(view.state.selection.main.head).toBe(model.value.indexOf('after'))
 })
 
+it('restores the exact upload position after undoing a paste that replaced the surrounding text', () => {
+  const { api, mount } = create()
+  const view = mount()
+  const from = baseline.indexOf('alpha')
+  const at = from + 2
+  const insert = api.track_upload_insertion(at)
+  view.dispatch({ changes: { from, to: from + 5, insert: 'beta' }, userEvent: 'input.paste' })
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline)
+  expect(insert(image_card)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline.slice(0, at) + image_card + baseline.slice(at))
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline)
+})
+
+it('restores a pending upload point inside redone text', () => {
+  const { api, mount } = create()
+  const view = mount()
+  const from = baseline.indexOf('alpha')
+  view.dispatch({ changes: { from, insert: 'beforeafter' }, userEvent: 'input.paste' })
+  const insert = api.track_upload_insertion(from + 6)
+  expect(undo(view)).toBe(true)
+  expect(redo(view)).toBe(true)
+  expect(insert(image_card)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline.replace('alpha', `before${image_card}afteralpha`))
+})
+
+it('maps a pending upload through new typing on a different undo branch', () => {
+  const { api, mount } = create()
+  const view = mount()
+  const from = baseline.indexOf('alpha')
+  const insert = api.track_upload_insertion(from + 2)
+  view.dispatch({ changes: { from, to: from + 5, insert: 'beta' }, userEvent: 'input.paste' })
+  expect(undo(view)).toBe(true)
+  view.dispatch({ changes: { from, insert: 'new ' }, userEvent: 'input.type' })
+  expect(insert(image_card)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(baseline.replace('alpha', `new al${image_card}pha`))
+})
+
 it('reports missing and disposed upload insertion targets without changing the document', () => {
   const fixture = create()
   fixture.model.value = 'before\nafter'
@@ -608,7 +742,7 @@ it('reports read-only and blocked uploads without losing the tracked insertion p
   expect(model.value).toBe('prefix\nbefore\n[](att://ready.txt)after')
 })
 
-it('reports an upload rejected by the transaction filter instead of claiming an insertion', () => {
+it('reports an upload rejected at dispatch instead of claiming an insertion', () => {
   const { api, model, write_guard, mount } = create()
   model.value = 'before\nafter'
   mount()

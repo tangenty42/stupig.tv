@@ -10,8 +10,9 @@
     <template v-if="brand" #header>
       <Brand :kind="brand" image />
     </template>
-    <template v-if="iframe_player" #brandIcon>
-      <MyIcon :name="iframe_player.provider.icon" mode="svg" class="card-brand-logo" />
+    <!-- A conditional slot loses its SVG when CardFrame forwards it during SSR. -->
+    <template #brandIcon>
+      <MyIcon v-if="iframe_player" :name="iframe_player.provider.icon" mode="svg" class="card-brand-logo" />
     </template>
     <MediaFrame />
     <template v-if="captioned" #caption>

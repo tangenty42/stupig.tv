@@ -2,7 +2,8 @@ import type { ArchiveNode, SourceRange } from './core.ts'
 import { archiveTags } from './core.ts'
 import { archiveFlowWrappers } from './tag-layout.ts'
 
-const phrasingTags = new Set('abbr b bdi bdo cite code del dt em h1 h2 h3 h4 h5 h6 i ins kbd mark p pre q rp rt ruby s samp small span strong sub summary sup time u var'.split(' '))
+export { archiveChildrenInline } from './core.ts'
+
 const lineBreak = /[\r\n]/u
 const whitespace = /\s/u
 
@@ -13,10 +14,6 @@ function nativeBlock(tag: string) {
 function renderedBlock(tag: string) {
   // A summary lays out inside a prose item in the carousel.
   return tag !== 'summary' && nativeBlock(tag)
-}
-
-export function archiveChildrenInline(tag: string, inline: boolean) {
-  return inline || phrasingTags.has(tag)
 }
 
 export function isSourcePlacedWrapper(tag: string) {

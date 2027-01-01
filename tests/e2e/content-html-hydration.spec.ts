@@ -1,10 +1,12 @@
 import { expect } from '@playwright/test'
 import { create_story, login, logout, ready, test } from '../support/e2e-browser'
 
-test('published HTML keeps its list, table, preformatted text and nested link nodes through hydration', async ({ page, context }) => {
+test('published HTML keeps its list, table, preformatted text, links and player logos through hydration', async ({ page, context }) => {
   await login(page)
   const inner = 'https://example.test/ssr-links/inner'
   const outer = 'https://example.test/ssr-links/outer'
+  const player = 'https://player.bilibili.com/player.html'
+  await page.route(`${player}*`, route => route.fulfill({ contentType: 'text/html', body: '<title>Player</title>' }))
   const source = [
     '<ul><li>第一层<ol><li>第二层</li></ol></li></ul>',
     '<dl><dt>术语</dt><dd><dl><dt>子术语</dt><dd>子解释</dd></dl></dd></dl>',
@@ -15,6 +17,8 @@ test('published HTML keeps its list, table, preformatted text and nested link no
     `<p><a href="${outer}" id="mixed">原生外层 <link-card src="${inner}">内层链接</link-card></a></p>`,
     '<p><a href="#after-structure">原生页内定位</a> <link-card src="#bookmark">卡片页内定位</link-card></p>',
     '<blockquote id="quote" var="warning" title="注意 &lt;b&gt;原文&lt;/b&gt;"><p>正文第一段</p></blockquote>',
+    `<p><iframe-card src="${player}?e2e=first">视频一</iframe-card></p>`,
+    `<carousel><iframe-card src="${player}?e2e=second">视频二</iframe-card></carousel>`,
     '<p id="after-structure">正文末段</p>',
   ].join('\n\n')
   const { id } = await create_story(page, source)
@@ -51,7 +55,8 @@ test('published HTML keeps its list, table, preformatted text and nested link no
     await expect(quote.locator('.markdown-alert-title')).toHaveText('注意 <b>原文</b>')
     await expect(quote.locator('b')).toHaveCount(0)
     await expect(quote.locator('p').filter({ hasText: '正文第一段' })).toHaveCount(1)
-    const nodes = await body.evaluateHandle(root => [root, ... root.querySelectorAll('li, dt, dd, table, colgroup, tbody, td, pre, p, #bookmark, a, #quote, .markdown-alert-title')])
+    await expect(body.locator('.card-brand-label > svg.card-brand-logo:has(path)')).toHaveCount(2)
+    const nodes = await body.evaluateHandle(root => [root, ... root.querySelectorAll('li, dt, dd, table, colgroup, tbody, td, pre, p, #bookmark, a, #quote, .markdown-alert-title, svg.card-brand-logo')])
     try {
       scripts.resolve()
       await ready(page)

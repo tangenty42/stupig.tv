@@ -2,7 +2,7 @@
 import type { ContentWorkspaceNode } from '@shared/types/content'
 import type { ReferenceEditorLookup, ReferenceEditorTarget } from '@stupig/stml/reference-editor-types'
 import { acceptCompletion, autocompletion, closeCompletion, completionStatus, currentCompletions, setSelectedCompletion, startCompletion } from '@codemirror/autocomplete'
-import { history, isolateHistory, redo, undo } from '@codemirror/commands'
+import { history, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { activateHover, EditorView } from '@codemirror/view'
 import { readArchive, stmlEditor } from '@stupig/stml/editor'
 import { createReferenceEditor, editorPosition } from '@stupig/stml/reference-editor'
@@ -76,6 +76,100 @@ it.each([
   expect(undo(view)).toBe(true)
   await expect.poll(issue).toMatchObject({ severity: 'error' })
   expect(read().source).toBe(doc)
+})
+
+it.each(['input.paste', 'input.type'])('undoes a paste and subsequent %s without orphaning a delayed ID', async (userEvent) => {
+  const { view, read, doc } = mount('', 'story')
+  const card = '<content-card src="story://另一篇" />'
+  const bound = card.replace('story://另一篇', 'story-id://8')
+  view.dispatch({ changes: { from: doc.length, insert: card }, userEvent: 'input.paste' })
+  const from = doc.indexOf('Test')
+  view.dispatch({ changes: { from, insert: '新' }, selection: { anchor: from + 1 }, userEvent })
+  const updated = doc.replace('Test', '新Test') + bound
+  await expect.poll(read).toMatchObject({ source: updated, problem: null })
+  expect(undo(view)).toBe(true)
+  expect(read()).toMatchObject({ source: doc + card, problem: { message: expect.stringContaining('引用身份') } })
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(doc)
+  expect(redo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(doc + card)
+  expect(redo(view)).toBe(true)
+  await expect.poll(read).toMatchObject({ source: updated, text: updated, problem: null })
+})
+
+it('retains both redo steps when the first paste only filled an empty address', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { view, read, doc, refs } = mount('<content-card src="" />', 'story')
+  const address = 'story://另一篇'
+  const first = doc.replace('""', `"${address}"`)
+  const tail = '<p>tail</p>'
+  const final = first.replace(address, 'story-id://8') + tail
+  const depths = () => [undoDepth(view.state), redoDepth(view.state)]
+  const refresh = async () => {
+    refs.refresh()
+    await vi.runOnlyPendingTimersAsync()
+  }
+  view.dispatch({ changes: { from: doc.indexOf('""') + 1, insert: address }, userEvent: 'input.paste' })
+  view.dispatch({ changes: { from: view.state.doc.length, insert: tail }, userEvent: 'input.paste' })
+  await refresh()
+  expect(read()).toMatchObject({ source: final, text: final, problem: null })
+  expect(depths()).toEqual([2, 0])
+  expect(undo(view)).toBe(true)
+  await refresh()
+  expect(depths()).toEqual([1, 1])
+  expect(undo(view)).toBe(true)
+  expect(depths()).toEqual([0, 2])
+  expect(view.state.sliceDoc()).toBe(doc)
+  expect(redo(view)).toBe(true)
+  await refresh()
+  expect(depths()).toEqual([1, 1])
+  expect(view.state.sliceDoc()).toBe(first)
+  expect(redo(view)).toBe(true)
+  await refresh()
+  expect(depths()).toEqual([2, 0])
+  expect(read()).toMatchObject({ source: final, text: final, problem: null })
+})
+
+it('resumes an unresolved pasted address after redoing the last edit', async () => {
+  const { view, read, doc } = mount('', 'story')
+  const card = '<content-card src="story://另一篇" />'
+  view.dispatch({ changes: { from: doc.length, insert: card }, userEvent: 'input.paste' })
+  expect(undo(view)).toBe(true)
+  expect(redo(view)).toBe(true)
+  await expect.poll(read).toMatchObject({ source: `${doc}<content-card src="story-id://8" />`, problem: null })
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(doc)
+})
+
+it('keeps the restored name until the author edits the address, even on a new branch', async () => {
+  const { view, read, doc, catalog } = mount('', 'story')
+  const card = '<content-card src="story://另一篇" />'
+  view.dispatch({ changes: { from: doc.length, insert: card }, userEvent: 'input.paste' })
+  view.dispatch({ changes: { from: doc.indexOf('Test'), insert: '新' }, userEvent: 'input.paste' })
+  expect(undo(view)).toBe(true)
+  view.dispatch({ changes: { from: doc.indexOf('Test'), insert: '改' }, userEvent: 'input.type' })
+  expect(read().problem?.message).toContain('引用身份')
+  expect(redo(view)).toBe(false)
+  catalog.push({ scheme: 'story', id: '9', name: '新目标' })
+  const from = view.state.sliceDoc().indexOf('另一篇')
+  view.dispatch({ changes: { from, to: from + 3, insert: '新目标' }, userEvent: 'input.type' })
+  await expect.poll(read).toMatchObject({ source: doc.replace('Test', '改Test') + card.replace('story://另一篇', 'story-id://9'), problem: null })
+})
+
+it('keeps typing after a paste separate even if the pasted address just resolved', async () => {
+  const { view, read, doc } = mount('<content-card src="" />', 'story')
+  const from = doc.indexOf('""') + 1
+  view.dispatch({ changes: { from, insert: 'story://另一篇' }, userEvent: 'input.paste' })
+  const bound = doc.replace('""', '"story-id://8"')
+  await expect.poll(read).toMatchObject({ source: bound, problem: null })
+  view.dispatch({ changes: { from: from + 'story-id://8'.length, insert: '#节' }, userEvent: 'input.type' })
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(bound)
+  expect(undo(view)).toBe(true)
+  expect(view.state.sliceDoc()).toBe(doc)
 })
 
 it('keeps both IDs when pasting a full document after undo', async () => {

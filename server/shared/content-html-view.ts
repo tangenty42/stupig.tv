@@ -383,7 +383,11 @@ function createContentHtmlView(document: ContentHtmlDocument, options: ContentHt
       const poster = tag === 'video' && node.attrs.poster !== undefined ? webResource(node.attrs.poster, 'image', tag) : undefined
       const blocked = resource?.status === 'denied'
       const keepsChildren = ! blocked || image
-      const block = layout.isBlock(nodes, index, inline, keepsChildren)
+      // For cards the renderer uses this flag to choose a block caption frame.
+      // The card itself still participates in the surrounding inline flow.
+      const block = archiveCardTags.has(tag)
+        ? keepsChildren && node.children.some(layout.hasBlock)
+        : layout.isBlock(nodes, index, inline, keepsChildren)
       const line = lineAt && anchors && ! inline && (block || (archiveCardTags.has(tag) && layout.blockPlacement(nodes, index, inline))) ? lineAt(node.from) : undefined
       const endLine = lineAt && line !== undefined && tag === 'carousel' && node.closeTo !== undefined ? lineAt(node.closeTo - 1) + 1 : undefined
       return {

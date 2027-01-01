@@ -21,7 +21,7 @@ export function blockCompletion(context: CompletionContext, paragraphAllowed: bo
     return null
 
   const line = state.doc.lineAt(pos)
-  const match = pos === line.to && /^([\t ]*)(- |1\. |> |(#{1,6}) )$/u.exec(line.text)
+  const match = pos === line.to && /^([\t ]*)(- |1\. |> |(#{1,6}) ?)$/u.exec(line.text)
   if (! match)
     return null
 

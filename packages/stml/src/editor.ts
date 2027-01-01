@@ -16,7 +16,7 @@ import { isScalar, parseDocument, stringify } from 'yaml'
 import { blockCompletion, indentedBlock } from './block-completion.ts'
 import { isCompactBlockChild } from './block-spacing-lint.ts'
 import { compactCardSlot } from './card-slot.ts'
-import { archiveCardTags, archiveHtmlParser, archiveTags, canContainParagraph, isLegalTag, legalAddressAttribute, scanFrontMatter, splitFrontMatter } from './core.ts'
+import { archiveCardTags, archiveChildrenInline, archiveHtmlParser, archiveTags, canContainParagraph, isLegalTag, legalAddressAttribute, scanFrontMatter, splitFrontMatter } from './core.ts'
 import { parseArchiveForEditor } from './editor-archive.ts'
 import { planArchiveFormat } from './format-fixes.ts'
 import { frontMatterKeys, yamlComments } from './front-matter.ts'
@@ -231,6 +231,7 @@ function textContext(state: EditorState, pos: number) {
 
   let parent: string | undefined
   let paragraphAllowed = true
+  let inCaption = false
   let carousel = false
   let cardsAllowed = true
   for (const node of ancestors(state, pos)) {
@@ -246,8 +247,10 @@ function textContext(state: EditorState, pos: number) {
       const name = tagName(state, open) ?? undefined
       if (name && opaqueElements.has(name))
         return { allowed: false }
-      if (name && ! canContainParagraph(name) && (/^(?:p|dt|summary|h[1-6])$/u.test(name) || archiveTags[name]?.block === false))
-        paragraphAllowed = false
+      if (name && ! inCaption) {
+        paragraphAllowed &&= ! archiveChildrenInline(name, false)
+        inCaption = archiveCardTags.has(name)
+      }
       const scope = name && resourceSlotScope(name, editorKind(state))
       if (! scope || (! parent && scope !== 'direct'))
         cardsAllowed = false
@@ -788,7 +791,8 @@ function codeOptions(context: CompletionContext): CompletionResult | null {
 
 function blockOptions(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context
-  if (pos === 0 || state.sliceDoc(pos - 1, pos) !== ' ')
+  const last = pos > 0 ? state.sliceDoc(pos - 1, pos) : ''
+  if (last !== ' ' && last !== '#')
     return null
   return blockCompletion(context, textContext(state, pos).paragraphAllowed === true)
 }
@@ -1807,6 +1811,11 @@ export function stmlEditor(options: StmlEditorOptions): Extension {
           needsRefresh: ({ startState, state }) => syntaxTree(startState) !== syntaxTree(state) || startState.facet(referenceCheck) !== state.facet(referenceCheck),
         })],
     linkedRename,
+    // History checks the *next* edit for adjacency, so a quick keystroke or
+    // backspace can otherwise undo together with the entire clipboard edit.
+    EditorState.transactionExtender.of(tr => tr.docChanged && (tr.isUserEvent('input.paste') || tr.isUserEvent('delete.cut'))
+      ? { annotations: isolateHistory.of('full') }
+      : null),
     EditorView.inputHandler.of((view, from, to, text, insert) => {
       if (view.compositionStarted || view.state.readOnly || view.state.selection.ranges.length !== 1)
         return false

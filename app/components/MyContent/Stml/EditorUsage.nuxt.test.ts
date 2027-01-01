@@ -128,6 +128,39 @@ it.each(['', 'legal-id://8', 'legal-id://8/latest', 'legal-id://8/3'])('opens th
   expect(view.state.sliceDoc()).toBe(doc)
 })
 
+it.each(['story', 'legal'] as const)('keeps %s paste history when undo runs before the parent model renders', async (kind) => {
+  const doc = '---\ntitle: Test\n---\n\n<p>XY</p>'
+  const model = ref(doc)
+  const host = defineComponent({
+    setup: () => () => h(Editor, {
+      'kind': kind,
+      'entryId': '1',
+      'modelValue': model.value,
+      'onUpdate:modelValue': (value) => { model.value = value },
+    }),
+  })
+  const wrapper = await mountSuspended(host, { attachTo: document.body, global: { stubs: { MyIcon: true } } })
+  onTestFinished(() => wrapper.unmount())
+  await expect.poll(() => wrapper.find('.cm-editor').exists()).toBe(true)
+  const view = EditorView.findFromDOM(wrapper.get<HTMLElement>('.cm-editor').element)!
+  view.dispatch({ selection: { anchor: doc.indexOf('Y') } })
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (key: string) => key === 'text/plain' ? '粘贴' : '' } })
+  view.contentDOM.dispatchEvent(event)
+  expect(view.state.sliceDoc()).toBe(doc.replace('XY', 'X粘贴Y'))
+  expect(undo(view)).toBe(true)
+  await nextTick()
+  expect(model.value).toBe(doc)
+  expect(view.state.sliceDoc()).toBe(doc)
+  expect(redo(view)).toBe(true)
+  await nextTick()
+  expect(view.state.sliceDoc()).toBe(doc.replace('XY', 'X粘贴Y'))
+  expect(model.value).toBe(view.state.sliceDoc())
+  expect(undo(view)).toBe(true)
+  await nextTick()
+  expect(view.state.sliceDoc()).toBe(doc)
+})
+
 it('copies exact attachment identities across editors in one workspace and keeps foreign references unresolved', async () => {
   const lookup: ReferenceEditorLookup = async ({ ids, names }) => ({
     ids: ids.map(id => ({ ... id, name: 'note.txt' })),
@@ -136,7 +169,7 @@ it('copies exact attachment identities across editors in one workspace and keeps
   function editor(scope: string, body = '') {
     const refs = createReferenceEditor({ kind: 'story', scope: () => scope, lookup, report: () => {} })
     const source = `---\ntitle: Test\n---\n\n${body}`
-    const view = new EditorView({ doc: source, extensions: refs.extension, parent: document.body })
+    const view = new EditorView({ doc: source, extensions: [history(), stmlEditor({ kind: 'story', lint: false }), refs.extension], parent: document.body })
     onTestFinished(() => view.destroy())
     refs.load(view, source)
     return { view, read: () => refs.snapshot(view.state) }
@@ -175,6 +208,14 @@ it('copies exact attachment identities across editors in one workspace and keeps
   send(foreign.view, 'paste')
   expect(foreign.read().text).toContain(body)
   expect(foreign.read().source).toBe(foreign.view.state.sliceDoc())
+  expect(foreign.read().problem).not.toBeNull()
+  foreign.view.dispatch({ ... foreign.view.state.replaceSelection('!'), userEvent: 'input.type' })
+  expect(undo(foreign.view)).toBe(true)
+  expect(foreign.read().text).toContain(body)
+  expect(undo(foreign.view)).toBe(true)
+  expect(foreign.read().text).not.toContain(body)
+  expect(redo(foreign.view)).toBe(true)
+  expect(foreign.read().text).toContain(body)
   expect(foreign.read().problem).not.toBeNull()
 })
 

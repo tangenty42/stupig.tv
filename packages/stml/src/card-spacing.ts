@@ -1,5 +1,6 @@
 import type { ArchiveDiagnostic, ArchiveNode, ArchiveTagSpec } from './core.ts'
 import { literalTags } from './source-format.ts'
+import { archiveFlowWrappers } from './tag-layout.ts'
 
 export const cardTags = new Set(['a', 'carousel', 'file-card', 'good', 'iframe', 'iframe-card', 'image-card', 'img', 'link-card', 'content-card'])
 export const fullwidthPunctuation = /[‘’“”·—…–・～]|(?=\p{P})[\u3000-\u303F\uFE10-\uFE1F\uFE30-\uFE4F\uFF01-\uFF60]/u
@@ -108,7 +109,7 @@ export function lintCardSpacing(nodes: readonly ArchiveNode[], tags: Readonly<Re
     // Boxes separate their own content from the enclosing flow. Ordinary inline
     // tags expose their text edges so wrapping an unspaced card cannot hide it.
     const children = walkSiblings(node.children, literal || literalTags.has(node.tag))
-    const block = children.block || tags[node.tag]?.block === true
+    const block = tags[node.tag]?.block === true || (children.block && archiveFlowWrappers.has(node.tag))
     if (block || node.tag === 'br')
       return boxBoundaries('separator', 'separator', block)
     if (cardTags.has(node.tag))

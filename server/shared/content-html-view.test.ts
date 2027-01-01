@@ -145,6 +145,23 @@ labels:
     }
   })
 
+  it('keeps the card inline in a private span while projecting its caption as independent blocks', () => {
+    const source = `${title}<p>前 <good><image-card src="https://example.test/photo.png"><p>图注</p><ul><li>条目</li></ul></image-card></good> 后</p>`
+    const document = parseArchive(source)
+    const full = projectContentHtml(document, { canReadPrivate: true, source })
+    expect(full?.nodes).toMatchObject([{ tag: 'p', children: [
+      { text: '前 ' },
+      { tag: 'good', block: false, children: [
+        { tag: 'image-card', block: true, children: [{ tag: 'p' }, { tag: 'ul' }] },
+      ] },
+      { text: ' 后' },
+    ] }])
+    const visitor = projectContentHtml(document, { canReadPrivate: false, source })
+    expect(visitor?.nodes).toMatchObject([{ tag: 'p', children: [
+      { text: '前 ' }, { type: 'redacted', placement: 'inline' }, { text: ' 后' },
+    ] }])
+  })
+
   it('projects cards with phrasing captions and redacted good within the same paragraph', () => {
     const src = 'https://player.bilibili.com/player.html?bvid=BV1'
     const secretSrc = 'https://player.bilibili.com/player.html?bvid=private-video'

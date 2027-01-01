@@ -233,6 +233,25 @@ it('shows undated stories first within each pin group in time order and omits th
 
 const calendar_stories = [... stories, { ... stories[1]!, id: 4, event_dates: [] }]
 
+it('reserves space only on the side where a cross-month event runs past the grid', async () => {
+  const event = { ... stories[0]!, event_dates: ['2025-08-31', '2025-10-01'] }
+  const calendar = await mountSuspended(Calendar, {
+    props: { stories: [event], initial_month: '2025-08' },
+    global: { stubs: { MyIcon: true } },
+  })
+  wrappers.push(calendar)
+  const grid = calendar.get<HTMLElement>('.overflow-x-auto > div').element
+  const next = calendar.get('button[aria-label="下个月"]')
+  expect(grid.style.marginRight).toBe('28px')
+  expect(grid.style.marginLeft).toBe('')
+  await next.trigger('click')
+  expect(grid.style.marginLeft).toBe('28px')
+  expect(grid.style.marginRight).toBe('')
+  await calendar.setProps({ stories: [{ ... event, event_dates: ['2025-09-01', '2025-10-01'] }] })
+  expect(grid.style.marginLeft).toBe('')
+  expect(grid.style.marginRight).toBe('')
+})
+
 it('keeps the same underline across weeks and highlights every segment on hover or focus', async () => {
   const calendar = await mountSuspended(Calendar, {
     props: { stories: calendar_stories, initial_month: '2026-10' },

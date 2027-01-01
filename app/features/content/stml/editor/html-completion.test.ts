@@ -57,6 +57,18 @@ async function pick(view: EditorView, label: string) {
   expect(acceptCompletion(view)).toBe(true)
 }
 
+it.each(['<section>\n  |\n</section>', '<p><image-card src="att-id://20">\n  |\n</image-card></p>'])('offers the current heading level as hashes are typed inside %s', async (body) => {
+  const view = editor(body)
+  for (const marker of ['#', '##']) {
+    view.dispatch({ ... view.state.replaceSelection('#'), userEvent: 'input.type' })
+    await expect.poll(() => labels(view)).toEqual([marker])
+  }
+  await pick(view, '##')
+  expect(with_caret(view)).toBe(body.replace('|', '<h2>|</h2>'))
+  expect(undo(view)).toBe(true)
+  expect(with_caret(view)).toBe(body.replace('|', '##|'))
+})
+
 it('inserts a bare quote and offers its two optional attributes when requested', async () => {
   const inserted = editor('> |')
   expect(startCompletion(inserted)).toBe(true)
