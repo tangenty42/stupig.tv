@@ -1807,6 +1807,11 @@ export function stmlEditor(options: StmlEditorOptions): Extension {
           needsRefresh: ({ startState, state }) => syntaxTree(startState) !== syntaxTree(state) || startState.facet(referenceCheck) !== state.facet(referenceCheck),
         })],
     linkedRename,
+    // History checks the *next* edit for adjacency, so a quick keystroke or
+    // backspace can otherwise undo together with the entire clipboard edit.
+    EditorState.transactionExtender.of(tr => tr.docChanged && (tr.isUserEvent('input.paste') || tr.isUserEvent('delete.cut'))
+      ? { annotations: isolateHistory.of('full') }
+      : null),
     EditorView.inputHandler.of((view, from, to, text, insert) => {
       if (view.compositionStarted || view.state.readOnly || view.state.selection.ranges.length !== 1)
         return false

@@ -4,7 +4,7 @@ import type { DisplayReference, IdReference } from './id-references.ts'
 import type { ReferenceEditorLookup, ReferenceEditorRequest, ReferenceEditorTarget } from './reference-editor-types.ts'
 import type { ReferenceOccurrence } from './reference-occurrences.ts'
 import { completionStatus } from '@codemirror/autocomplete'
-import { invertedEffects, undoDepth } from '@codemirror/commands'
+import { invertedEffects, isolateHistory, redoDepth, undoDepth } from '@codemirror/commands'
 import { Annotation, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, hoverTooltip, ViewPlugin } from '@codemirror/view'
 import { parseArchive } from './core.ts'
@@ -146,7 +146,6 @@ const theme = EditorView.baseTheme({
 
 export function createReferenceEditor(options: { kind: ArchiveKind, scope: () => string | null, isNavigationFolder?: (path: string) => boolean, lookup: ReferenceEditorLookup, report: (snapshot: ReferenceEditorSnapshot) => void }) {
   let serial = 0
-  let pendingEdit = new Set<number>()
   let generation = 0
   let lastSource: string | null = null
   let retainedLineEndings: { original: string, normalized: string } | undefined
@@ -260,11 +259,14 @@ export function createReferenceEditor(options: { kind: ArchiveKind, scope: () =>
               return fresh
             return needsReview ? { ... fresh, pinned: true, status: 'review' } : fresh
           }
-          // Generated ID updates are excluded from history. On undo/redo the
-          // restored binding must win over the ID left by the later lookup.
+          // Recheck IDs, but keep unfinished names in older revisions as written.
+          // Replacing them outside history would leave a bare ID when undoing
+          // the original paste. Only a redo to the tip can resume that lookup.
           if (replacement && (tr.isUserEvent('undo') || tr.isUserEvent('redo')) && ! prior.detached && prior.status !== 'review') {
             if (prior.id && prior.pinned)
               return { ... prior, occurrence, status: 'pending', serial: ++ serial }
+            if (! prior.pinned && (prior.status === 'pending' || prior.status === 'offline') && (tr.isUserEvent('undo') || redoDepth(tr.startState) > 1))
+              return { ... prior, occurrence, status: 'review', serial: ++ serial }
             return { ... prior, occurrence, serial: ++ serial }
           }
           // Captions, a surrounding <good> or repaired tags change the context
@@ -373,9 +375,12 @@ export function createReferenceEditor(options: { kind: ArchiveKind, scope: () =>
       const binding = byFrom.get(occurrence.from)
       return binding ? { ... binding, occurrence } : initial(occurrence)
     })
-    const finishInput = entries.some(({ binding }) => pendingEdit.has(binding.serial)) && undoDepth(editor.state) > 0
+    // Finish the current edit without letting subsequent typing join the paste.
+    const history = undoDepth(editor.state) > 0
+      ? [Transaction.userEvent.of('input.type.compose'), isolateHistory.of('after')]
+      : [Transaction.addToHistory.of(false)]
     editor.dispatch({ changes: changeSet, effects: restoreState.of([... seeded, ... next.filter(binding => binding.detached)]),
-      annotations: [referencePresentation.of(true), finishInput ? Transaction.userEvent.of('input.type.compose') : Transaction.addToHistory.of(false)] })
+      annotations: [referencePresentation.of(true), ... history] })
   }
 
   function issue(target: ReferenceEditorTarget, occurrence: ReferenceOccurrence) {
@@ -635,11 +640,6 @@ export function createReferenceEditor(options: { kind: ArchiveKind, scope: () =>
       clearTimeout(timer)
     }
   }, { decorations: plugin => plugin.ranges }), EditorView.updateListener.of((update) => {
-    if (update.docChanged) {
-      const input = update.transactions.some(tr => tr.docChanged && ! tr.annotation(referencePresentation)
-        && ! tr.isUserEvent('undo') && ! tr.isUserEvent('redo') && tr.annotation(Transaction.addToHistory) !== false)
-      pendingEdit = new Set(input ? update.state.field(field).filter(binding => binding.status === 'pending').map(binding => binding.serial) : [])
-    }
     const closed = completionStatus(update.startState) && ! completionStatus(update.state)
     if ((update.selectionSet || closed) && ! update.docChanged && update.state.field(field).some(binding => ! binding.pinned && binding.status === 'pending'))
       schedule()

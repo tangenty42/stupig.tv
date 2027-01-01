@@ -3,7 +3,7 @@ import type { StmlEditorOptions } from './editor.ts'
 import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test -- The standalone package runs these tests with Node.
 import { test } from 'node:test'
-import { history, undo } from '@codemirror/commands'
+import { history, redo, undo } from '@codemirror/commands'
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
@@ -66,6 +66,47 @@ function editorAtCaret(source: string) {
   assert.ok(caret >= 0)
   return editor(source.replace('|', ''), caret)
 }
+
+test('paste stays separate from adjacent typing in both directions', () => {
+  const e = editor('')
+  const insert = (text: string, event: string, time: number) => e.view.dispatch({
+    ... e.view.state.replaceSelection(text),
+    annotations: Transaction.time.of(time),
+    userEvent: event,
+  })
+  insert('A', 'input.type', 1000)
+  insert('一\n二', 'input.paste', 1010)
+  insert('B', 'input.type', 1020)
+  insert('C', 'input.type', 1030)
+
+  for (const text of ['A一\n二', 'A', '']) {
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), text)
+    assert.deepEqual(e.selection(), [text.length, text.length])
+  }
+  assert.equal(undo(e.view), false)
+  for (const text of ['A', 'A一\n二', 'A一\n二BC']) {
+    assert.equal(redo(e.view), true)
+    assert.equal(e.text(), text)
+    assert.deepEqual(e.selection(), [text.length, text.length])
+  }
+})
+
+test('backspace after replacing a selection by paste or cut can be undone separately', () => {
+  for (const [event, text] of [['input.paste', '粘贴'], ['delete.cut', '']] as const) {
+    const e = editor('a原文b', 3, 1)
+    e.view.dispatch({ ... e.view.state.replaceSelection(text), userEvent: event, annotations: Transaction.time.of(1000) })
+    const from = e.view.state.selection.main.head - 1
+    e.view.dispatch({ changes: { from, to: from + 1 }, selection: { anchor: from }, userEvent: 'delete.backward', annotations: Transaction.time.of(1010) })
+
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), `a${text}b`)
+    assert.deepEqual(e.selection(), [1 + text.length, 1 + text.length])
+    assert.equal(undo(e.view), true)
+    assert.equal(e.text(), 'a原文b')
+    assert.deepEqual(e.selection(), [3, 1])
+  }
+})
 
 function checkStructuredEnter(before: string, after: string) {
   const e = editorAtCaret(before)

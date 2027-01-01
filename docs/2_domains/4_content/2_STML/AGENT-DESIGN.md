@@ -160,6 +160,12 @@ STML 用文首 `---` 包住 YAML Front Matter，之后是 HTML 正文片段。�
 - 在有补全建议的位置，可按 Alt+/ 重新打开补全。
 - 正文标签名使用蓝色系高亮，浅色主题用 `#2563eb`，深色主题用 `#93c5fd`。YAML 字段名、边界和列表标记单独着色。YAML 字符串与 HTML 带引号的属性值同色，数字、布尔值和空值按 YAML 1.2 解析结果着色。[编辑器配色](../../../../app/features/content/stml/editor/themes.ts) · [摘要高亮](../../../../packages/stml/src/yaml-highlights.ts)
 
+### 粘贴与撤销
+
+[剪切和粘贴](../../../../packages/stml/src/editor.ts)各自占一步撤销记录。紧接着输入或退格时，第一次撤销只还原后续操作。粘贴替换选区后，撤销恢复原来的文字和选区方向，重做把光标放在粘贴内容末尾。[选区回归](../../../../app/features/content/stml/editor.test.ts)
+
+[引用查询](../../../../packages/stml/src/reference-editor.ts)将名称转成 ID 时，转换并入当前编辑。撤销或重做到中间版本时，未完成解析的名称保留原文并标为待核对，避免迟到的查询改写历史。主动修改地址或重选可再次绑定。重做到最新版本时仍处于解析中的地址会继续查询。[连续粘贴回归](../../../../app/features/content/stml/editor/inline-reference.test.ts)
+
 ### 特殊引用的编辑显示
 
 [引用扩展](../../../../packages/stml/src/reference-editor.ts)在档案和协议中保留稳定 ID。悬停在卡片 `src` 或档案封面 `cover` 中已解析的 `att-id://`、`story-id://`、`legal-id://` 地址上时，显示附件路径、档案标题或协议英文键，保留锚点和所选版号或 `/latest`。待修正的查询参数仍照原文显示。普通网址、未解析的目标和示例文字没有路径提示。目标改名后刷新悬停内容，源码、选区和撤销历史保持不变。

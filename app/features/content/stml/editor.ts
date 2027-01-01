@@ -10,10 +10,10 @@ import type { LintListItem } from './editor/diagnostics'
 import type { StmlEditorPosition } from './editor/view-state'
 import type { AttachmentUploadPick } from '~/features/content/uploads/picks'
 import { closeBrackets, deleteBracketPair } from '@codemirror/autocomplete'
-import { deleteCharBackward, deleteCharForward, history, historyField, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { deleteCharBackward, deleteCharForward, history, historyField, historyKeymap, invertedEffects, isolateHistory, undoDepth } from '@codemirror/commands'
 import { bracketMatching } from '@codemirror/language'
 import { lintGutter } from '@codemirror/lint'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, scrollPastEnd } from '@codemirror/view'
 import { attachment_mime_type, attachment_name_without_private_suffix, attachment_path_is_private } from '@shared/content/attachment-path'
 import { normalize_stml_line_endings } from '@shared/content/source'
@@ -71,8 +71,37 @@ function preserve_editor_frame(view: EditorView) {
   }
 }
 
+// Mapping a replaced selection forward can select the entire paste on redo.
+// Keep its direction for undo. Discard stale offsets on external replacements.
+const paste_selection = StateEffect.define<EditorSelection>({
+  map: (selection, changes) => changes.empty ? selection : undefined,
+})
+const paste_history = invertedEffects.of((tr) => {
+  const previous = tr.effects.find(effect => effect.is(paste_selection))
+  if (previous)
+    return [previous]
+  return tr.docChanged && tr.isUserEvent('input.paste') && tr.startState.selection.ranges.some(range => ! range.empty)
+    ? [paste_selection.of(tr.startState.selection)]
+    : []
+})
+
+function restore_paste_selection(tr: Transaction) {
+  const original = tr.effects.find(effect => effect.is(paste_selection))?.value
+  if (! original)
+    return tr
+  // Include any ID conversion grouped with the original paste.
+  const selection = tr.isUserEvent('redo')
+    ? EditorSelection.create(original.ranges.map(range => EditorSelection.cursor(tr.changes.mapPos(range.to, 1))), original.mainIndex)
+    : original
+  return selection.eq(tr.newSelection) ? tr : tr.startState.update(tr, { selection, sequential: true, filter: false })
+}
+
 interface DocumentVersion {
-  next?: { changes: ChangeDesc, version: DocumentVersion }
+  next?: {
+    changes: ChangeDesc
+    version: DocumentVersion
+    checkpoint: { before: number, after: number, replay: boolean } | null
+  }
 }
 
 /** Owns one CodeMirror instance and every subscription that depends on it. */
@@ -85,8 +114,9 @@ export function useStmlEditor(options: StmlEditorOptions) {
     isNavigationFolder: path => sources.system_folders?.().some(node => node.path === path) ?? false,
     lookup: options.lookup_references, report: (snapshot) => {
       options.on_references(snapshot)
-      if (snapshot.source !== model.value)
-        model.value = snapshot.source
+      // A paste and its undo can both run before the parent renders. Let
+      // defineModel deduplicate writes against the last emit, not a stale prop.
+      model.value = snapshot.source
     } })
   const editor_ready = ref(false)
   const issues = ref<LintListItem[]>([])
@@ -284,11 +314,11 @@ export function useStmlEditor(options: StmlEditorOptions) {
     if (! readonly)
       void nextTick(restore_focus)
   }, { flush: 'sync' })
-  watch(() => options.history_key?.(), () => {
-    // A new lease starts a new undo history while the open editor UI stays mounted.
+  function reset_history() {
     const empty_history = EditorState.create({ extensions: historyField }).field(historyField)
     view?.dispatch({ effects: history_compartment.reconfigure(historyField.init(() => empty_history)) })
-  })
+  }
+  watch(() => options.history_key?.(), reset_history)
 
   watch(fullscreen, async (active, _previous, on_cleanup) => {
     let current = true
@@ -319,6 +349,15 @@ export function useStmlEditor(options: StmlEditorOptions) {
       window.addEventListener(type, cancel_restore, { capture: true, passive: true })
     view = new EditorView({
       parent: options.host.value!,
+      dispatchTransactions(transactions, editor_view) {
+        // History commands bypass transaction filters. Check the lease here so
+        // a blocked undo/redo also leaves both history stacks untouched.
+        if (transactions.some(tr => tr.docChanged && ! tr.annotation(referencePresentation))
+          && (options.readonly?.() || options.allow_write?.() === false)) {
+          return
+        }
+        editor_view.update(transactions.length === 1 ? [restore_paste_selection(transactions[0]!)] : transactions)
+      },
       state: EditorState.create({
         doc: normalize_stml_line_endings(model.value),
         extensions: [
@@ -330,6 +369,7 @@ export function useStmlEditor(options: StmlEditorOptions) {
           highlightActiveLineGutter(),
           highlightSpecialChars(),
           history(),
+          paste_history,
           drawSelection(),
           dropCursor(),
           EditorState.allowMultipleSelections.of(true),
@@ -347,9 +387,6 @@ export function useStmlEditor(options: StmlEditorOptions) {
           theme_compartment.of(theme_extensions(color_mode.value)),
           overscroll_compartment.of(fullscreen.value ? scrollPastEnd() : []),
           readonly_compartment.of(readonly_extensions()),
-          // Check the monotonic deadline at each edit, including undo/redo after
-          // browser suspension. Authorized server patches use an explicit tag.
-          EditorState.transactionFilter.of(transaction => ! transaction.docChanged || transaction.annotation(referencePresentation) || (! options.readonly?.() && options.allow_write?.() !== false) ? transaction : []),
           EditorView.lineWrapping,
           EditorView.domEventHandlers({
             paste: (event, editor_view) => {
@@ -369,9 +406,16 @@ export function useStmlEditor(options: StmlEditorOptions) {
             },
           }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
+            for (const transaction of update.transactions) {
+              if (! transaction.docChanged)
+                continue
+              const before = undoDepth(transaction.startState)
+              const after = undoDepth(transaction.state)
+              const replay = transaction.isUserEvent('undo') || transaction.isUserEvent('redo')
+              // Unrecorded patches remap the history, and trimming renumbers it.
+              const reset = transaction.annotation(Transaction.addToHistory) === false || (! replay && after < before)
               const next: DocumentVersion = {}
-              version.next = { changes: update.changes.desc, version: next }
+              version.next = { changes: transaction.changes.desc, version: next, checkpoint: reset ? null : { before, after, replay } }
               version = next
             }
           }),
@@ -418,7 +462,14 @@ export function useStmlEditor(options: StmlEditorOptions) {
   watch(model, (value) => {
     if (view) {
       const position = capture_position()
-      if (references.load(view, value) && position)
+      const previous = view.state.doc
+      if (! references.load(view, value))
+        return
+      // A different external document has no offsets in common with the old
+      // undo stack. Mapping it through a full replacement appends old text at EOF.
+      if (view.state.doc !== previous)
+        reset_history()
+      if (position)
         restore_scroll(position)
     }
   })
@@ -483,21 +534,32 @@ export function useStmlEditor(options: StmlEditorOptions) {
 
   function track_insertion<T>(position: number, insert: (value: T, position: number) => number | undefined) {
     const session = options.history_key?.()
+    const positions = new Map<number, number>()
     let captured = version
     return (value: T) => {
       if (! view || disposed || view.state.readOnly || session !== options.history_key?.())
         return false
       while (captured.next) {
-        position = captured.next.changes.mapPos(position, - 1)
-        captured = captured.next.version
+        const { changes, checkpoint, version: next } = captured.next
+        // A deletion collapses every point inside it. Keep the original offset
+        // at group boundaries so undo/redo can put it back inside restored text.
+        if (! checkpoint)
+          positions.clear()
+        else if (checkpoint.before !== checkpoint.after)
+          positions.set(checkpoint.before, position)
+        const restored = checkpoint?.replay ? positions.get(checkpoint.after) : undefined
+        position = restored ?? changes.mapPos(position, - 1)
+        captured = next
       }
       const before = version
       const next_position = insert(value, position)
-      // The write permit can expire in the transaction filter after the initial
+      // The write permit can expire at dispatch after the initial
       // guard, so a returned offset alone does not prove the document changed.
       const inserted = next_position !== undefined && version !== before
-      if (inserted)
+      if (inserted) {
         position = next_position
+        positions.clear()
+      }
       captured = version
       return inserted
     }
