@@ -130,6 +130,7 @@ const props = defineProps<{
   profile: Profile
   isOperatingOther: boolean
 }>()
+const { thirdsword } = useRuntimeConfig().public
 const profile = toRef(props, 'profile')
 const {
   password_pending,
@@ -143,7 +144,7 @@ const {
   change_password_by_otp,
   change_phone,
   send_otp,
-} = useAccountSecurity(profile)
+} = useAccountSecurity(profile, thirdsword)
 const { info } = useMyToast()
 const password_mode = ref<'old' | 'otp'>('old')
 const password_form = ref<FormInstance>()

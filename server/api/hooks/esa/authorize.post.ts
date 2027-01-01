@@ -1,4 +1,4 @@
-import { authorize_edge_read, edge_read_request } from '@server/services/content/edge-read.service'
+import { authorize_edge_read, edge_read_request } from '@server/services/content/attachments/edge-read.service'
 import { defineEventHandler, getRequestWebStream, setResponseHeader, setResponseStatus } from 'h3'
 
 /** ESA callback transport. No redirects, cookies, object bytes or cacheable allows. */

@@ -9,7 +9,7 @@ test('anonymous and ordinary users cannot enter restricted pages or edit another
     await test.step(identity, async () => {
       if (identity === 'user')
         await login(page, 'user')
-      for (const path of ['/admin', '/content/new/edit', `/content/${id}/edit`]) {
+      for (const path of ['/admin', '/story/new/edit', `/story/${id}/edit`]) {
         await page.goto(path)
         await ready(page)
         await expect(page).toHaveURL(new URL('/', page.url()).href)

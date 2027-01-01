@@ -2,7 +2,7 @@ import type { ContentWorkspaceNode } from '@shared/types/content'
 import type { ContentUploadReservation, ContentUploadSession } from '@shared/types/content-upload'
 import type { UploadPreparation } from '../uploads/admission'
 import type { WorkspaceListRow } from './workspace-model'
-import { find_delete_references } from '@shared/content-delete-impact'
+import { find_draft_attachment_delete_references } from '@shared/content/references/delete-impact'
 import { expect, it } from 'vitest'
 import { project_workspace_commands, project_workspace_rows, workspace_capabilities, workspace_command_footprint } from './workspace-model'
 
@@ -72,12 +72,24 @@ it('keeps a folder merge in place until the receipt replaces the tree', () => {
   expect(moved.map(node => node.path)).toEqual(['docs', 'other', 'docs/other'])
 })
 
-it.each(['replace', 'redact'] as const)('shows only the new %s preparation and restores its source when preparation is cancelled', (purpose) => {
+it('does not project duplicate folders when two sources will merge into an empty destination', () => {
+  const nodes: ContentWorkspaceNode[] = [
+    { id: 2, parent_id: 1, name: 'docs', path: 'docs', kind: 'folder', version: 'v1' },
+    { id: 3, parent_id: 8, name: 'Photos', path: 'A/Photos', kind: 'folder', version: 'v1' },
+    { id: 4, parent_id: 9, name: 'photos', path: 'B/photos', kind: 'folder', version: 'v1' },
+  ]
+  const moved = project_workspace_commands(nodes, [{ operation: 'move', targets: [{ id: 4, version: 'v1' }, { id: 3, version: 'v1' }], parent_id: 2 }])
+  expect(moved).toEqual(nodes)
+})
+
+it('shows only the replacement preparation and restores its source when cancelled', () => {
   const nodes: ContentWorkspaceNode[] = [{ id: 2, parent_id: 1, name: 'docs', path: 'docs', kind: 'folder', version: 'v1' }, { id: 3, parent_id: 2, name: 'a.txt', path: 'docs/a.txt', kind: 'file', version: 'v1' }]
-  const preparation: UploadPreparation = { id: 'replacement', path: 'docs/new.txt', size: 10, loaded: 0, phase: 'waiting', purpose, source_id: 3 }
+  const preparation: UploadPreparation = { id: 'replacement', path: 'docs/new.txt', size: 10, loaded: 0, phase: 'waiting', purpose: 'replace', source_id: 3 }
   const rows = project_workspace_rows(nodes, [], 1, new Set([2]), [preparation])
   expect(rows.map(row => row.key)).toEqual(['node:2', 'preparing:replacement'])
   expect(rows[1]).toMatchObject({ parent_id: 2, name: 'new.txt', depth: 1 })
+  const refused = project_workspace_rows(nodes, [], 1, new Set([2]), [{ ... preparation, phase: 'failed' }])
+  expect(refused.map(row => row.key)).toEqual(['node:2', 'node:3', 'preparing:replacement'])
   expect(project_workspace_rows(nodes, [], 1, new Set([2]), []).map(row => row.key)).toEqual(['node:2', 'node:3'])
 })
 
@@ -132,9 +144,9 @@ it('limits upload reservation fences to source files, target names and deletion 
   expect(cap(6)).toMatchObject({ rename: false, move: false, delete: false })
 })
 
-it.each(['replace', 'redact'] as const)('replaces the stored row with a %s task and restores the untouched node on cancellation', (purpose) => {
+it('shows the replacement session and restores the untouched node on cancellation', () => {
   const nodes: ContentWorkspaceNode[] = [{ id: 2, parent_id: 1, name: 'docs', path: 'docs', kind: 'folder', version: 'v1' }, { id: 3, parent_id: 2, name: 'a.txt', path: 'docs/a.txt', kind: 'file', version: 'v1' }]
-  const sessions = [{ id: 'replace', parent_id: 2, source_id: 3, purpose, path: 'docs/new.txt' }, { id: 'new', parent_id: 2, purpose: 'create', path: 'docs/b.txt' }] as ContentUploadSession[]
+  const sessions = [{ id: 'replace', parent_id: 2, source_id: 3, purpose: 'replace', path: 'docs/new.txt' }, { id: 'new', parent_id: 2, purpose: 'create', path: 'docs/b.txt' }] as ContentUploadSession[]
   const result = project_workspace_rows(nodes, sessions, 1, new Set([2]))
   expect(result.map(row => [row.key, row.depth, row.session?.id])).toEqual([['node:2', 0, undefined], ['session:new', 1, 'new'], ['session:replace', 1, 'replace']])
   expect(result.find(row => row.session?.id === 'replace')).toMatchObject({ path: 'docs/new.txt', name: 'new.txt' })
@@ -142,6 +154,14 @@ it.each(['replace', 'redact'] as const)('replaces the stored row with a %s task 
   expect(nodes[1]?.path).toBe('docs/a.txt')
   expect(project_workspace_rows(nodes, [], 1, new Set([2]))[1]).toMatchObject({ key: 'node:3', node: nodes[1] })
   expect(project_workspace_rows(nodes, sessions, 1, new Set()).map(row => row.key)).toEqual(['node:2'])
+})
+
+it('keeps the source visible when saving a public redaction as a separate file', () => {
+  const file: ContentWorkspaceNode = { id: 3, parent_id: 1, name: 'a.png.good', path: 'a.png.good', kind: 'file', version: 'v1' }
+  const preparation: UploadPreparation = { id: 'copy', path: 'a.png', size: 10, loaded: 0, phase: 'waiting', purpose: 'create', source_id: 3 }
+  const session = { id: 'upload', path: 'a.png', parent_id: 1, purpose: 'create', source_id: 3 } as ContentUploadSession
+  expect(project_workspace_rows([file], [], 1, new Set(), [preparation]).map(row => row.key)).toEqual(['preparing:copy', 'node:3'])
+  expect(project_workspace_rows([file], [session], 1, new Set()).map(row => row.key)).toEqual(['session:upload', 'node:3'])
 })
 
 it('merges a published create into its exclusively reserved target while completion is still in flight', () => {
@@ -162,8 +182,8 @@ it('uses the same capability projection for menu, selection and drag fences', ()
 })
 
 it('keeps an explicit redacted preview available without granting access to the private owner', () => {
-  const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 10, version: 'v1',
-    url: null, is_image: true, is_private: true, has_redacted: true, is_redacted_view: true, redacted_url: '/read?role=redacted' }
+  const attachment = { id: 3, file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 10,
+    url: null, is_image: true, is_private: true, has_redacted: true, redacted_url: '/api/links/attachments/4?version=v1' }
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file' as const, version: 'v1', attachment } }
   const options = { readonly: false, can_private: false, pending: false }
@@ -173,29 +193,29 @@ it('keeps an explicit redacted preview available without granting access to the 
   expect(workspace_capabilities({ ... row, node: { ... row.node, attachment: { ... attachment, redacted_url: null } } }, options).preview_redacted).toBe(false)
 })
 
-it('allows deleting referenced targets and reports independent redaction restrictions', () => {
+it('allows deleting referenced targets even when their content is unreadable', () => {
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: 'a.txt', path: 'a.txt', node: { id: 3, parent_id: 1, name: 'a.txt', path: 'a.txt', kind: 'file' as const, version: 'v1' } }
-  expect(find_delete_references('[](att://a.txt)', [{ path: row.path, kind: 'file' }])).toHaveLength(1)
+  const source = '---\ntitle: 档案\n---\n<file-card src="att-id://3" />'
+  expect(find_draft_attachment_delete_references(source, [{ path: row.path, kind: 'file' }], [row.node], 'story'))
+    .toEqual([{ target: row.path, line: 4, context: 'directory', effect: 'missing' }])
   const result = workspace_capabilities(row, { readonly: false, can_private: true, pending: false })
   expect(result.reasons.delete).toEqual([])
   expect(result.reasons.rename).toEqual([])
   expect(result.reasons.replace).toEqual([])
-  expect(result.reasons.redact).toEqual(['仅支持机密附件', '格式不支持'])
   expect(result.reasons.open).toEqual(['附件暂不可读取'])
 })
 
 it('reports permission, pending and unfinished session reasons without changing capability rules', () => {
-  const file = { file_name: 'a.png.good', mime_type: 'image/png', file_size: 1, is_image: true, version: 'v1', url: null, is_private: true }
+  const file = { file_name: 'a.png.good', mime_type: 'image/png', file_size: 1, is_image: true, url: null, is_private: true }
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: file.file_name, path: file.file_name, node: { id: 3, parent_id: 1, name: file.file_name, path: file.file_name, kind: 'file' as const, version: 'v1', attachment: file }, session: { id: 'pending' } as ContentUploadSession }
   const result = workspace_capabilities(row, { readonly: false, can_private: false, pending: true })
-  expect(result).toMatchObject({ open: false, rename: false, replace: false, private: false, redact: false })
+  expect(result).toMatchObject({ open: false, rename: false, replace: false, private: false })
   expect(result.reasons.rename).toEqual(['正在提交操作', '没有机密附件权限', '上传会话尚未结束'])
   expect(result.reasons.open).toEqual(['没有机密附件权限'])
-  expect(result.reasons.redact).not.toContain('格式不支持')
 })
 
 it.each([true, false])('reports only the root read restriction when private permission is %s', (can_private) => {
-  const attachment = { file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 1, version: 'v1',
+  const attachment = { file_name: 'photo.png.good', mime_type: 'image/webp', file_size: 1,
     url: null, is_image: true, is_private: true }
   const row: WorkspaceListRow = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file', version: 'v1', attachment } }
@@ -208,10 +228,14 @@ it.each([true, false])('reports only the root read restriction when private perm
 })
 
 it.each(['image/gif', 'image/svg+xml', 'image/tiff', 'image/x-other'])('keeps original %s previewable but gives an accurate disabled editor reason', (mime) => {
-  const attachment = { id: 3, file_name: 'kept-name.jpg.good', mime_type: mime, file_size: 10, version: 'v1', url: '/read', is_image: true, is_private: true }
+  const attachment = { id: 3, file_name: 'kept-name.jpg.good', mime_type: mime, file_size: 10, url: '/read', is_image: true, is_private: true, original_only: true as const }
   const row = { key: 'node:3', parent_id: 1, depth: 0, name: attachment.file_name, path: attachment.file_name,
     node: { id: 3, parent_id: 1, name: attachment.file_name, path: attachment.file_name, kind: 'file' as const, version: 'v1', attachment } }
-  const result = workspace_capabilities(row, { readonly: false, can_private: true, pending: false })
-  expect(result).toMatchObject({ open: true, replace: true, image_edit: false, redact: false })
+  const options = { readonly: false, can_private: true, pending: false }
+  const result = workspace_capabilities(row, { ... options, can_original: true })
+  expect(result).toMatchObject({ open: true, preview: true, download: true, replace: true, image_edit: false })
   expect(result.reasons.image_edit).toEqual(['此图片格式不支持编辑'])
+  const denied = workspace_capabilities(row, { ... options, can_original: false })
+  expect(denied).toMatchObject({ open: false, preview: false, download: false, replace: true, image_edit: false })
+  expect(denied.reasons.preview).toEqual(['没有原图的读取权限'])
 })

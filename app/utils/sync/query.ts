@@ -1,6 +1,6 @@
 export interface QueryFailure {
   error: unknown
-  notified: boolean
+  notification: { sent: boolean }
 }
 
 export type QueryRefreshPolicy = 'join' | 'latest'
@@ -51,6 +51,7 @@ export class Query<T> {
   private retry_at: number | null = null
   private retry_attempts = 0
   private background_retry = false
+  private notification = { sent: false }
   private fetched = false
   private value!: T
 
@@ -150,7 +151,7 @@ export class Query<T> {
     const interval = this.polling_interval()
     if (interval !== undefined) {
       if (now - this.last_completion >= interval)
-        void this.refresh()
+        void this.request(this.refresh_policy, false)
     }
     else if (this.retry_at !== null && now >= this.retry_at) {
       this.retry_attempts ++
@@ -172,6 +173,8 @@ export class Query<T> {
   }
 
   refresh(policy = this.refresh_policy): Promise<void> {
+    // A manual refresh gets its own feedback, even if it joins a poll in flight.
+    this.notification = { sent: false }
     return this.request(policy, false)
   }
 
@@ -224,6 +227,7 @@ export class Query<T> {
       }
       this.value = value
       this.fetched = true
+      this.notification = { sent: false }
       this.retry_attempts = 0
       for (const subscriber of this.subscribers) {
         if (current()) {
@@ -246,7 +250,8 @@ export class Query<T> {
       }
       if (this.background_retry && retryable)
         return
-      const failure: QueryFailure = { error, notified: false }
+      // Keep one notification across consecutive polls, including delivery deferred by hydration.
+      const failure: QueryFailure = { error, notification: this.notification }
       for (const subscriber of this.subscribers) {
         if (current()) {
           call_query_subscriber(() => subscriber.error(failure))

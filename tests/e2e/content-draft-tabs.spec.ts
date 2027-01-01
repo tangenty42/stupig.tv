@@ -10,7 +10,7 @@ test('hands the latest unsaved draft between editor tabs', async ({ page, contex
   await set_page_visibility(page, 'hidden')
 
   const other = await context.newPage()
-  await other.goto(`/content/${id}/edit`)
+  await other.goto(`/story/${id}/edit`)
   await other.bringToFront()
   await ready(other)
   const second = other.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })

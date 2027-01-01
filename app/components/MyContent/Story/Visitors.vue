@@ -1,68 +1,64 @@
 <template>
-  <MyHeightTransition class="story-visitors">
-    <div v-if="visitors?.total" class="mx-auto mt-5 w-full max-w-sm px-4">
-      <div class="flex min-h-14 items-center gap-x-4 gap-y-1 rounded-full bg-slate-100 px-6 py-3 text-center text-xs max-[375px]:flex-wrap dark:bg-slate-800/50" :class="latest_user ? 'justify-between' : 'justify-center'">
-        <p class="shrink-0 text-slate-500 max-[375px]:w-full dark:text-slate-400">
-          <MyIcon name="lucide:eye" size="1em" class="me-1" />
-          <span class="sr-only">访客数</span>
-          <span v-text="visitors.total" />
-        </p>
-        <div v-if="latest_user" class="flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-1 max-[375px]:w-full">
-          <MyUserIdentity :user="latest_user" />
-          <span class="text-slate-500 dark:text-slate-400"><time :datetime="latest_user.last_viewed_at" v-text="viewed_ago" />来过</span>
-        </div>
-      </div>
-    </div>
-  </MyHeightTransition>
+  <slot :total="visitors?.total ?? initialTotal" :latest_user="latest_user" :viewed_ago="viewed_ago" />
 </template>
 
 <script setup lang="ts">
 import { settings } from '@shared/settings'
-import { duration_build_string } from '~/utils/time'
+import { policy_directory_resource, sync_resource } from '@shared/types/sync'
 
-const props = defineProps<{ storyId: number }>()
+type Visitors = Awaited<ReturnType<typeof content.get_story_visitors>>
+const props = defineProps<{
+  storyId: number
+  active: boolean
+  initialTotal?: number
+  navigationVisitors?: Visitors | null
+}>()
 const { content } = useApi()
 const { user } = useAuth()
-const date_now = useReactiveDateNow()
 const time_context = useDisplayTimeContext()
-const visitors = shallowRef<Awaited<ReturnType<typeof content.get_story_visitors>> | null>(null)
-const query_key = ref<string | null>(null)
-const latest_user = computed(() => visitors.value?.latest_user)
+const viewer_key = computed(() => `story-visitors:${props.storyId}:${user.value?.id ?? 'guest'}`)
+// Keep the viewer-specific snapshot only for hydration, never for a later visit.
+const initial = useSyncedState<Visitors | null>(viewer_key.value, () => null)
+const visitors = import.meta.server ? initial : useSyncedState(shallowRef(useNuxtApp().isHydrating ? initial.value : props.navigationVisitors ?? null))
+const latest_user = computed(() => user.value && visitors.value?.sharing ? visitors.value.latest_user : null)
 
 const viewed_ago = computed(() => {
   const last_viewed_at = latest_user.value?.last_viewed_at
-  if (! last_viewed_at || date_now.value.isBefore(last_viewed_at))
-    return '刚刚'
-  return duration_build_string([last_viewed_at, date_now.value], ['{formated}前', '刚刚'], {
-    timezone: time_context.value.timezone,
-  }).trim()
+  return last_viewed_at ? relative_time_format(last_viewed_at, time_context.value, { expected: 'past' }) : '刚刚'
 })
 
 let visit_controller: AbortController | undefined
 function fetch_visitors() {
-  // The first request records the entry. Subsequent refreshes only read.
-  if (visit_controller)
-    return content.get_story_visitors(props.storyId, user.value?.id)
+  // Only the first visible client request records an entry.
+  if (import.meta.server || visit_controller)
+    return content.get_story_visitors(props.storyId)
   visit_controller = new AbortController()
   return content.record_story_visit(props.storyId, visit_controller.signal)
 }
 
-void useSyncedData(null, fetch_visitors, visitors, {
-  server: false,
+const visible = ref(false)
+const query_key = computed(() => props.active && (import.meta.server ? user.value : visible.value) ? viewer_key.value : null)
+watch([viewer_key, () => props.active], () => {
+  visitors.value = null
+}, { flush: 'sync' })
+const watch_resources = computed(() => user.value ? [policy_directory_resource, sync_resource('profile', user.value.id)] : [])
+const ready = useSyncedData(watch_resources, fetch_visitors, visitors, {
   share: false,
   query_key,
-  polling_interval: settings.app.content.story.visitorPollIntervalSeconds * 1000,
-  on_error: () => {},
+  polling_interval: settings.app.content.kinds.story.visitorPollIntervalSeconds * 1000,
+  on_error: () => { visitors.value = null },
 })
+onServerPrefetch(() => ready)
 
 function start_when_visible() {
   if (document.visibilityState !== 'visible')
     return
   document.removeEventListener('visibilitychange', start_when_visible)
-  query_key.value = `story-visitors:${props.storyId}`
+  visible.value = true
 }
 
 onMounted(() => {
+  initial.value = null
   document.addEventListener('visibilitychange', start_when_visible)
   start_when_visible()
 })

@@ -1,12 +1,14 @@
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { thirdsword_aliases } from './config/thirdsword.ts'
 
 const nuxt_require = createRequire(import.meta.resolve('nuxt/package.json'))
 
 export default defineConfig({
   resolve: {
     alias: {
+      ... thirdsword_aliases(import.meta.dirname),
       // Matches Nuxt's srcDir alias, so app-side modules (the markdown renderer)
       // can be imported by tests.
       '~': resolve(import.meta.dirname, './app'),

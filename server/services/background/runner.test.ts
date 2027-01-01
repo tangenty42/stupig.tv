@@ -173,3 +173,17 @@ it('discards pending wakes on shutdown and rejects further wakes', async () => {
   await vi.advanceTimersByTimeAsync(5000)
   expect(sweep).toHaveBeenCalledOnce()
 })
+
+it('schedules early backlog retries and cancels them on shutdown', async () => {
+  const runner = create_background_runner(options, vi.fn())
+  const sweep = vi.fn(async () => ({ retryAfterSeconds: 5 }))
+  runner.register({ id: 'action_retention', intervalSeconds: 300, resources: {}, sweep })
+  await vi.advanceTimersByTimeAsync(4999)
+  expect(sweep).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(sweep).toHaveBeenCalledTimes(2)
+  await runner.close()
+  await vi.advanceTimersByTimeAsync(300000)
+  expect(sweep).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
+})

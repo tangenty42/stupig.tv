@@ -1,7 +1,7 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import { describe, expect, it } from 'vitest'
-import { content_attachment_drag_type, content_attachment_html, content_folder_drag_type, content_selection_html, resolve_markdown_selection } from '~/features/content/attachments/drag'
-import { get_content_attachment_drag_data, get_content_folder_drag_data, set_content_attachment_drag_data, set_content_folder_drag_data } from './drag-transfer'
+import { content_attachment_drag_type, content_attachment_stml, content_folder_drag_type, content_selection_stml, resolve_stml_selection } from '~/features/content/attachments/drag'
+import { get_content_attachment_drag_data, get_content_folder_drag_data, set_content_attachment_drag_data, set_content_folder_drag_data, start_workspace_drag, workspace_drop } from './drag-transfer'
 
 /** Minimal DataTransfer stand-in; the module only reads/writes these members. */
 function fake_data_transfer() {
@@ -22,13 +22,12 @@ function fake_data_transfer() {
   }
 }
 
-function attachment(overrides: Partial<ContentStoryAttachment> = {}): ContentStoryAttachment {
+function attachment(overrides: Partial<ContentAttachment> = {}): ContentAttachment {
   return {
     file_name: 'solo.png',
     mime_type: 'image/png',
     file_size: 1024,
     is_image: true,
-    version: 'v1',
     url: '/objects/solo.png',
     ... overrides,
   }
@@ -47,7 +46,7 @@ function start_folder_drag(folder: string, file_names?: string[]) {
 }
 
 describe('drag payload permissions', () => {
-  // Both payloads can be dropped on either kind of target: the markdown editor
+  // Both payloads can be dropped on either kind of target: the stml editor
   // asks for 'copy' (it inserts a reference) and the folder rows ask for 'move'
   // (they relocate files). A payload whose effectAllowed omits either one gets
   // its drop cancelled by the browser — a "not-allowed" cursor and no drop event
@@ -125,7 +124,7 @@ describe('attachment drag payload', () => {
     const file = attachment({ file_name: 'docs/secret.pdf.good', is_private: true, is_image: false, url: null })
     const data = get_content_attachment_drag_data(start_attachment_drag(file) as unknown as DataTransfer)
     expect(data).toMatchObject({ file_name: file.file_name, is_image: false, url: null })
-    expect(content_attachment_html(data!)).toBe('<file-card src="att://docs/secret.pdf.good"></file-card>')
+    expect(content_attachment_stml(data!)).toBe('<file-card src="att://docs/secret.pdf.good" />')
   })
 
   it('round-trips the file identity and its image flag', () => {
@@ -151,25 +150,40 @@ describe('attachment drag payload', () => {
 
 describe('selection expansion into HTML cards', () => {
   it.each([
-    ['folder', ['<file-card src="att://讲义.pdf"></file-card>', '<file-card src="att://Album"></file-card>', '<file-card src="att://empty"></file-card>'], []],
-    ['files', ['<file-card src="att://讲义.pdf"></file-card>', '<image-card src="att://Album/2.png"></image-card>', '<image-card src="att://Album/10.png"></image-card>', '<file-card src="att://Album/notes.txt"></file-card>'], ['empty']],
-    ['images', ['<file-card src="att://讲义.pdf"></file-card>', '<image-card src="att://Album/2.png"></image-card>', '<image-card src="att://Album/10.png"></image-card>'], ['empty']],
+    ['folder', ['<file-card src="att://讲义.pdf" />', '<file-card src="att://Album" />', '<file-card src="att://empty" />'], []],
+    ['files', ['<file-card src="att://讲义.pdf" />', '<image-card src="att://Album/2.png" />', '<image-card src="att://Album/10.png" />', '<file-card src="att://Album/notes.txt" />'], ['empty']],
+    ['images', ['<file-card src="att://讲义.pdf" />', '<image-card src="att://Album/2.png" />', '<image-card src="att://Album/10.png" />'], ['empty']],
   ] as const)('applies %s mode to all folders without including subfolders or filtering explicit files', (mode, lines, empty_folders) => {
     const files = ['讲义.pdf', 'Album/10.png', 'Album/2.png', 'Album/notes.txt', 'Album/sub/child.png', 'empty/sub/photo.jpg', 'Album-old/photo.png']
       .map(file_name => ({ file_name, is_image: /\.(?:png|jpg)$/.test(file_name) }))
-    const selection = resolve_markdown_selection(['讲义.pdf', 'album', 'empty'], files, ['Album', 'empty'])
-    expect(content_selection_html(selection, files, mode)).toEqual({ markdown: `<carousel>\n${lines.map(line => `  ${line}`).join('\n')}\n</carousel>`, items: lines, empty_folders })
+    const selection = resolve_stml_selection(['讲义.pdf', 'album', 'empty'], files, ['Album', 'empty'])
+    expect(content_selection_stml(selection, files, mode, false).stml).toBe(lines.join(''))
+    expect(content_selection_stml(selection, files, mode, true)).toEqual({ stml: `<carousel>${lines.join('')}</carousel>`, items: lines, empty_folders })
   })
 
   it('wraps the expanded unique items rather than the selected row count', () => {
     const files = [{ file_name: 'album/a.png', is_image: true }, { file_name: 'album/b.txt', is_image: false }]
-    const selection = resolve_markdown_selection(['album', 'album/a.png', 'ALBUM/A.PNG'], files, ['album'])
-    expect(content_selection_html(selection, files, 'files')).toEqual({
-      markdown: '<carousel>\n  <image-card src="att://album/a.png"></image-card>\n  <file-card src="att://album/b.txt"></file-card>\n</carousel>',
-      items: ['<image-card src="att://album/a.png"></image-card>', '<file-card src="att://album/b.txt"></file-card>'],
+    const selection = resolve_stml_selection(['album', 'album/a.png', 'ALBUM/A.PNG'], files, ['album'])
+    expect(content_selection_stml(selection, files, 'files', true)).toEqual({
+      stml: '<carousel><image-card src="att://album/a.png" /><file-card src="att://album/b.txt" /></carousel>',
+      items: ['<image-card src="att://album/a.png" />', '<file-card src="att://album/b.txt" />'],
       empty_folders: [],
     })
-    expect(content_selection_html(selection, files, 'images')).toEqual({ markdown: '<image-card src="att://album/a.png"></image-card>', items: ['<image-card src="att://album/a.png"></image-card>'], empty_folders: [] })
-    expect(content_selection_html([{ path: 'empty', kind: 'folder' }], files, 'files')).toEqual({ markdown: '', items: [], empty_folders: ['empty'] })
+    expect(content_selection_stml(selection, files, 'images', true)).toEqual({ stml: '<image-card src="att://album/a.png" />', items: ['<image-card src="att://album/a.png" />'], empty_folders: [] })
+    expect(content_selection_stml([{ path: 'empty', kind: 'folder' }], files, 'files', true)).toEqual({ stml: '', items: [], empty_folders: ['empty'] })
   })
+})
+
+it('separates referencing from moving and rejects stale or foreign workspace drops', () => {
+  const values = new Map<string, string>()
+  const event = { dataTransfer: { setData: (key: string, value: string) => values.set(key, value), getData: (key: string) => values.get(key) } } as unknown as DragEvent
+  const node = { id: 1, version: 'v1', path: 'a' }
+  const drag = start_workspace_drag(event, [{ ... node, movable: false }])
+  expect(workspace_drop(event, drag, [node], false)).toEqual([node])
+  expect(workspace_drop(event, drag, [node], true)).toEqual([])
+  expect(workspace_drop(event, drag, [{ ... node, id: 2 }], false)).toEqual([])
+  expect(workspace_drop(event, drag, [{ ... node, version: 'v2' }], false)).toEqual([])
+  const next = start_workspace_drag(event, [{ ... node, movable: true }])
+  expect(workspace_drop(event, drag, [node], false)).toEqual([])
+  expect(workspace_drop(event, next, [node], true)).toEqual([node])
 })

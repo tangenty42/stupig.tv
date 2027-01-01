@@ -1,8 +1,8 @@
-import type { ContentAttachmentWorkspace, ContentStoryAttachment } from './content'
+import type { ContentAttachment, ContentAttachmentWorkspace } from './content'
 
 export interface ContentUploadCompletion {
   attachment_id: number
-  attachment: ContentStoryAttachment | null
+  attachment: ContentAttachment | null
   workspace: ContentAttachmentWorkspace
 }
 
@@ -12,7 +12,6 @@ export interface ContentUploadReservation {
   parent_id?: number
   path: string
   source_id?: number
-  replacement_id?: number
 }
 
 export interface ContentUploadSession {
@@ -23,12 +22,12 @@ export interface ContentUploadSession {
   completion?: ContentUploadCompletion
   parent_id?: number
   source_id?: number
-  replacement_id?: number
-  purpose?: 'create' | 'replace' | 'redact'
-  expires_at?: string
+  purpose?: 'create' | 'replace'
   revision?: number
   scope_id?: number
   status: string
+  /** The server has a merge receipt. Continue with seal without reading local bytes. */
+  seal_pending?: true
   /** Present only when the stored image-edit intent overwrites its source. */
   image_overwrite?: true
   /** Present only when the image editor saves a separate attachment. */

@@ -21,13 +21,13 @@ export interface Profile {
   birthday: string | null
   created_at: string
   last_seen_at: string | null
-  is_online: boolean
+  is_online: boolean | null
   is_verified: boolean
   is_admin: boolean
   is_banned: boolean
   verified_note: string | null
   editable: boolean
-  /** 访问者可读手机号与登录记录：本人，或拥有『控制台』任一级别。 */
+  /** 本人可读完整号码。拥有『控制台』权限者只能看到他人的遮盖号码。 */
   sensitive_readable: boolean
   permissions: PermissionGrant[]
 }
@@ -35,6 +35,7 @@ export interface Profile {
 export interface AdminUser {
   id: number
   username: string
+  /** 列表仅返回遮盖号码，包含本人。 */
   phone: string | null
   avatar_file: string | null
   avatar_version: string | null
@@ -42,9 +43,8 @@ export interface AdminUser {
   is_admin: boolean
   is_banned: boolean
   created_at: string
-  last_login_at: string | null
   last_online_at: string | null
-  is_online: boolean
+  is_online: boolean | null
   verified_note: string | null
   permissions: PermissionGrant[]
 }

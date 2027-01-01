@@ -304,7 +304,7 @@ describe('queryClient', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(consumer.error).toHaveBeenCalledTimes(2)
-    expect(consumer.error).toHaveBeenLastCalledWith({ error: forbidden, notified: false })
+    expect(consumer.error).toHaveBeenLastCalledWith({ error: forbidden, notification: { sent: false } })
     expect(ticks.size).toBe(0)
   })
 

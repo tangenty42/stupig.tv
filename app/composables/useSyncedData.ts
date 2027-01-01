@@ -21,8 +21,8 @@ interface UseSyncedDataOptions<T = unknown> {
   throw_resource_null_error?: boolean
   /** Handle fetch failures instead of the default toast; 401 is suppressed. */
   on_error?: (error: unknown) => void
-  /** Keep the default deduplicated toast alongside on_error. Default: false. */
-  default_error_toast?: boolean
+  /** Keep the deduplicated toast alongside on_error, optionally for selected errors. Default: false. */
+  default_error_toast?: boolean | ((error: unknown) => boolean)
   /** Quiet time in milliseconds after request completion before polling; visible tabs only. Disabled by default. */
   polling_interval?: number
   /** Retry transient read failures with bounded backoff when ordinary polling is unset. Default: true. */
@@ -148,8 +148,9 @@ export async function useSyncedData<T>(
     if (options.on_error) {
       call_query_subscriber(() => options.on_error?.(failure.error))
     }
-    if ((! options.on_error || options.default_error_toast) && ! failure.notified) {
-      failure.notified = true
+    const notify = options.default_error_toast
+    if (! failure.notification.sent && (! options.on_error || (typeof notify === 'function' ? notify(failure.error) : notify))) {
+      failure.notification.sent = true
       call_query_subscriber(() => toast_error(failure.error))
     }
   }
@@ -293,7 +294,7 @@ export async function useSyncedData<T>(
     if (! key && ! fetch_without_resource) {
       update_loading(false)
       if (throw_resource_null_error) {
-        handle_error({ error: new Error('？！空空！？'), notified: false })
+        handle_error({ error: new Error('？！空空！？'), notification: { sent: false } })
       }
       return
     }

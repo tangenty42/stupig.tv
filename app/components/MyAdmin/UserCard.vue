@@ -7,13 +7,14 @@
     <MyHeightTransition>
       <div class="flex items-start gap-5">
         <div class="shrink-0">
-          <OverlayBadge :severity="user.is_online ? 'success' : 'secondary'" class="avatar-online-badge">
+          <OverlayBadge v-if="show_activity" :severity="user.is_online ? 'success' : 'secondary'" class="avatar-online-badge">
             <MyAvatar
               :user="{ id: user.id, username: user.username, avatar_file: user.avatar_file, avatar_version: user.avatar_version }"
               size="large"
               previewable
             />
           </OverlayBadge>
+          <MyAvatar v-else :user="user" size="large" previewable />
         </div>
 
         <div class="min-w-0 flex-1">
@@ -22,7 +23,10 @@
           </div>
 
           <div class="mt-0.5 text-xs text-slate-500">
-            {{ user.phone ? `手机号 ${user.phone}` : '未绑定手机号' }}
+            <MyAccountAuditedPhone v-if="user.phone" :target-id="user.id" :masked="user.phone" :can-view="can_manage" prefix="手机号 " />
+            <template v-else>
+              未绑定手机号
+            </template>
           </div>
 
           <div class="mt-0.5 text-xs text-slate-500">
@@ -42,14 +46,15 @@
             <MyPermissionBadge v-for="grant in user.permissions" :key="grant.field" :grant="grant" />
           </div>
 
-          <div class="mt-3 text-xs text-slate-400">
-            注册于：{{ duration_build_string([user.created_at, date_now], ['{formated}前', '刚刚'], { timezone: time_context.timezone }) }}
-          </div>
-          <div class="mt-1 text-xs text-slate-400">
-            最近登录：{{ user.last_login_at ? duration_build_string([user.last_login_at, date_now], ['{formated}前', '刚刚'], { timezone: time_context.timezone }) : '-' }}
-          </div>
-          <div class="mt-1 text-xs text-slate-400">
-            最近在线：{{ user.last_online_at ? duration_build_string([user.last_online_at, date_now], ['{formated}前', '刚刚'], { timezone: time_context.timezone }) : '-' }}
+          <div class="mt-3 flex flex-wrap gap-2">
+            <MyBadge outlined type="raw">
+              <MyIcon name="lucide:user-plus" class="me-1 shrink-0" aria-hidden="true" />
+              {{ relative_time(user.created_at) }} 注册
+            </MyBadge>
+            <MyBadge v-if="show_activity && user.last_online_at" outlined type="raw">
+              <MyIcon name="lucide:activity" class="me-1 shrink-0" aria-hidden="true" />
+              {{ relative_time(user.last_online_at) }} 活跃
+            </MyBadge>
           </div>
         </div>
       </div>
@@ -130,6 +135,7 @@
 
 <script setup lang="ts">
 import type { AdminUser } from '@shared/types/user'
+import { useAdminRelativeTime } from '~/features/admin/status'
 
 const props = withDefaults(defineProps<{
   user: AdminUser
@@ -154,11 +160,12 @@ const { user: auth_user } = useAuth()
 
 const profile_link = computed(() => `/u/${props.user.id}`)
 
+// A snapshot received before a downgrade may still contain another user's activity.
+const show_activity = computed(() => props.user.is_online !== null && (props.can_manage || props.user.id === auth_user.value?.id))
 const is_self_admin_demote = computed(() => props.user.is_admin && props.user.id === auth_user.value?.id)
 const is_self_ban = computed(() => ! props.user.is_banned && props.user.id === auth_user.value?.id)
 
-const time_context = useDisplayTimeContext()
-const date_now = useReactiveDateNow()
+const relative_time = useAdminRelativeTime()
 
 function toggle_disabled() {
   emit('toggle-disabled', props.user)

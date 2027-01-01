@@ -1,11 +1,12 @@
 import type { Ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { computed, isRef, ref } from 'vue'
+import { TrpcApiError } from '~/composables/useTrpcClient'
 import { useAdminUsers } from './users'
 
 let admin: Record<'list_users' | 'set_banned' | 'force_logout' | 'set_verification' | 'set_admin_role' | 'set_permissions', ReturnType<typeof vi.fn>>
 let synced_refresh: ReturnType<typeof vi.fn>
-let synced_call: { fetcher: () => Promise<unknown>, data: Ref<unknown>, options: { query_key: Ref<string>, on_data: (value: unknown) => void } }
+let synced_call: { fetcher: () => Promise<unknown>, data: Ref<unknown>, options: { query_key: Ref<string>, on_data: (value: unknown) => void, on_error: (error: unknown) => void, default_error_toast: (error: unknown) => boolean } }
 let initial: Ref<unknown>
 let hydrating: boolean
 let unmounts: Array<() => void>
@@ -84,6 +85,27 @@ it('takes the SSR snapshot on hydration and isolates overlapping client views', 
   unmounts[1]!()
   expect(client.result.value).toBeNull()
   expect(next.result.value?.total).toBe(5)
+})
+
+it('hydrates a failed first read without inventing an empty result or a receipt time', async () => {
+  const query = { page: ref(1), page_size: ref(10), filter: ref('') }
+  const users = useAdminUsers(query, vi.fn())
+  await users.ready
+  const failure = new TrpcApiError('unavailable', 503)
+  synced_call.options.on_error(failure)
+  expect(synced_call.options.default_error_toast(failure)).toBe(true)
+  expect(synced_call.options.default_error_toast(new TrpcApiError('denied', 403))).toBe(false)
+  initial.value = JSON.parse(JSON.stringify(synced_call.data.value))
+  hydrating = true
+  const client = useAdminUsers(query, vi.fn())
+  await client.ready
+  expect(initial.value).toBeNull()
+  expect(client.failed.value).toBe(true)
+  expect(client.result.value).toBeNull()
+  expect(client.updated_at.value).toBeNull()
+  apply_response({ result: { users: [], total: 0 }, received_at: 3000 })
+  expect(client.failed.value).toBe(false)
+  expect(client.updated_at.value?.getTime()).toBe(3000)
 })
 
 it('keeps the last accepted list and its time on a failed refresh', async () => {

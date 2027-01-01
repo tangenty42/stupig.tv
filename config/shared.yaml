@@ -64,6 +64,48 @@ turnstile:
   secretKey: ${TURNSTILE_SECRET_KEY}
 
 app:
+  actionKeys:
+    current: 1
+    versions:
+      - version: 1
+        secret: ${ACTION_SUBJECT_SECRET}
+  actionRetention:
+    mode: enforce
+    # 每项可填正整数小时或 forever。仅影响新写入的记录。
+    # 认证、短信、设备安全和管理员账号操作保留 186 天。用户 ID 随主日志保留，设备、号码摘要及第三方身份按 subjectHours 独立到期。
+    logHours:
+      security.challenge: 4464
+      auth.login.password: 4464
+      auth.login.phone: 4464
+      auth.register: 4464
+      sms.send: 4464
+      legal.respond: forever
+      admin.reset_password: 4464
+      admin.change_phone: 4464
+      admin.update_birthday: 4464
+      admin.upload_avatar: 4464
+      admin.delete_avatar: 4464
+      admin.force_logout_session: 4464
+      admin.ban: 4464
+      admin.unban: 4464
+      admin.force_logout: 4464
+      admin.set_verification: 4464
+      admin.remove_verification: 4464
+      admin.grant_admin: 4464
+      admin.revoke_admin: 4464
+      admin.set_permissions: 4464
+    # 管理员查阅操作日志的审计记录，支持正整数小时或 forever。
+    accessAuditHours: 4464
+    subjectHours:
+      device: 168
+      phone: 168
+      thirdsword_identity: 24
+    sweepIntervalSeconds: 300
+    scanLimit: 500
+    maxBatches: 50
+    maxSweepMs: 5000
+    backlogIntervalSeconds: 5
+    pendingSeconds: 300
   storageAudit:
     enabled: true
     sweepIntervalSeconds: 30

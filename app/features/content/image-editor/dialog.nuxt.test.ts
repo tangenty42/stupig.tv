@@ -1,4 +1,4 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -10,7 +10,7 @@ afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 async function open(file_name = 'docs/photo.png.good') {
   const props = reactive({ visible: false,
-    attachment: { id: 1, file_name, url: '/read?version=v1' } as ContentStoryAttachment })
+    attachment: { id: 1, file_name, url: '/read?version=v1' } as ContentAttachment })
   const load = vi.fn().mockResolvedValue({ display_url: '/view?role=display', original_url: '/view?role=original', original_reason: '' })
   const save = vi.fn()
   const confirm = vi.fn()
@@ -51,7 +51,7 @@ it.each([['overwrite', 'docs/photo.png.good'], ['redacted', 'docs/photo.png']] a
   dialog.request_reset(new Event('click'))
   expect(save).not.toHaveBeenCalled()
   confirm.mock.calls[0]![2]()
-  expect(dialog.source_url.value).toContain('/view?role=original&editor_reset=')
+  expect(dialog.source_url.value).toBe('/view?role=original')
   dialog.save(new File(['pixels'], 'edited.png'))
   expect(save).toHaveBeenLastCalledWith(expect.any(File), mode, destination, 'original')
 })

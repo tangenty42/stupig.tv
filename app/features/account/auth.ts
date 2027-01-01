@@ -1,9 +1,11 @@
 import type { form_schema } from '@shared/schemas'
 import type { AuthResult } from '@shared/types/auth'
 import type { z } from 'zod'
+import type { ObservationConfig } from './device-observation'
 import type { LoginUser } from '~/composables/useAuth'
 import { settings } from '@shared/settings'
 import { sync_resource } from '@shared/types/sync'
+import { prepare_device } from './device-observation'
 
 type PasswordLogin = z.output<typeof form_schema.login_with_password>
 type PhoneLogin = z.output<typeof form_schema.login_with_phone>
@@ -60,9 +62,9 @@ export function useAccountIdentity() {
 }
 
 /** Login, registration and their verification challenge as one interaction flow. */
-export function useAccountAuthFlow() {
+export function useAccountAuthFlow(observation?: ObservationConfig | null) {
   const { auth, profile } = useApi()
-  const { apply_auth } = useAuth()
+  const { apply_auth, user } = useAuth()
   const { verify: verify_captcha, showing: captcha_showing } = useCaptcha()
   const { error, ok, info } = useMyToast()
   const pending = ref(false)
@@ -70,12 +72,17 @@ export function useAccountAuthFlow() {
   const password_setup_pending = ref(false)
   const locked = computed(() => pending.value || otp_pending.value || captcha_showing.value)
 
-  async function authenticate(action: () => Promise<AuthResult>, message: string) {
+  async function authenticate<Result extends AuthResult | { account_created: true }>(action: () => Promise<Result>, message: string) {
     pending.value = true
     try {
       const result = await action()
-      apply_auth(result)
-      ok(message)
+      if ('account_created' in result) {
+        info('账号已创建，请使用刚设置的账号和密码登录。')
+      }
+      else {
+        apply_auth(result)
+        ok(message)
+      }
       return result
     }
     catch (exception) {
@@ -90,7 +97,7 @@ export function useAccountAuthFlow() {
   async function send_otp(phone: string, purpose: 'login' | 'register') {
     otp_pending.value = true
     try {
-      const captcha = await verify_captcha(`sms_${purpose}`)
+      const captcha = await prepare_device(auth, observation, `sms_${purpose}`, await verify_captcha(`sms_${purpose}`))
       await auth.send_otp({ phone, purpose, ... captcha })
       info('验证码已发送！')
       return true
@@ -106,32 +113,32 @@ export function useAccountAuthFlow() {
 
   function login_with_password(values: PasswordLogin) {
     return authenticate(async () => {
-      const captcha = await verify_captcha('login_password')
+      const captcha = await prepare_device(auth, observation, 'login_password', await verify_captcha('login_password'))
       return auth.login_with_password({ ... values, ... captcha })
     }, '登录成功！')
   }
 
   function login_with_phone(values: PhoneLogin) {
     return authenticate(async () => {
-      const captcha = await verify_captcha('login_phone')
+      const captcha = await prepare_device(auth, observation, 'login_phone', await verify_captcha('login_phone'))
       return auth.login_with_phone({ ... values, ... captcha })
     }, '登录成功！')
   }
 
-  function register(values: Registration) {
+  function register(values: Registration & { terms: z.infer<typeof import('@shared/policies').registration_terms> }) {
     return authenticate(async () => {
-      const captcha = await verify_captcha('register')
+      const captcha = await prepare_device(auth, observation, 'register', await verify_captcha('register'))
       return auth.register({ ... values, ... captcha })
     }, '注册成功！欢迎新生小猪~')
   }
 
-  async function set_initial_password(values: InitialPassword) {
+  async function set_initial_password(expected_user_id: number, values: InitialPassword) {
     if (password_setup_pending.value) {
       return false
     }
     password_setup_pending.value = true
     try {
-      await profile.set_initial_password(values)
+      await profile.set_initial_password({ ... values, expected_user_id })
       ok('密码设置成功！')
       return true
     }
@@ -144,5 +151,5 @@ export function useAccountAuthFlow() {
     }
   }
 
-  return { pending, otp_pending, password_setup_pending, locked, send_otp, login_with_password, login_with_phone, register, set_initial_password }
+  return { user, pending, otp_pending, password_setup_pending, locked, send_otp, login_with_password, login_with_phone, register, set_initial_password }
 }

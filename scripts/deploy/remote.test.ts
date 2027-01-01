@@ -135,22 +135,42 @@ case "$1" in
         [ -z "$STUB_PREFLIGHT_FAILS" ] || exit 1
         case "$*" in
           *"plan new"*)
-            printf 'PLAN_ID=%s\\nMAINTENANCE_REQUIRED=%s\\nSQL_RECOVERY_REQUIRED=0\\nDB_HOST=mysql\\nDB_NAME=qa\\nDB_UUID=11111111-1111-1111-1111-111111111111\\nCLOUD_BACKFILL=0\\n' "$STUB_PLAN_ID" "$STUB_MAINTENANCE_REQUIRED" > "$candidate_dir/decision.env"
+            printf 'PLAN_ID=%s\\nMAINTENANCE_REQUIRED=%s\\nSQL_RECOVERY_REQUIRED=0\\nDB_HOST=mysql\\nDB_NAME=qa\\nDB_UUID=11111111-1111-1111-1111-111111111111\\n' "$STUB_PLAN_ID" "$STUB_MAINTENANCE_REQUIRED" > "$candidate_dir/decision.env"
             echo '{}' > "$candidate_dir/plan.json" ;;
           *) [ -z "$STUB_PLAN_DRIFT" ] || exit 1 ;;
         esac
         ;;
       *"release.mjs verify-public"*) [ -z "$STUB_PUBLIC_FAILS" ] || exit 1 ;;
+      *"release.mjs verify") [ -z "$STUB_VERIFICATION_FAILS" ] || exit 1 ;;
       *"release.mjs rollback"*) [ -z "$STUB_ROLLBACK_UNSAFE" ] || exit 1 ;;
       *"migrate.mjs --maintenance --through ${trigger_migration}"*) [ -z "$STUB_TRIGGER_MIGRATION_FAILS" ] || exit 1 ;;
       *"migrate.mjs --maintenance"*) [ -z "$STUB_MIGRATION_FAILS" ] || exit 1 ;;
-      *"ps -q emqx"*)
+      *" stop app")
+        case "$STUB_STOP" in
+          fail) exit 1 ;;
+          ignored) exit 0 ;;
+          reply-lost) : > "$STUB_DIR/stopped"; exit 1 ;;
+          *) : > "$STUB_DIR/stopped" ;;
+        esac
+        ;;
+      *"config --services"*) printf 'app\\nemqx\\n' ;;
+      *"ps --all -q app"*)
+        if [ -f "$STUB_DIR/mqtt-created" ] || [ -f "$STUB_DIR/stopped" ]; then
+          [ "$STUB_STOP" != unavailable ] || exit 1
+          echo "$STUB_CONTAINER_ID"
+        else
+          [ "$STUB_PREVIOUS_FAILURE" != list ] || exit 1
+          if [ -n "$STUB_PREVIOUS_IMAGE" ]; then echo "$STUB_CONTAINER_ID"; fi
+        fi ;;
+      *"ps -q emqx"*|*"ps --all -q emqx"*)
         if [ -f "$STUB_DIR/mqtt-created" ] || [ -n "$STUB_PREVIOUS_MQTT_IMAGE" ]; then
           echo mqtt-service-id
         fi
         ;;
-      *"ps -q"*) echo "$STUB_CONTAINER_ID" ;;
-      *" up -d") : > "$STUB_DIR/mqtt-created" ;;
+      *"ps -q"*)
+        [ "$STUB_PREVIOUS_FAILURE" != list ] || exit 1
+        if [ -f "$STUB_DIR/mqtt-created" ] || [ -n "$STUB_PREVIOUS_IMAGE" ]; then echo "$STUB_CONTAINER_ID"; fi ;;
+      *" up -d"*) rm -f "$STUB_DIR/stopped"; : > "$STUB_DIR/mqtt-created" ;;
       # 校验送来的 compose：默认通过，STUB_COMPOSE_CONFIG_FAILS 非空则失败
       *"config -q"*) [ -n "\${STUB_COMPOSE_CONFIG_FAILS:-}" ] && exit 1 ;;
       *" pull"*) [ -f "$DOCKER_CONFIG/config.json" ] && [ -z "\${STUB_COMPOSE_PULL_FAILS:-}" ] || exit 1 ;;
@@ -160,6 +180,9 @@ case "$1" in
   inspect)
     case "$*" in
       *'{{.Id}}'*) echo "$*" >> "$STUB_DIR/calls"; echo '${mysql_container_id}'; exit 0 ;;
+      *State.Status*State.Running*)
+        if [ -f "$STUB_DIR/stopped" ]; then echo 'exited:false'; else echo 'running:true'; fi
+        exit 0 ;;
       *State.Running*) echo true; exit 0 ;;
       *Config.Labels*) echo deploy-fixture; exit 0 ;;
     esac
@@ -185,7 +208,7 @@ case "$1" in
         *State.Health*) pop "$STUB_DIR/health_queue"; exit 0 ;;
         *State.Status*) pop "$STUB_DIR/status_queue"; exit 0 ;;
         *Config.Image*) echo "$STUB_PREVIOUS_APP_REF"; exit 0 ;;
-        *.Image*) echo "$STUB_PREVIOUS_IMAGE"; exit 0 ;;
+        *.Image*) [ "$STUB_PREVIOUS_FAILURE" != image ] || exit 1; echo "$STUB_PREVIOUS_IMAGE"; exit 0 ;;
       esac
     done
     exit 0
@@ -214,11 +237,13 @@ interface Scenario {
   maintenance_required?: boolean
   preflight_fails?: boolean
   public_fails?: boolean
+  stop?: 'fail' | 'reply-lost' | 'ignored' | 'unavailable'
   rollback_unsafe?: boolean
   mode?: 'normal' | 'maintenance'
   plan_drift?: boolean
   backup_fails?: boolean
   migration_fails?: boolean
+  verification_fails?: boolean
   trigger_creation_required?: boolean
   confirm_trigger_creation?: boolean
   trigger_migration_fails?: boolean
@@ -231,6 +256,7 @@ interface Scenario {
   statuses: string[]
   healths: string[]
   previous_image?: string
+  previous_failure?: 'list' | 'image'
   previous_mqtt_image?: string
   previous_mqtt_ref?: string
   mqtt_healths?: string[]
@@ -253,7 +279,10 @@ interface Scenario {
 }
 
 function run_deploy(scenario: Scenario): RunResult {
-  const dir = mkdtempSync(join(tmpdir(), 'deploy-remote-'))
+  const temporary = mkdtempSync(join(tmpdir(), 'deploy-remote-'))
+  // First deployment has no container label. Compose takes its project name from the directory.
+  const dir = join(temporary, 'deploy-fixture')
+  mkdirSync(dir)
   const fakebin = join(dir, 'fakebin')
   mkdirSync(fakebin)
   // 替身脚本必须是 LF：CRLF 的定界符会被 sh 当成 token 的一部分（`echo ... >> file\r`），
@@ -282,7 +311,7 @@ function run_deploy(scenario: Scenario): RunResult {
     writeFileSync(join(pending, '.env.prod'), incoming_env_content ?? '')
     writeFileSync(join(pending, 'docker-compose.yml'), 'new-compose\n')
     writeFileSync(join(pending, 'plan.json'), '{}')
-    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nCLOUD_BACKFILL=0\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${scenario.trigger_creation_required ? trigger_migration : ''}\n`)
+    writeFileSync(join(pending, 'decision.env'), `PLAN_ID=${plan_id}\nMAINTENANCE_REQUIRED=1\nSQL_RECOVERY_REQUIRED=0\nDB_HOST=mysql\nDB_NAME=qa\nDB_UUID=11111111-1111-1111-1111-111111111111\nTEMPORARY_TRIGGER_CREATION_MIGRATION=${scenario.trigger_creation_required ? trigger_migration : ''}\n`)
   }
   for (const [name, content] of Object.entries(scenario.files ?? {}))
     writeFileSync(join(dir, name), content)
@@ -301,7 +330,7 @@ function run_deploy(scenario: Scenario): RunResult {
       // 部署脚本要用 head/cp/mv/sleep 等命令 —— Windows 上这些只在
       // Git 的 usr/bin 里，所以连 shell 自己的目录一起挂上（Linux 上就是 /bin）
       PATH: [fakebin, shell_dir, process.env.PATH ?? ''].join(process.platform === 'win32' ? ';' : ':'),
-      DEPLOY_DIR: dir,
+      DEPLOY_DIR: dir.replaceAll('\\', '/'),
       IMAGE: 'ghcr.io/fixture/app',
       REGISTRY_USERNAME: scenario.registry_username === null ? undefined : scenario.registry_username ?? 'registry-user',
       REGISTRY_TOKEN: scenario.registry_password === null ? undefined : scenario.registry_password ?? 'registry-secret',
@@ -315,11 +344,13 @@ function run_deploy(scenario: Scenario): RunResult {
       STUB_PLAN_ID: plan_id,
       STUB_MAINTENANCE_REQUIRED: scenario.maintenance_required ? '1' : '0',
       STUB_PREFLIGHT_FAILS: scenario.preflight_fails ? '1' : '',
+      STUB_STOP: scenario.stop ?? '',
       STUB_PUBLIC_FAILS: scenario.public_fails ? '1' : '',
       STUB_ROLLBACK_UNSAFE: scenario.rollback_unsafe ? '1' : '',
       STUB_PLAN_DRIFT: scenario.plan_drift ? '1' : '',
       STUB_BACKUP_FAILS: scenario.backup_fails ? '1' : '',
       STUB_MIGRATION_FAILS: scenario.migration_fails ? '1' : '',
+      STUB_VERIFICATION_FAILS: scenario.verification_fails ? '1' : '',
       STUB_TRIGGER_MIGRATION_FAILS: scenario.trigger_migration_fails ? '1' : '',
       STUB_TRIGGER_UUID: scenario.trigger_uuid_mismatch ? '22222222-2222-2222-2222-222222222222' : '11111111-1111-1111-1111-111111111111',
       STUB_TRIGGER_ENABLE_REPLY_LOST: scenario.trigger_enable_reply_lost ? '1' : '',
@@ -329,6 +360,7 @@ function run_deploy(scenario: Scenario): RunResult {
       STUB_DIR: dir,
       STUB_DOCKER: join(fakebin, 'docker'),
       DEPLOY_SCRIPT: script_path,
+      STUB_PREVIOUS_FAILURE: scenario.previous_failure ?? '',
       STUB_PREVIOUS_IMAGE: scenario.previous_image ?? '',
       STUB_PREVIOUS_APP_REF: scenario.previous_app_ref ?? 'registry.example.com/ns/app:latest',
       STUB_PREVIOUS_MQTT_IMAGE: scenario.previous_mqtt_image ?? '',
@@ -352,7 +384,9 @@ function run_deploy(scenario: Scenario): RunResult {
   const login_password = existsSync(password_path) ? readFileSync(password_path, 'utf8') : null
   const registry_auth_removed = ! readdirSync(dir).some(name => name.startsWith('.registry-auth-'))
   const trigger_trust = readFileSync(join(dir, 'trigger-trust'), 'utf8').trim()
-  rmSync(dir, { recursive: true, force: true })
+  if (dirname(temporary) !== tmpdir() || ! basename(temporary).startsWith('deploy-remote-'))
+    throw new Error('Unexpected deployment sandbox')
+  rmSync(temporary, { recursive: true, force: true })
   return { status: result.status, output: `${result.stdout}${result.stderr}`, calls, files, login_password, registry_auth_removed, trigger_trust }
 }
 
@@ -514,10 +548,22 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     const started = result.calls.findIndex(call => call.endsWith('up -d'))
     expect(stopped).toBeLessThan(dump)
     expect(dump).toBeLessThan(migrated)
-    expect(migrated).toBeLessThan(started)
+    const verified = result.calls.flatMap((call, index) => call.endsWith('release.mjs verify') ? [index] : [])
+    expect(verified).toHaveLength(2)
+    expect(migrated).toBeLessThan(verified[0]!)
+    expect(verified[0]!).toBeLessThan(started)
+    expect(started).toBeLessThan(verified[1]!)
     expect(result.calls.some(call => call.includes('DROP DATABASE'))).toBe(true)
     expect(result.calls.some(call => call.includes('verify-public'))).toBe(true)
     expect(Object.values(result.files)).toContain('all-table-restored-data=byte-identical\nrestored-triggers=identical\n')
+  }, 20000)
+
+  it('keeps writers stopped when migration receipts are incomplete after maintenance', () => {
+    const result = run_deploy({ statuses: [], healths: [], previous_image: 'sha256:old-app', mode: 'maintenance', verification_fails: true })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('启动前迁移完成回执校验失败')
+    expect(result.calls.some(call => call.includes('up -d'))).toBe(false)
+    expect(result.calls.some(call => call.includes('release.mjs receipt'))).toBe(false)
   }, 20000)
 
   it('resumes the old service if backup fails before production migration starts', () => {
@@ -638,6 +684,38 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.output).not.toContain('部署完成')
     expect(result.calls.some(call => call.includes('up -d --force-recreate'))).toBe(true)
   })
+
+  it.each(['fail', 'ignored', 'unavailable'] as const)('reports an unconfirmed recovery stop (%s) without restarting an incompatible writer', (stop) => {
+    const result = run_deploy({ statuses: ['running'], healths: ['healthy'], previous_image: 'sha256:old-app', public_fails: true, rollback_unsafe: true, stop })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('无法确认应用已停止')
+    expect(result.output).not.toContain('维护恢复状态：应用已停止')
+    expect(result.calls.some(call => call.includes('up -d --force-recreate'))).toBe(false)
+  }, 20000)
+
+  it.each(['list', 'image'] as const)('refuses maintenance if the old writer cannot be identified (%s)', (previous_failure) => {
+    const result = run_deploy({ statuses: ['running'], healths: ['healthy'], previous_image: 'sha256:old-app', mode: 'maintenance', previous_failure })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('无法核对原应用')
+    expect(result.calls.some(call => /stop app|mysqldump|migrate\.mjs| up -d| pull$/.test(call))).toBe(false)
+    expect(result.files['.env.prod']).toContain('DEPLOYMENT_ENV=old')
+  }, 20000)
+
+  it('does not start maintenance when a successful stop leaves a live writer', () => {
+    const result = run_deploy({ statuses: [], healths: [], previous_image: 'sha256:old-app', mode: 'maintenance', stop: 'ignored' })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('无法确认应用已停止')
+    expect(result.calls.some(call => call.includes('mysqldump') || call.includes('migrate.mjs --maintenance'))).toBe(false)
+    expect(result.calls.some(call => call.includes('up -d --force-recreate'))).toBe(false)
+  }, 20000)
+
+  it('restores the old writer when the initial stop took effect but the client lost the reply', () => {
+    const result = run_deploy({ statuses: ['running'], healths: ['healthy'], previous_image: 'sha256:old-app', mode: 'maintenance', stop: 'reply-lost' })
+    expect(result.status).not.toBe(0)
+    expect(result.calls.some(call => call.includes('migrate.mjs --maintenance'))).toBe(false)
+    expect(result.calls.some(call => call.includes('up -d --force-recreate'))).toBe(true)
+    expect(result.output).toContain('旧应用已恢复')
+  }, 20000)
 
   it('keeps the application stopped when schema compatibility cannot be established', () => {
     const result = run_deploy({ statuses: ['exited'], healths: ['unhealthy'], previous_image: 'sha256:old-app', rollback_unsafe: true })
@@ -770,7 +848,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
       env_content: null, files: { '.env': old },
     })
     expect(result.status).toBe(0)
-    expect(result.calls).toContain('compose --env-file .env ps -q app')
+    expect(result.calls).toContain('compose --env-file .env ps --all -q app')
     expect(result.calls).toContain('compose --env-file .env.prod up -d')
     expect(result.files['.env']).toBeUndefined()
     expect(result.files['.env.legacy.bak']).toBe(old)
@@ -810,7 +888,7 @@ needs_shell('deploy-remote.sh（用替身 docker 跑真实脚本）', () => {
     expect(result.files['.env.prod.incoming']).toBeUndefined()
     expect(result.files['docker-compose.yml.incoming']).toBeUndefined()
     // 容器是问 compose 要的，不是写死名字找的（服务器上叫 stupig-tv-app-1）
-    expect(result.calls).toContain('compose --env-file .env.prod ps -q app')
+    expect(result.calls).toContain('compose --env-file .env.prod ps --all -q app')
     expect(result.output).toContain('a1b2c3d4e5f6')
   }, 15_000)
 

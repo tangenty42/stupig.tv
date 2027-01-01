@@ -7,8 +7,164 @@ import { matchArchiveIframe } from './urls.ts'
 
 const prefix = '---\ntitle: 样例\n---\n'
 
+test('distinguishes unknown scope keys from invalid scope values', () => {
+  const audience = '字'.repeat(401)
+  const source = ['---', 'title: 协议', 'scope:', '  unknown: |', '    说明', '  audience: |- # 示例', `    ${audience}`, '---', '<p>正文</p>'].join('\r\n')
+  const issues = parseArchive(source, { kind: 'legal' }).diagnostics.filter(issue => issue.code === 'LE02')
+  assert.deepEqual(issues.map(issue => source.slice(issue.from, issue.to)), ['unknown', audience])
+})
+
+test('reports authored attachment queries at each address, including encoded separators and quoted covers', () => {
+  const addresses = ['att-id://2?download=1#part', 'att-id://2&#63;role=original', 'att://资料/说明.pdf?', 'att-id://2?x=1&amp;y=2']
+  const body = ['file-card', 'image-card', 'link-card', 'file-card'].map((tag, index) => `<${tag} src="${addresses[index]}" />`).join('\n')
+  for (const kind of ['story', 'legal'] as const) {
+    const source = prefix + body
+    const errors = parseArchive(source, { kind }).diagnostics.filter(issue => issue.code === 'E42')
+    assert.deepEqual(errors.map(issue => source.slice(issue.from, issue.to)), addresses)
+    assert.ok(errors.every(issue => issue.source === 'reference' && issue.severity === 'error' && issue.message.includes('查询参数')))
+    assert.ok(! parseArchive(source, { kind, historicalReferences: true }).diagnostics.some(issue => issue.code === 'E42'))
+  }
+  const cover = 'att-id://3?download=1#crop'
+  const source = `---\ntitle: 测试\ncover: "${cover}"\n---\n`
+  const [error] = parseArchive(source).diagnostics.filter(issue => issue.code === 'E42')
+  assert.ok(error && error.severity === 'error')
+  assert.equal(source.slice(error.from, error.to), cover)
+  assert.equal(parseArchive(source, { historicalReferences: true }).meta?.cover, cover)
+})
+
+test('rejects queries before the fragment in ID and name links at the authored range', () => {
+  for (const [kind, addresses] of [
+    ['story', ['story-id://3?view=full#part', 'story://档案&#63;q=1', 'story-id://3?', 'story-id://3?q=two words']],
+    ['legal', ['legal-id://6/latest?view=full#part', 'legal-id://6/3&#63;p', 'legal://terms/latest?', 'legal://terms/2?x=1', 'legal-id://6/3?q=two words']],
+  ] as const) {
+    for (const tag of ['content-card', 'link-card']) {
+      const source = prefix + addresses.map(address => `<${tag} src="${address}" />`).join('\n')
+      const issues = parseArchive(source, { kind }).diagnostics.filter(issue => issue.source === 'reference')
+      assert.deepEqual(issues.map(issue => source.slice(issue.from, issue.to)), addresses)
+      for (const issue of issues) {
+        assert.equal(issue.code, 'E42')
+        assert.equal(issue.severity, 'error')
+        assert.match(issue.message, /查询参数.*# 锚点/u)
+      }
+    }
+  }
+})
+
+test('prioritizes the query diagnostic over invalid characters in a parameter, without accepting the URL', () => {
+  const address = 'att-id://3?name=two words#crop'
+  const source = `---\ntitle: 范例\ncover: "${address}"\n---\n<image-card src="${address}" />`
+  const doc = parseArchive(source)
+  const issues = doc.diagnostics.filter(issue => issue.source === 'reference')
+  assert.deepEqual(issues.map(issue => [issue.code, source.slice(issue.from, issue.to)]), [['E42', address], ['E42', address]])
+  assert.equal(doc.meta, null)
+  const image = doc.nodes[0]
+  assert.ok(image?.type === 'element' && image.attrs.src === undefined)
+})
+
+test('keeps fragments, question marks within fragments and unrelated URL queries valid', () => {
+  const source = prefix + [
+    '<file-card src="att-id://2#part?still-fragment" />',
+    '<link-card src="story-id://3#part?still-fragment" />',
+    '<link-card src="https://example.test/?download=1" />',
+    '<!-- <file-card src="att-id://4?x=1" /> -->',
+    '<p>att-id://4?x=1</p>',
+  ].join('\n')
+  assert.deepEqual(parseArchive(source).diagnostics.filter(issue => issue.source === 'reference'), [])
+  const policy = `${prefix}<content-card src="legal-id://6/latest#part?x" /><link-card src="legal://terms/3#条款" />`
+  assert.deepEqual(parseArchive(policy, { kind: 'legal' }).diagnostics.filter(issue => issue.source === 'reference'), [])
+})
+
+test('highlights only the address in a quoted cover diagnostic', () => {
+  for (const [address, code] of [['att-id://oops', 'SW03'], ['data:image/png;base64,abc', 'SE08']] as const) {
+    const source = `---\ntitle: 样例\ncover: "${address}" # 说明\n---\n`
+    const issue = parseArchive(source).diagnostics.find(issue => issue.code === code)
+    assert.ok(issue)
+    assert.equal(source.slice(issue.from, issue.to), address)
+  }
+})
+
+test('uses description in both dialects and rejects the retired desc field', () => {
+  const source = (fields: string) => `---\ntitle: 示例\n${fields}\n---\n<p>正文</p>`
+  const current = source('description: 说明')
+  assert.equal(parseArchive(current).meta?.description, '说明')
+  assert.equal(parseArchive(current, { kind: 'legal' }).meta?.description, '说明')
+  assert.ok(parseArchive(source('changes: [初版]'), { kind: 'legal' }).diagnostics.some(issue => issue.code === 'E18'))
+  const old = source('desc: 说明')
+  assert.ok(parseArchive(old).diagnostics.some(issue => issue.code === 'E18'))
+  assert.ok(parseArchive(old, { kind: 'legal' }).diagnostics.some(issue => issue.code === 'E18'))
+})
+
+test('keeps unpaired YAML escapes out of draft metadata without rejecting paired or literal text', () => {
+  for (const kind of ['story', 'legal'] as const) {
+    const parse = (field: string) => {
+      const source = ['---', 'title: 示例', field, '---', '<p>正文</p>'].join('\r\n')
+      return { source, ... parseArchive(source, { kind, lintFormatting: false }) }
+    }
+    for (const field of ['description: ', kind === 'story' ? 'labels:\r\n  - ' : 'scope:\r\n  fields: ']) {
+      for (const scalar of ['"\\uD83D"', '"\\uDE00"']) {
+        const { source, meta, diagnostics } = parse(field + scalar)
+        assert.equal(meta, null)
+        assert.deepEqual(diagnostics.map(issue => [issue.code, source.slice(issue.from, issue.to)]), [['E06', scalar]])
+      }
+    }
+    assert.equal(parse('description: "\\uD83D\\uDE00"').meta?.description, '😀')
+    assert.equal(parse('description: \'\\uD83D\'').meta?.description, '\\uD83D')
+  }
+})
+
+test('shared front matter diagnostics use the same messages and ranges in both editors', () => {
+  for (const [source, code] of [
+    ['正文', 'E02'],
+    ['---\ntitle: 标题\nextra: abc\n---\n', 'E18'],
+    ['---\nextra: abc\n---\n', 'E19'],
+    ['---\ntitle: ""\n---\n', 'E20'],
+    ['---\ntitle: " 标题"\n---\n', 'E21'],
+  ] as const) {
+    const find = (kind: 'story' | 'legal') => parseArchive(source, { kind, lintFormatting: false }).diagnostics.find(issue => issue.code === code)
+    const issue = find('story')
+    assert.ok(issue)
+    assert.doesNotMatch(issue.message, /档案|协议/u)
+    assert.deepEqual(find('legal'), issue)
+  }
+})
+
+test('unresolved content references use a neutral warning for both destinations', () => {
+  for (const url of ['story://示例', 'legal://terms']) {
+    const source = `${prefix}<link-card src="${url}" />`
+    const { diagnostics } = parseArchive(source, { kind: url.startsWith('story:') ? 'story' : 'legal', checkReference: () => false, lintFormatting: false })
+    assert.equal(diagnostics.find(issue => issue.code === 'W06')?.message, '内容引用无法解析')
+  }
+})
+
+test('restricts link-card entry references to the source kind and preserves stored links', () => {
+  for (const [kind, url] of [
+    ['story', 'legal://terms'], ['story', 'legal-id://42/latest'],
+    ['legal', 'story://目标'], ['legal', 'story-id&#58;//123'],
+  ] as const) {
+    const source = `${prefix}<link-card src="${url}">目标</link-card>`
+    const { diagnostics } = parseArchive(source, { kind, lintFormatting: false })
+    assert.deepEqual(diagnostics.map(d => [d.code, source.slice(d.from, d.to)]), [['E41', url]])
+    const stored = parseArchive(source, { kind, lintFormatting: false, historicalReferences: true })
+    assert.deepEqual(stored.diagnostics, [])
+    const card = stored.nodes[0]
+    assert.ok(card?.type === 'element')
+    assert.equal(card.attrs.src, url.replace('&#58;', ':'))
+  }
+})
+
+test('legal title length has its own code', () => {
+  const source = `---\ntitle: ${'字'.repeat(121)}\n---\n`
+  assert.deepEqual(parseArchive(source, { kind: 'legal', lintFormatting: false }).diagnostics.map(issue => issue.code), ['LE13'])
+})
+
+test('reports legal restrictions before applying story-specific rules', () => {
+  const source = '---\ntitle: 协议\n---\n<iframe-card src="bad" />\n<blockquote var="bad">内容</blockquote>'
+  const legal = parseArchive(source, { kind: 'legal', lintFormatting: false })
+  assert.deepEqual(legal.diagnostics.map(issue => issue.code), ['LE10', 'LE11'])
+})
+
 test('parses the five metadata fields and offsets in a CRLF source', () => {
-  const source = '---\r\ntitle: 试作\r\nlabels:\r\n  - 必看\r\n  - /顶级\r\ntime: 2024/2/29 ~ 2024/3/1\r\ndesc: 一段说明\r\ncover: att://封面.jpg\r\n---\r\n\r\n<p>正篇</p>'
+  const source = '---\r\ntitle: 试作\r\nlabels:\r\n  - 必看\r\n  - /顶级\r\ntime: 2024/2/29 ~ 2024/3/1\r\ndescription: 一段说明\r\ncover: att://封面.jpg\r\n---\r\n\r\n<p>正篇</p>'
   const frontMatter = splitFrontMatter(source)
   assert.equal(frontMatter.status, 'complete')
   assert.equal(source.slice(frontMatter.bodyFrom), '\r\n<p>正篇</p>')
@@ -17,13 +173,13 @@ test('parses the five metadata fields and offsets in a CRLF source', () => {
   const labels = frontMatter.fields.find(field => field.name === 'labels')!
   assert.deepEqual(labels.items?.map(item => [source.slice(item.from, item.to), item.value, item.style]), [['必看', '必看', 'plain'], ['/顶级', '/顶级', 'plain']])
   const archive = parseArchive(source)
-  assert.deepEqual(archive.meta, { title: '试作', labels: ['必看', '/顶级'], time: '2024/2/29 ~ 2024/3/1', desc: '一段说明', cover: 'att://封面.jpg' })
+  assert.deepEqual(archive.meta, { title: '试作', labels: ['必看', '/顶级'], time: '2024/2/29 ~ 2024/3/1', description: '一段说明', cover: 'att://封面.jpg' })
   assert.deepEqual(archive.diagnostics, [])
   assert.equal(archive.nodes[1]?.from, source.indexOf('<p>'))
 })
 
 test('keeps an indented fence and literal whitespace inside a YAML block scalar', () => {
-  const source = '---\ntitle: "试作: 下一章" # 注释\ndesc: |-\n  第一行  \n  ---\n  最后\n---\n<p>正文</p>'
+  const source = '---\ntitle: "试作: 下一章" # 注释\ndescription: |-\n  第一行  \n  ---\n  最后\n---\n<p>正文</p>'
   const scan = scanFrontMatter(source)
   assert.equal(scan.status, 'complete')
   assert.equal(source.slice(scan.bodyFrom), '<p>正文</p>')
@@ -31,7 +187,7 @@ test('keeps an indented fence and literal whitespace inside a YAML block scalar'
   assert.deepEqual(document.frontMatter.literalRanges.map(range => source.slice(range.from, range.to)), ['|-\n  第一行  \n  ---\n  最后\n'])
   assert.deepEqual(document.diagnostics, [])
   assert.equal(document.meta?.title, '试作: 下一章')
-  assert.equal(document.meta.desc, '第一行  \n---\n最后')
+  assert.equal(document.meta.description, '第一行  \n---\n最后')
 })
 
 test('reports on the precise YAML keys, values and label lines that fail validation', () => {
@@ -116,14 +272,14 @@ test('requires a closed header, a plain title and a direct cover URL', () => {
 test('uses the same literal archive title rules in front matter and content references', () => {
   const title = 'Alice\'s: [草稿]*| @队 =`A`'
   const cover = 'att://相册 [新版]/合影 @1.png'
-  const source = `---\ntitle: ${JSON.stringify(title)}\ncover: ${cover}\n---\n<link-card src="content://${title}">草稿</link-card>`
+  const source = `---\ntitle: ${JSON.stringify(title)}\ncover: ${cover}\n---\n<link-card src="story://${title}">草稿</link-card>`
   const archive = parseArchive(source, { checkReference: reference => reference.target === title || reference.target === cover.slice('att://'.length) })
   assert.deepEqual(archive.diagnostics, [])
   assert.equal(archive.meta?.title, title)
   assert.equal(archive.meta.cover, cover)
   const [link] = archive.nodes
   assert.equal(link?.type, 'element')
-  assert.equal(link.attrs.src, `content://${title}`)
+  assert.equal(link.attrs.src, `story://${title}`)
 
   for (const invalid of [' 草稿', '草稿 ', '\t草稿', '草\u00A0稿', '草稿&副本', '草稿"副本', '草稿<副本>', '目录/草稿', '草稿%2F副本']) {
     const source = `---\ntitle: ${JSON.stringify(invalid)}\n---\n<p>正文</p>`
@@ -135,16 +291,16 @@ test('uses the same literal archive title rules in front matter and content refe
 
 test('allows literal spaces only in internal reference targets', () => {
   assert.equal(isArchiveUrl('att://相册 [新版]/合影 @1.png', 'media'), true)
-  assert.equal(isArchiveUrl('content://比赛 规则', 'link'), true)
-  assert.equal(isArchiveUrl('content://比赛 规则', 'attachment'), false)
-  assert.equal(isArchiveUrl('content://比赛\t规则', 'link'), false)
+  assert.equal(isArchiveUrl('story://比赛 规则', 'link'), true)
+  assert.equal(isArchiveUrl('story://比赛 规则', 'attachment'), false)
+  assert.equal(isArchiveUrl('story://比赛\t规则', 'link'), false)
   assert.equal(isArchiveUrl('att://相册 /合影.png', 'media'), false)
   assert.equal(isArchiveUrl('https://example.test/合 影.png', 'media'), false)
   assert.equal(isArchiveUrl('https://example.test/合%20影.png', 'media'), true)
 })
 
 test('parses self-closing file cards and gives links and labels exact source ranges', () => {
-  const body = '<file-card src="att://图&#46;jpg" />\n<link-card src="content://档案"><em>标题</em></link-card>'
+  const body = '<file-card src="att://图&#46;jpg" />\n<link-card src="story://档案"><em>标题</em></link-card>'
   const archive = parseArchive(prefix + body, { tree: archiveHtmlParser.parse(body) })
   assert.deepEqual(archive.diagnostics, [])
   const [file, , link] = archive.nodes
@@ -154,7 +310,7 @@ test('parses self-closing file cards and gives links and labels exact source ran
   assert.deepEqual(file.children, [])
   const attr = file.attributes[0]!
   assert.equal((prefix + body).slice(attr.valueFrom, attr.valueTo), 'att://图&#46;jpg')
-  assert.equal(link.attrs.src, 'content://档案')
+  assert.equal(link.attrs.src, 'story://档案')
   assert.equal((prefix + body).slice(link.closeName?.from, link.closeName?.to), 'link-card')
 })
 
@@ -162,8 +318,8 @@ test('accepts paired or self-closing resource cards while requiring pairs for ot
   const cases = [
     ['file-card', 'att://说明.txt'],
     ['image-card', 'att://配图.png'],
-    ['link-card', 'content://说明'],
-    ['story-card', 'content://说明'],
+    ['link-card', 'story://说明'],
+    ['content-card', 'story://说明'],
     ['iframe-card', 'https://player.bilibili.com/player.html?bvid=BV1'],
   ] as const
   for (const [tag, src] of cases) {
@@ -189,7 +345,7 @@ test('accepts paired or self-closing resource cards while requiring pairs for ot
   const projected = JSON.stringify(publicArchive(file))
   assert.match(projected, /图注/u)
   assert.doesNotMatch(projected, /机密/u)
-  const story = parseArchive(`${prefix}<story-card src="content://说明"><p>档案图注</p></story-card>`)
+  const story = parseArchive(`${prefix}<content-card src="story://说明"><p>档案图注</p></content-card>`)
   assert.deepEqual(story.diagnostics, [])
   for (const tag of ['good', 'carousel', 'p']) {
     const invalid = parseArchive(`${prefix}<${tag} />`)
@@ -197,14 +353,19 @@ test('accepts paired or self-closing resource cards while requiring pairs for ot
   }
 })
 
-test('story cards require src and only retain content references', () => {
-  const missing = parseArchive(`${prefix}<story-card />`)
+test('the retired story-card tag is not an alias for content-card', () => {
+  const archive = parseArchive(`${prefix}<story-card src="story-id://1" />`)
+  assert(archive.diagnostics.some(issue => issue.code === 'E34'))
+})
+
+test('content cards require src and only retain story references', () => {
+  const missing = parseArchive(`${prefix}<content-card />`)
   assert.deepEqual(missing.diagnostics.map(issue => issue.code), ['E40'])
-  for (const src of ['att://相册', 'https://example.test/story', '#故事']) {
-    const archive = parseArchive(`${prefix}<story-card src="${src}" />`)
+  for (const src of ['legal-id://7/2', 'att://相册', 'https://example.test/story', '#故事']) {
+    const archive = parseArchive(`${prefix}<content-card src="${src}" />`)
     const [node] = archive.nodes
     assert.ok(node?.type === 'element' && node.attrs.src === undefined, src)
-    assert.match(archive.diagnostics[0]?.message ?? '', /content:\/\//u, src)
+    assert.match(archive.diagnostics[0]?.message ?? '', /story:\/\//u, src)
   }
 })
 
@@ -324,7 +485,7 @@ test('pre formatting cannot turn nested private markup or comments into visible 
 })
 
 test('projects only public nodes and removes nested good attrs, text and original positions', () => {
-  const archive = parseArchive(`${prefix}<p>公开 <link-card src="content://档案"><good title="&lt;/good&gt;">绝密<!-- </good> --><strong>绝密</strong> <file-card src="att://绝密文件.txt" /> <good>二层</good></good> 链接文字</link-card></p><p>后续</p>`)
+  const archive = parseArchive(`${prefix}<p>公开 <link-card src="story://档案"><good title="&lt;/good&gt;">绝密<!-- </good> --><strong>绝密</strong> <file-card src="att://绝密文件.txt" /> <good>二层</good></good> 链接文字</link-card></p><p>后续</p>`)
   assert.deepEqual(archive.diagnostics, [])
   const projected = publicArchive(archive)
   assert.ok(projected)
@@ -357,7 +518,7 @@ test('safe URL schemes are validated after attribute entity decoding', () => {
   assert.equal(isArchiveUrl('https://player.bilibili.com/player.html?aid=123', 'iframe'), true)
   assert.equal(isArchiveUrl('https://player.bilibili.com.example.test/player.html', 'iframe'), false)
   assert.equal(isArchiveUrl('att://图册/样例.png', 'media'), true)
-  assert.equal(isArchiveUrl('/content/45', 'link'), true)
+  assert.equal(isArchiveUrl('/story/45', 'link'), true)
   for (const body of [
     '<link-card src="javascript&#58;alert(1)">条目</link-card>',
     '<p onclick="example">文字</p>',
@@ -394,7 +555,7 @@ test('rejects the retired iframe protocol on native iframes and iframe cards', (
   for (const tag of ['iframe', 'iframe-card']) {
     const source = `${prefix}<${tag} src="${alias}"></${tag}>`
     const archive = parseArchive(source)
-    assert.deepEqual(archive.diagnostics.map(({ code, severity, from, to }) => [code, severity, source.slice(from, to)]), [['E43', 'error', alias]])
+    assert.deepEqual(archive.diagnostics.map(({ code, severity, from, to }) => [code, severity, source.slice(from, to)]), [['SE17', 'error', alias]])
     assert.equal(archive.diagnostics[0]?.message, '请在 src 中填写受支持的嵌入地址')
     assert.equal(publicArchive(archive), null)
   }
@@ -424,7 +585,7 @@ test('invalid player addresses warn and are removed from the public projection',
     assert.equal(matchArchiveIframe(src), null, src)
     const source = `${prefix}<iframe-card src="${src}">图注</iframe-card>`
     const archive = parseArchive(source)
-    assert.deepEqual(archive.diagnostics.map(({ code, severity, from, to }) => [code, severity, source.slice(from, to)]), [['W09', 'warning', src]])
+    assert.deepEqual(archive.diagnostics.map(({ code, severity, from, to }) => [code, severity, source.slice(from, to)]), [['SW04', 'warning', src]])
     assert.equal(archive.diagnostics[0]?.message, '请在 src 中填写受支持的嵌入地址')
     const node = publicArchive(archive)?.nodes[0]
     assert.equal(node?.type, 'element')
@@ -566,7 +727,7 @@ test('blockquote variants and plain-text titles are optional and scoped to the q
 
   const bad = `${prefix}<blockquote var="caution"><p>正文</p></blockquote><p var="tip">正文</p>`
   const errors = parseArchive(bad, { lintFormatting: false }).diagnostics
-  assert.deepEqual(errors.map(issue => [issue.code, bad.slice(issue.from, issue.to)]), [['E53', 'caution'], ['E38', 'var="tip"']])
+  assert.deepEqual(errors.map(issue => [issue.code, bad.slice(issue.from, issue.to)]), [['SE18', 'caution'], ['E38', 'var="tip"']])
 })
 
 test('list and table structure tags require their direct parent even inside flow content', () => {

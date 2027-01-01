@@ -4,14 +4,17 @@ import { db } from '@server/lib/db'
 import { log_error } from '@server/lib/log'
 import { publish_sync_confirmed } from '@server/lib/mqtt'
 import { with_upload_context } from '@server/lib/upload-observation'
+import { sweep_actions } from '@server/services/action-cleanup.service'
 import { create_background_runner } from '@server/services/background/runner'
 import { register_background_wakeup } from '@server/services/background/wakeup'
+import { sweep_device_observations } from '@server/services/device-observation-cleanup.service'
 import { sweep_storage_audit } from '@server/services/storage-audit/service'
-import { create_content_receipt_compactor } from './command-receipts.service'
+import { sweep_policies } from '../policy-maintenance.service'
+import { create_content_receipt_compactor } from './attachments/command-receipts.service'
+import { sweep_content_images, sweep_content_uploads } from './attachments/uploads/upload-api.service'
 import { sweep_object_retirements } from './object-retirement.service'
 import { sweep_preloads } from './preload.service'
 import { create_content_sync_dispatcher } from './sync-outbox.service'
-import { sweep_content_images, sweep_content_uploads } from './upload-api.service'
 
 /** Sweep period of each adapter in seconds; the status report shows the same values. */
 export function content_background_intervals() {
@@ -23,6 +26,9 @@ export function content_background_intervals() {
     preload: app.contentPreload.sweepIntervalSeconds,
     sync: app.contentSync.sweepIntervalSeconds,
     receipts: app.contentReceipts.sweepIntervalSeconds,
+    action_retention: app.actionRetention.sweepIntervalSeconds,
+    policies: 15,
+    device_observations: 60,
     storage_audit: app.storageAudit.sweepIntervalSeconds,
   }
 }
@@ -37,6 +43,9 @@ export function content_background_adapters(): BackgroundAdapter[] {
     { id: 'preload', intervalSeconds: intervals.preload, resources: { esa: 1 }, sweep: sweep_preloads },
     { id: 'sync', intervalSeconds: intervals.sync, resources: { notification: 1 }, sweep: create_content_sync_dispatcher(db, publish_sync_confirmed, app.contentSync) },
     { id: 'receipts', intervalSeconds: intervals.receipts, resources: {}, sweep: create_content_receipt_compactor(db, app.contentReceipts) },
+    { id: 'action_retention', intervalSeconds: intervals.action_retention, resources: {}, sweep: sweep_actions },
+    { id: 'policies', intervalSeconds: intervals.policies, resources: {}, sweep: sweep_policies },
+    { id: 'device_observations', intervalSeconds: intervals.device_observations, resources: {}, sweep: sweep_device_observations },
     { id: 'storage_audit', intervalSeconds: intervals.storage_audit, resources: { oss: 1 }, sweep: sweep_storage_audit },
   ]
   return adapters.map(adapter => ({ ... adapter, sweep: (signal: AbortSignal) => with_upload_context({}, () => adapter.sweep(signal)) }))

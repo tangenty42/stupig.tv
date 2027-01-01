@@ -24,7 +24,7 @@
 - 两个 OSS 桶的 ACL 均为 `private`，版本控制为 `Enabled`，阻止公共访问已开启。开发 CORS 来源为 `http://localhost:3042`，生产为 `https://www.stupig.tv`。两边均允许 `GET`、`POST`、`PUT`、`DELETE`、`HEAD`，允许所有请求头并暴露 `ETag` 和 `x-oss-request-id`。现有规则满足浏览器分片上传所需的 `PUT`。
 - 两桶均在原有同一条启用的全桶生命周期规则中，清理成为非当前版本满 7 天的对象（`NoncurrentDays=7`）、清理过期删除标记（`ExpiredObjectDeleteMarker=true`），并自动终止初始化满 7 天仍未完成的分片上传（`AbortMultipartUpload.Days=7`）。删除标记没有独立的 7 天期限，规则未配置当前对象按天过期删除，无需另建碎片规则。[OSS 生命周期配置](https://help.aliyun.com/en/oss/developer-reference/putbucketlifecycle)
 
-当前应用的[上传清扫任务](../../server/services/content/upload-lifecycle.service.ts)依据上传会话与尝试账本，清理取消、过期、失败或被替换的上传；使用已知 UploadId 并按精确对象 key 发现未完成上传，再调用 AbortMultipartUpload，失败后继续重试。OSS 生命周期用于应用长期停机、账本丢失或外部工具遗留分片的兜底。这是当前仓库的代码能力，生产任务是否正常运行仍需验收。
+当前应用的[上传清扫任务](../../server/services/content/attachments/uploads/upload-lifecycle.service.ts)依据上传会话与尝试账本，清理取消、过期、失败或被替换的上传；使用已知 UploadId 并按精确对象 key 发现未完成上传，再调用 AbortMultipartUpload，失败后继续重试。OSS 生命周期用于应用长期停机、账本丢失或外部工具遗留分片的兜底。这是当前仓库的代码能力，生产任务是否正常运行仍需验收。
 
 ### ESA 站点与交付配置
 

@@ -5,7 +5,7 @@ import { create_story, local_storage, login, ready, test } from '../support/e2e-
 test('reports oversized image dimensions in the existing row before requesting upload admission', async ({ page }) => {
   await login(page)
   const { id } = await create_story(page)
-  await page.goto(`/content/${id}/edit`)
+  await page.goto(`/story/${id}/edit`)
   await ready(page)
   await local_storage(page)
   const requests: string[] = []

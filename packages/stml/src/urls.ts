@@ -1,14 +1,14 @@
 export type ArchiveDestinationKind = 'link' | 'file' | 'image' | 'cover' | 'media'
 
-const forbiddenUrlChars = /[\s\p{Cc}\\<>]/u
+export const forbiddenUrlChars = /[\s\p{Cc}\\<>]/u
 const httpsOnly = ['https://']
 const imageSources = ['https://', 'att://']
 const authoredForms = new Map<string, readonly string[]>([
   ['a', ['https://', '#']],
-  ['link-card', ['https://', 'att://', 'content://', '#']],
+  ['link-card', ['https://', 'att://', 'story://', 'legal://', '#']],
   ['file-card', ['att://']],
   ['image-card', imageSources],
-  ['story-card', ['content://']],
+  ['content-card', ['story://', 'legal://']],
   ['cover', imageSources],
 ])
 
@@ -26,9 +26,25 @@ export function archiveUrlForms(tag: string): readonly string[] {
   return authoredForms.get(tag) ?? httpsOnly
 }
 
-/** Check the author's address before resolving it into a browser URL such as /content/42. */
+/** A question mark after the first # is part of the fragment. */
+export function splitReferenceSuffix(value: string) {
+  const index = value.search(/[?#]/u)
+  return index < 0 ? { path: value, suffix: '' } : { path: value.slice(0, index), suffix: value.slice(index) }
+}
+
+/** Only the fragment comes from the author. Keep the resolved URL's own query intact. */
+export function withReferenceFragment(value: string, suffix = '') {
+  const hash = suffix.indexOf('#')
+  if (hash < 0)
+    return value
+  const url = new URL(value, 'https://archive.invalid/')
+  url.hash = suffix.slice(hash)
+  return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href
+}
+
+/** Check the author's address before resolving it into a browser URL such as /story/42. */
 export function authoredArchiveUrl(value: string | undefined, tag: string): string | undefined {
-  const form = value?.match(/^(https:\/\/(?=[^/])|(?:att|content):\/\/|#)/i)?.[0].toLowerCase()
+  const form = value?.match(/^(https:\/\/(?=[^/])|(?:att|story|legal)(?:-id)?:\/\/|#)/i)?.[0].toLowerCase().replace('-id:', ':')
   return form && archiveUrlForms(tag).includes(form) ? value : undefined
 }
 
@@ -56,7 +72,7 @@ export function matchArchiveIframe(value: string) {
   if (forbiddenUrlChars.test(value))
     return null
   // Compare the authored prefix before URL normalization can rewrite it.
-  const [prefix] = value.split(/[?#]/, 1)
+  const { path: prefix } = splitReferenceSuffix(value)
   const provider = archiveIframeProviders.find(entry => entry.srcPrefix === prefix)
   if (! provider)
     return null

@@ -1,15 +1,15 @@
 /** Saved dialect identifiers are protocol constants, independent of deployment settings. */
-export const attachment_ref_scheme = 'att://'
-export const story_ref_scheme = 'content://'
+const attachment_ref_scheme = 'att://'
+const story_ref_scheme = 'story://'
 
-export type ContentRef
+type ContentRef
   = | { kind: 'attachment', path: string }
     | { kind: 'story', title: string }
 
 // eslint-disable-next-line no-control-regex -- names exclude control characters
 export const link_file_name_illegal_chars = /[<>:"?*|()[\]\\/\s#@&=%`\x00-\x1F\x7F]/g
 
-export function decode_content_destination(destination: string) {
+function decode_content_destination(destination: string) {
   try {
     return decodeURIComponent(destination)
   }
@@ -37,12 +37,6 @@ export function parse_content_ref(destination: string): ContentRef | null {
   return null
 }
 
-/** Query/fragment belong to the link presentation, not the referenced identity. */
-export function content_ref_suffix(destination: string) {
-  const start = destination.search(/[?#]/)
-  return start < 0 ? '' : destination.slice(start)
-}
-
 export function content_name_key(name: string) {
   return name.normalize('NFC').toLowerCase()
 }
@@ -61,9 +55,4 @@ export function format_attachment_ref(path: string) {
 
 export function format_story_ref(title: string) {
   return story_ref_scheme + title
-}
-
-/** The same comparison is used by lint, rendering, extraction and title cascades. */
-export function content_title_key(title: string) {
-  return content_name_key(title)
 }

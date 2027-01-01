@@ -9,7 +9,7 @@ const inlinePadding = /^[\t\f ]*$/u
 const layoutPadding = /^[\t\n\f\r ]*$/u
 const lineBreak = /\r\n|\r|\n/u
 const dynamicWrappers = new Set(['carousel', 'good'])
-export const archiveFlowWrappers: ReadonlySet<string> = new Set(['a', 'carousel', 'file-card', 'good', 'iframe-card', 'image-card', 'link-card', 'story-card'])
+export const archiveFlowWrappers: ReadonlySet<string> = new Set(['a', 'carousel', 'file-card', 'good', 'iframe-card', 'image-card', 'link-card', 'content-card'])
 const textNodes = new Set(['Text', 'EntityReference', 'CharacterReference', 'InvalidEntity'])
 
 interface TagPair {

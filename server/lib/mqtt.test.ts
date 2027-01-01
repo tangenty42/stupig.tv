@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
       mqtt: {
         qos: 1,
         topicPrefix: 'test/sync',
+        privateTopicPrefix: 'test/draft-sync',
         clientIdPrefixServer: 'server',
         publishQueueSize: 2,
       },
@@ -77,6 +78,19 @@ afterEach(() => {
 })
 
 describe('confirmed durable publish', () => {
+  it.each([
+    ['policies:all', 'test/sync'],
+    ['content_draft:story/v1.opaque', 'test/draft-sync'],
+    ['content_drafts:legal/v1.opaque', 'test/draft-sync'],
+  ])('routes outbox delivery for %s to its own topic', async (resource, prefix) => {
+    const { publish_sync_confirmed } = await load_module()
+    mocks.client.connected = true
+    const delivery = publish_sync_confirmed(resource, 'event', 1000)
+    expect(mocks.client.publish).toHaveBeenCalledWith(`${prefix}/${resource}`, 'event', { qos: 1 }, expect.any(Function))
+    mocks.client.publish.mock.calls[0]![3](null)
+    await delivery
+  })
+
   it('closes only an existing worker connection and permits a later fresh client', async () => {
     const { stop_mqtt_client, get_mqtt_client } = await load_module()
     await stop_mqtt_client()

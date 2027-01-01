@@ -10,7 +10,7 @@ const collapsible = /[ \t\r\n\f]+/gu
 const spaceEdges = /^ | $/gu
 const boxes = new Set([... archiveCardTags, 'carousel', 'good', 'img', 'wbr'])
 const specialTextTags = new Set(['q', 'ruby', 'rp', 'rt'])
-const restrictedResourceTags = new Set(['a', 'file-card', 'link-card', 'story-card'])
+const restrictedResourceTags = new Set(['a', 'file-card', 'link-card', 'content-card'])
 
 type CaptionNode
   = | { type: 'text', text: string }

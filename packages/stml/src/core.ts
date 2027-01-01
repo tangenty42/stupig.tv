@@ -1,24 +1,26 @@
 import type { SyntaxNode, Tree } from '@lezer/common'
-import type { FrontMatter, FrontMatterField } from './front-matter.ts'
+import type { ArchiveKind, FrontMatter } from './front-matter.ts'
 import type { ArchiveDiagnosticCode } from './lint-codes.ts'
 import type { ArchiveSuppressions } from './lint-suppressions.ts'
 import type { ArchiveReferenceCheck } from './references.ts'
 import { parser } from '@lezer/html'
 import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { lintCardSpacing } from './card-spacing.ts'
-import { frontMatterValueRange, splitFrontMatter } from './front-matter.ts'
+import { frontMatterAddressRange, frontMatterKeys, frontMatterValueRange, splitFrontMatter } from './front-matter.ts'
+import { allowsReferenceKind, crossKindReferenceMessage, parseStmlReference, referenceProtocol, referenceQueryIssue } from './id-references.ts'
+import { archiveLintSeverity } from './lint-codes.ts'
 import { normalizePreLayout } from './pre-layout.ts'
 import { lintProseSpacing } from './prose-spacing.ts'
 import { archiveQuoteVariants, isArchiveQuoteVariant } from './quote-variants.ts'
-import { archiveProtocol, parseArchiveReference, validArchiveTitle } from './references.ts'
+import { parseArchiveReference, validArchiveTitle } from './references.ts'
 import { lintSourceFormat } from './source-format.ts'
 import { sourceIndentation } from './source-indent.ts'
 import { lintTableSpans, tableSpanValueWarning } from './table-spans.ts'
 import { archiveFlowWrappers, lintTagLayout } from './tag-layout.ts'
 import { collectTagRecovery } from './tag-recovery.ts'
-import { archiveIframeUrl, nativeWebUrl } from './urls.ts'
+import { archiveIframeUrl, nativeWebUrl, splitReferenceSuffix } from './urls.ts'
 
-export type { FrontMatter, FrontMatterBoundary, FrontMatterField, FrontMatterScalar } from './front-matter.ts'
+export type { ArchiveKind, FrontMatter, FrontMatterBoundary, FrontMatterField, FrontMatterScalar } from './front-matter.ts'
 export { scanFrontMatter, splitFrontMatter } from './front-matter.ts'
 export { archiveIframeUrl } from './urls.ts'
 
@@ -124,7 +126,7 @@ const slotCards = {
   'iframe-card': card(false, ['src', 'width', 'height']),
   'image-card': card(false, ['src', 'alt']),
   'link-card': card(false, ['src']),
-  'story-card': card(false, ['src']),
+  'content-card': card(false, ['src']),
 }
 export const archiveCardTags: ReadonlySet<string> = new Set(Object.keys(slotCards))
 
@@ -137,7 +139,7 @@ export const archiveTags: Readonly<Record<string, ArchiveTagSpec>> = Object.free
 
 const paragraphParents = new Set([
   'a', 'article', 'aside', 'blockquote', 'carousel', 'dd', 'details', 'div', 'figcaption', 'figure', 'file-card', 'good', 'image-card',
-  'iframe-card', 'li', 'link-card', 'section', 'story-card', 'td', 'th',
+  'iframe-card', 'li', 'link-card', 'section', 'content-card', 'td', 'th',
 ])
 
 export function canContainParagraph(tag?: string): boolean {
@@ -145,6 +147,10 @@ export function canContainParagraph(tag?: string): boolean {
 }
 
 const globalAttrs = new Set(['id', 'class', 'title', 'lang', 'dir', 'aria-label', 'aria-hidden'])
+
+export function isArchiveAttribute(tag: string, name: string) {
+  return globalAttrs.has(name) || (Object.hasOwn(archiveTags, tag) && archiveTags[tag]!.attrs.includes(name))
+}
 const booleanAttrs = new Set(['allowfullscreen', 'controls', 'loop', 'muted', 'open', 'reversed'])
 const requiredSources = new Set([... archiveCardTags, 'iframe', 'img', 'source'])
 const textNodes = new Set(['Text', 'EntityReference', 'CharacterReference', 'InvalidEntity'])
@@ -173,20 +179,26 @@ export interface ArchiveMeta {
   title: string
   labels?: readonly string[]
   time?: string
-  desc?: string
+  description?: string
   cover?: string
 }
 
-type UrlUse = 'attachment' | 'link' | 'media' | 'iframe' | 'iframe-card' | 'story'
+export const legalScopeFields = ['audience', 'fields', 'purpose', 'retention'] as const
+export interface LegalArchiveMeta extends ArchiveMeta {
+  summary?: string
+  scope?: Partial<Record<typeof legalScopeFields[number], string>>
+}
+
+type UrlUse = 'attachment' | 'link' | 'media' | 'iframe' | 'iframe-card' | 'story' | 'legal'
 
 export function isArchiveUrl(value: string, use: UrlUse, allowReferences = true): boolean {
   if (use === 'iframe' || use === 'iframe-card')
     return archiveIframeUrl(value) !== null
-  if (use === 'story')
-    return allowReferences && parseArchiveReference(value)?.scheme === 'content'
-  if (allowReferences && archiveProtocol(value)) {
-    const reference = parseArchiveReference(value)
-    return reference?.scheme === 'att' || (reference?.scheme === 'content' && use === 'link')
+  if (use === 'story' || use === 'legal')
+    return allowReferences && parseStmlReference(value)?.scheme === use
+  if (allowReferences && referenceProtocol(value)) {
+    const reference = parseStmlReference(value)
+    return reference?.scheme === 'att' || ((reference?.scheme === 'story' || reference?.scheme === 'legal') && use === 'link')
   }
   // Keep legacy URLs parseable so an unsupported link doesn't hide an entire published archive.
   return use !== 'attachment' && nativeWebUrl(value, use, true) !== null
@@ -215,77 +227,54 @@ function validEventTime(value: string) {
   return parts.length === 2 && start && end && start.hasDay === end.hasDay && start.value <= end.value
 }
 
-const frontMatterKeys = new Set(['title', 'labels', 'time', 'desc', 'cover'])
-
-function unavailableReference(value: string, tag: string, attribute: string, check?: ArchiveReferenceCheck) {
-  if (! check)
-    return undefined
+function checkReferenceUrl(value: string, use: UrlUse, tag: string, attribute: string, { checkReference, historicalReferences }: ArchiveParseOptions) {
+  const valid = isArchiveUrl(value, use)
+  const query = ! historicalReferences && referenceQueryIssue(value)
+  if (query && (valid || isArchiveUrl(splitReferenceSuffix(value).path, use)))
+    return { valid, issue: query }
+  if (! valid || ! checkReference)
+    return { valid }
   const reference = parseArchiveReference(value)
-  if (reference && check(reference, { tag, attribute }) === false) {
-    return reference.scheme === 'att'
+  if (reference && checkReference(reference, { tag, attribute }) === false) {
+    const issue = reference.scheme === 'att'
       ? { code: 'W05', message: '附件引用无法解析' } as const
-      : { code: 'W06', message: '档案引用无法解析' } as const
+      : { code: 'W06', message: '内容引用无法解析' } as const
+    return { valid, issue }
   }
+  return { valid }
 }
 
-function readMeta(fm: FrontMatter, diagnostics: ArchiveDiagnostic[], checkReference?: ArchiveReferenceCheck): ArchiveMeta | null {
-  if (fm.status !== 'complete')
-    return null
-  const values = new Map<string, string>()
-  let labels: readonly string[] | undefined
+function readStoryMeta(reader: MetadataReader, options: ArchiveParseOptions): ArchiveMeta | null {
+  const { fields, text, report, diagnostics } = reader
+  const title = text('title')
+  const labels = fields.get('labels')?.value
+  const time = text('time') || undefined
+  if (time && ! validEventTime(time))
+    report(frontMatterValueRange(fields.get('time')!), 'SE07', '请用 年/月 或 年/月/日，同一精度的日期可用 ~ 连接')
+
   let cover: string | undefined
-  const fieldIssue = (field: FrontMatterField, code: ArchiveDiagnosticCode, message: string) => {
-    diagnostics.push({ ... frontMatterValueRange(field), source: 'front-matter', severity: 'error', code, message })
-  }
-
-  for (const field of fm.fields) {
-    const { name, value } = field
-    if (! frontMatterKeys.has(name)) {
-      diagnostics.push({ from: field.nameFrom, to: field.nameTo, source: 'front-matter', severity: 'error', code: 'E18', message: `未知的摘要字段 ${name}` })
-      continue
+  const field = fields.get('cover')
+  const value = text('cover')
+  if (field && value) {
+    const checked = checkReferenceUrl(value, 'media', 'front-matter', 'cover', options)
+    let issue: { code: ArchiveDiagnosticCode, message: string } | undefined = checked.issue
+    if (checked.valid && ! /^!\[/.test(value)) {
+      cover = value
     }
-    if (name === 'labels') {
-      if (Array.isArray(value))
-        labels = value
-      continue
-    }
-    if (typeof value !== 'string')
-      continue
-    values.set(name, value)
-    if (name === 'title' && ! validArchiveTitle(value)) {
-      if (value)
-        fieldIssue(field, 'E21', '标题含有不支持的字符或首尾空白')
+    else if (! issue) {
+      if (referenceProtocol(value))
+        issue = { code: 'SW03', message: '封面请填写一条有效的图片链接' }
       else
-        fieldIssue(field, 'E20', '标题不能为空')
+        report(frontMatterAddressRange(field), 'SE08', '封面请填写一条图片链接')
     }
-    if (name === 'time' && value && ! validEventTime(value))
-      fieldIssue(field, 'E22', '请用 年/月 或 年/月/日，同一精度的日期可用 ~ 连接')
-    if (name === 'cover' && value) {
-      let warning: { code: ArchiveDiagnosticCode, message: string } | undefined
-      if (/^!\[/.test(value) || ! isArchiveUrl(value, 'media')) {
-        if (archiveProtocol(value))
-          warning = { code: 'W04', message: '封面请填写一条有效的图片链接' }
-        else
-          fieldIssue(field, 'E23', '封面请填写一条图片链接')
-      }
-      else {
-        cover = value
-        warning = unavailableReference(value, 'front-matter', name, checkReference)
-      }
-      if (warning) {
-        diagnostics.push({ ... frontMatterValueRange(field), ... (field.blockContent ? { suppressionFrom: field.valueFrom } : {}),
-          source: 'reference', severity: 'warning', ... warning })
-      }
+    if (issue) {
+      diagnostics.push({ ... frontMatterAddressRange(field), ... (field.blockContent ? { suppressionFrom: field.valueFrom } : {}),
+        source: 'reference', severity: archiveLintSeverity(issue.code), ... issue })
     }
   }
-
-  const title = values.get('title')
-  if (! fm.fields.some(field => field.name === 'title') && ! fm.diagnostics.some(issue => issue.severity === 'error'))
-    diagnostics.push({ from: fm.headerFrom, to: fm.headerFrom + 3, source: 'front-matter', severity: 'error', code: 'E19', message: 'Front Matter 需要填写 title' })
-  if (! title || diagnostics.some(issue => issue.source === 'front-matter' && issue.severity === 'error'))
+  if (! title || diagnostics.some(issue => issue.severity === 'error'))
     return null
-
-  return { title, labels, time: values.get('time') || undefined, desc: values.get('desc') || undefined, cover }
+  return { title, labels: Array.isArray(labels) ? labels : undefined, time, description: text('description') || undefined, cover }
 }
 
 export interface ArchiveAttribute extends SourceRange {
@@ -315,37 +304,134 @@ export interface ArchiveElement extends SourceRange {
 
 export type ArchiveNode = ArchiveTextNode | ArchiveElement
 
-export interface ArchiveDocument {
+export interface ArchiveDocument<Meta extends ArchiveMeta = ArchiveMeta> {
   frontMatter: FrontMatter
-  meta: ArchiveMeta | null
+  meta: Meta | null
   nodes: readonly ArchiveNode[]
   diagnostics: readonly ArchiveDiagnostic[]
   suppressions?: ArchiveSuppressions
   structureValid: boolean
 }
 
-function urlUse(tag: string, name: string): UrlUse | undefined {
+function urlUse(tag: string, name: string, kind: ArchiveKind = 'story'): UrlUse | undefined {
   if (name === 'href' || (tag === 'link-card' && name === 'src'))
     return 'link'
   if (name !== 'src' && name !== 'poster')
     return undefined
   if (tag === 'file-card')
     return 'attachment'
-  if (tag === 'story-card')
-    return 'story'
+  if (tag === 'content-card')
+    return kind
   if (tag === 'iframe' || tag === 'iframe-card')
     return tag
   return 'media'
 }
 
-export function parseArchiveFrontMatter(source: string, { checkReference, lintFormatting = true }: { checkReference?: ArchiveReferenceCheck, lintFormatting?: boolean } = {}) {
-  const frontMatter = splitFrontMatter(source, lintFormatting)
+export const legalTags = new Set('p h1 h2 h3 h4 h5 h6 ul ol li strong b i em u s a code pre br hr blockquote table thead tbody tr td th dl dt dd span small mark'.split(' '))
+export const legalCards = new Set(['link-card', 'file-card', 'image-card', 'content-card'])
+export const legalFrontMatterKeys = frontMatterKeys.legal
+
+export function isLegalTag(tag: string) {
+  return legalTags.has(tag) || legalCards.has(tag)
+}
+
+export function legalAddressAttribute(tag: string) {
+  return legalCards.has(tag) ? 'src' : tag === 'a' ? 'href' : undefined
+}
+
+// Standalone parsing and historical evidence use the original format bounds.
+// Applications may tighten these for new publications.
+export interface LegalMetadataLimits {
+  titleMaxLength: number
+  summaryMaxLength: number
+  scope: Record<`${typeof legalScopeFields[number]}MaxLength`, number>
+}
+
+const legalFormatLimits: LegalMetadataLimits = {
+  titleMaxLength: 120,
+  summaryMaxLength: 2000,
+  scope: { audienceMaxLength: 400, fieldsMaxLength: 800, purposeMaxLength: 800, retentionMaxLength: 400 },
+}
+
+function readLegalMeta(reader: MetadataReader, limits = legalFormatLimits): LegalArchiveMeta | null {
+  const { fields, report, text, diagnostics } = reader
+  const title = text('title')
+  if (typeof title === 'string' && title.length > limits.titleMaxLength)
+    report(frontMatterValueRange(fields.get('title')!), 'LE13', `协议标题最多 ${limits.titleMaxLength} 字符`)
+  const scope: NonNullable<LegalArchiveMeta['scope']> = {}
+  for (const entry of fields.get('scope')?.entries ?? []) {
+    const name = legalScopeFields.find(name => entry.name === name)
+    if (! name)
+      report({ from: entry.nameFrom, to: entry.nameTo }, 'LE02', `未知的范围字段 ${entry.name}`)
+    else if (entry.value.length > limits.scope[`${name}MaxLength`])
+      report(entry.blockContent ?? entry, 'LE02', `范围字段 ${name} 过长`)
+    else
+      scope[name] = entry.value
+  }
+  for (const name of ['description', 'summary']) {
+    const field = fields.get(name)
+    if (field && typeof field.value === 'string' && field.value.length > limits.summaryMaxLength)
+      report(frontMatterValueRange(field), 'LE04', `${name} 最多 ${limits.summaryMaxLength} 字符`)
+  }
+  if (! title || diagnostics.some(issue => issue.severity === 'error'))
+    return null
+  return { title, description: text('description'), summary: text('summary'), scope: fields.has('scope') ? scope : undefined }
+}
+
+interface ArchiveParseOptions {
+  legalLimits?: LegalMetadataLimits
+  tree?: Tree
+  checkReference?: ArchiveReferenceCheck
+  /** Preserve links when reading a stored revision or rebuilding its original bindings. */
+  historicalReferences?: boolean
+  lintFormatting?: boolean
+  kind?: ArchiveKind
+}
+
+function metadataReader(fm: FrontMatter, diagnostics: ArchiveDiagnostic[], kind: ArchiveKind) {
+  const fields = new Map(fm.fields.map(field => [field.name, field]))
+  const header = { from: fm.headerFrom, to: fm.headerFrom + 3 }
+  function report(range: SourceRange, code: ArchiveDiagnosticCode, message: string) {
+    diagnostics.push({ from: range.from, to: range.to, code, message, source: 'front-matter', severity: 'error' })
+  }
+  function text(name: string) {
+    const value = fields.get(name)?.value
+    return typeof value === 'string' ? value : undefined
+  }
+  for (const field of fm.fields) {
+    if (! frontMatterKeys[kind].has(field.name))
+      report({ from: field.nameFrom, to: field.nameTo }, 'E18', `未知的摘要字段 ${field.name}`)
+  }
+  const field = fields.get('title')
+  const title = text('title')
+  if (! field && ! fm.diagnostics.some(issue => issue.severity === 'error'))
+    report(header, 'E19', 'Front Matter 需要填写 title')
+  if (field && title !== undefined) {
+    const range = frontMatterValueRange(field)
+    if (! title.trim())
+      report(range, 'E20', '标题不能为空')
+    else if (kind === 'story' ? ! validArchiveTitle(title) : /[\p{Cc}\u2028\u2029]/u.test(title) || title !== title.trim())
+      report(range, 'E21', '标题含有不支持的字符或首尾空白')
+  }
+  return { fields, header, report, text, diagnostics }
+}
+
+type MetadataReader = ReturnType<typeof metadataReader>
+
+export function parseArchiveFrontMatter(source: string, options: ArchiveParseOptions = {}) {
+  const { lintFormatting = true, kind = 'story', legalLimits } = options
+  const frontMatter = splitFrontMatter(source, lintFormatting, kind)
   const diagnostics = [... frontMatter.diagnostics]
-  const meta = readMeta(frontMatter, diagnostics, checkReference)
+  if (frontMatter.status !== 'complete')
+    return { frontMatter, diagnostics, meta: null }
+  const reader = metadataReader(frontMatter, diagnostics, kind)
+  const meta = kind === 'legal' ? readLegalMeta(reader, legalLimits) : readStoryMeta(reader, options)
   return { frontMatter, diagnostics, meta }
 }
 
-export function parseArchive(source: string, options: { tree?: Tree, checkReference?: ArchiveReferenceCheck, lintFormatting?: boolean } = {}): ArchiveDocument {
+export function parseArchive(source: string, options: ArchiveParseOptions & { kind: 'legal' }): ArchiveDocument<LegalArchiveMeta>
+export function parseArchive(source: string, options?: ArchiveParseOptions): ArchiveDocument
+export function parseArchive(source: string, options: ArchiveParseOptions = {}): ArchiveDocument {
   const { lintFormatting = true } = options
   const { frontMatter, diagnostics, meta } = parseArchiveFrontMatter(source, options)
   const body = source.slice(frontMatter.bodyFrom)
@@ -369,7 +455,7 @@ export function parseArchive(source: string, options: { tree?: Tree, checkRefere
   }
 
   function report(node: SourceRange, code: ArchiveDiagnosticCode, message: string, category: ArchiveDiagnostic['source'] = 'html') {
-    const severity = code.startsWith('W') ? 'warning' : 'error'
+    const severity = archiveLintSeverity(code)
     diagnostics.push({ ... position(node), code, message, severity, source: category })
     if (category === 'html')
       structureValid = false
@@ -390,8 +476,9 @@ export function parseArchive(source: string, options: { tree?: Tree, checkRefere
       const rawValue = valueNode ? raw(valueNode) : ''
       const quote = quoted && /^['"]/.test(rawValue) ? 1 : 0
       const closedQuote = quote && rawValue.length >= 2 && rawValue[0] === rawValue.at(- 1) ? 1 : 0
-      const valueFrom = valueNode ? valueNode.from + offset + quote : undefined
-      const valueTo = valueNode ? valueNode.to + offset - closedQuote : undefined
+      const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
+      const valueFrom = valueNode ? range.from + offset : undefined
+      const valueTo = valueNode ? range.to + offset : undefined
       attributes.push({ ... position(item), name, valueFrom, valueTo })
 
       if (! spec)
@@ -401,8 +488,12 @@ export function parseArchive(source: string, options: { tree?: Tree, checkRefere
         continue
       }
       seen.add(name)
-      if (! globalAttrs.has(name) && ! spec.attrs.includes(name)) {
+      if (! isArchiveAttribute(tag, name)) {
         report(item, 'E38', `<${tag}> 不支持属性 ${name}`, 'schema')
+        continue
+      }
+      if (options.kind === 'legal' && name !== legalAddressAttribute(tag)) {
+        report(item, 'LE11', '协议正文不支持此属性', 'schema')
         continue
       }
       if (! valueNode && ! booleanAttrs.has(name) && ! (tag === 'a' && name === 'download')) {
@@ -416,35 +507,50 @@ export function parseArchive(source: string, options: { tree?: Tree, checkRefere
       }
       const value = decodeHTMLAttribute(rawValue.slice(quote, rawValue.length - closedQuote))
       if (tag === 'blockquote' && name === 'var' && ! isArchiveQuoteVariant(value)) {
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
-        report(range, 'E53', `<blockquote> 的 var 只能是 ${archiveQuoteVariants.join('、')}`, 'schema')
+        report(range, 'SE18', `<blockquote> 的 var 只能是 ${archiveQuoteVariants.join('、')}`, 'schema')
         continue
       }
-      const use = urlUse(tag, name)
+      const use = urlUse(tag, name, options.kind)
+      if (! use || (tag === 'a' && name === 'href' && value === '')) {
+        attrs[name] = value
+        continue
+      }
       const cardSource = name === 'src' && archiveCardTags.has(tag)
-      if (use && ! (tag === 'a' && name === 'href' && value === '') && ! isArchiveUrl(value, use, cardSource)) {
+      if (cardSource && tag === 'link-card' && ! options.historicalReferences) {
+        const scheme = referenceProtocol(value.trim())
+        const kind = options.kind ?? 'story'
+        if (scheme && ! allowsReferenceKind(kind, scheme)) {
+          report(range, 'E41', crossKindReferenceMessage(kind), 'reference')
+          continue
+        }
+      }
+      const { valid, issue } = cardSource
+        ? checkReferenceUrl(value, use, tag, name, options)
+        : { valid: isArchiveUrl(value, use, false), issue: undefined }
+      if (issue) {
+        report(range, issue.code, issue.message, 'reference')
+      }
+      else if (! valid) {
         const trimmed = value.trim()
-        const protocol = archiveProtocol(trimmed)
+        const protocol = referenceProtocol(trimmed)
         const allowedForm = protocol || (use === 'iframe-card' && (! trimmed || /^https?:/i.test(trimmed)))
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
         if (protocol && ! cardSource)
           report(range, 'W07', `<${tag}> 的 ${name} 需要普通网址，${protocol}:// 引用请写在卡片的 src 中`, 'reference')
+        else if ((use === 'story' || use === 'link') && trimmed.startsWith('story-id://'))
+          report(range, 'W07', '档案引用应写为 story-id://编号，末尾可加 # 锚点', 'reference')
+        else if ((use === 'legal' || use === 'link') && protocol === 'legal')
+          report(range, 'W07', '协议引用应写为 legal-id://编号/latest 或 legal-id://编号/版号，末尾可加 # 锚点', 'reference')
         else if (use === 'attachment')
           report(range, allowedForm ? 'W08' : 'E42', `属性 ${name} 需要有效的附件链接`, 'reference')
-        else if (use === 'story')
-          report(range, allowedForm ? 'W07' : 'E41', '档案卡片的 src 需要有效的 content:// 档案引用', 'reference')
+        else if (use === 'story' || use === 'legal')
+          report(range, protocol === use ? 'W07' : 'E41', `<content-card> 的 src 需要有效的 ${use}:// 引用`, 'reference')
         else if (use === 'iframe' || use === 'iframe-card')
-          report(range, allowedForm ? 'W09' : 'E43', `请在 ${name} 中填写受支持的嵌入地址`, 'reference')
+          report(range, allowedForm ? 'SW04' : 'SE17', `请在 ${name} 中填写受支持的嵌入地址`, 'reference')
         else
           report(range, allowedForm ? 'W07' : 'E41', `属性 ${name} 需要有效的链接`, 'reference')
-        continue
       }
-      const warning = cardSource && unavailableReference(value, tag, name, options.checkReference)
-      if (warning) {
-        const range = valueNode ? { from: valueNode.from + quote, to: valueNode.to - closedQuote } : item
-        report(range, warning.code, warning.message, 'reference')
-      }
-      attrs[name] = value
+      if (valid)
+        attrs[name] = value
     }
     if (requiredSources.has(tag) && ! seen.has('src'))
       report(open, 'E40', `<${tag}> 需要 src 属性`, 'reference')
@@ -561,12 +667,18 @@ export function parseArchive(source: string, options: { tree?: Tree, checkRefere
       return undefined
     }
 
+    if (options.kind === 'legal' && ! isLegalTag(tag)) {
+      report(openName, 'LE10', '协议正文不支持此标签', 'schema')
+      project(node, tag, inline, depth + 1)
+      return undefined
+    }
+
     const parentSpec = parent ? archiveTags[parent] : undefined
     const allowedChild = parentSpec?.children?.includes(tag) ?? ! listAndTableChildren.has(tag)
     const misplacedSource = tag === 'source' && parent !== 'audio' && parent !== 'video'
     const allowed = allowedChild && ! misplacedSource && (! inline || ! spec.block)
     if (! allowed) {
-      const message = misplacedSource
+      const message = misplacedSource && options.kind !== 'legal'
         ? '<source> 须直接放在 <audio> 或 <video> 内。需要遮盖时，请用 <good> 包住整个播放器'
         : `<${tag}> 不能直接出现在此处`
       report(open, 'E35', message, 'schema')

@@ -3,6 +3,8 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref, Suspense } from 'vue'
+import { useDisplayTimeContext } from '#imports'
+import Card from './Card.vue'
 import DraftList from './DraftList.vue'
 
 interface DraftListPayload { items: ContentDraftSummary[], channel: string }
@@ -19,7 +21,7 @@ let model: {
   ready: Promise<{ refresh: typeof refresh }>
   refresh: typeof refresh
 }
-vi.mock('~/features/content/draft-list', () => ({ useContentDraftList: () => model }))
+vi.mock('~/features/content/kinds/story/draft-list', () => ({ useStoryDraftList: () => model }))
 
 const wrappers: { unmount: () => void }[] = []
 const stubs = { MyContentStoryCard: { props: ['draft'], template: '<article>{{ draft.title }}</article>' } }
@@ -41,7 +43,7 @@ async function open() {
   return wrapper
 }
 
-it('keeps a skeleton when the browser-only request has not settled instead of showing a false empty list', async () => {
+it('keeps a spinner when the browser-only request has not settled instead of showing a false empty list', async () => {
   const wrapper = await open()
   expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在加载草稿')
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -88,12 +90,46 @@ it('keeps loaded cards while a background refresh fails and while retry is pendi
   expect(wrapper.attributes('aria-busy')).toBe('true')
 })
 
+it('shows draft updates relative to the shared clock even when the server is ahead', async () => {
+  const draft = snapshot('草稿').items[0]!
+  const updated = Date.parse(draft.updated_at)
+  const clock = useDisplayTimeContext()
+  clock.value = { now_ms: updated - 120_000, timezone: 'UTC' }
+  const wrapper = await mountSuspended(Card, { props: { draft } })
+  wrappers.push(wrapper)
+  expect(wrapper.get('.story-card-date').text()).toBe('刚刚 更新')
+  clock.value.now_ms = updated + 60_000
+  await nextTick()
+  expect(wrapper.get('.story-card-date').text()).toBe('1 分钟前 更新')
+})
+
 it('renders the full draft list without pagination controls', async () => {
   model.data.value = snapshot(... Array.from({ length: 32 }, (_, i) => `草稿 ${i + 1}`))
   model.loading.value = false
   const wrapper = await open()
   expect(wrapper.findAll('article')).toHaveLength(32)
-  expect(wrapper.findAll('button')).toHaveLength(0)
+  expect(wrapper.findAll('button').map(button => button.text())).toEqual(['未发布'])
+})
+
+it('filters drafts by either status and highlights only selected labels', async () => {
+  const data = snapshot('新稿', '修订')
+  data.items[1]!.story_id = 42
+  model.data.value = data
+  model.loading.value = false
+  const wrapper = await mountSuspended(DraftList)
+  wrappers.push(wrapper)
+  const filter = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!
+  expect(wrapper.findAll('.story-card .badge-info-outlined')).toHaveLength(2)
+  await filter('修改草稿').trigger('click')
+  expect(wrapper.findAll('.story-card')).toHaveLength(1)
+  expect(wrapper.get('.story-card-title').text()).toBe('修订')
+  expect(wrapper.get('.story-card .badge-info').text()).toBe('修改草稿')
+  await filter('未发布').trigger('click')
+  expect(wrapper.findAll('.story-card .badge-info')).toHaveLength(2)
+  await filter('修改草稿').trigger('click')
+  expect(wrapper.get('.story-card-title').text()).toBe('新稿')
+  await filter('清除').trigger('click')
+  expect(wrapper.findAll('.story-card .badge-info-outlined')).toHaveLength(2)
 })
 
 it('holds the published view until the first draft request settles during a client-side switch', async () => {

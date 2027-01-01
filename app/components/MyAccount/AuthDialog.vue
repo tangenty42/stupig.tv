@@ -2,8 +2,8 @@
   <MyDialog
     v-model:visible="visible"
     :pending="auth.locked.value"
-    :draggable="false"
-    class="w-full max-w-[32rem]"
+    panel_class="max-w-[28rem] [&_.my-height-transition]:overflow-y-clip"
+    header="登录 / 注册"
     @after-hide="offer_password_setup"
   >
     <template #header>
@@ -20,7 +20,7 @@
       </div>
     </template>
 
-    <Tabs v-model:value="mode">
+    <Tabs v-model:value="mode" style="--p-tabs-tabpanel-padding: 0;">
       <TabList>
         <Tab value="login">
           <MyIcon name="lucide:user-check" class="me-1" />
@@ -34,7 +34,7 @@
 
       <TabPanels>
         <TabPanel value="login">
-          <div class="mt-8">
+          <div class="mt-2">
             <SelectButton
               v-model="login_method"
               :options="login_method_options"
@@ -42,11 +42,10 @@
               option-value="value"
               :allow-empty="false"
               class="pt-1"
-              fluid
               size="small"
             />
 
-            <Transition name="fade-down" mode="out-in">
+            <Transition name="auth-fade" mode="out-in">
               <KeepAlive>
                 <Form
                   v-if="login_method === 'password'"
@@ -92,61 +91,87 @@
         </TabPanel>
 
         <TabPanel value="register">
-          <KeepAlive>
-            <Form
-              id="register-form"
-              key="register"
-              ref="register_form"
-              :resolver="register_resolver"
-              :initial-values="form_default.register"
-              :validate-on-value-update="true"
-              :validate-on-blur="true"
-              @submit="submit_register"
-            >
-              <div class="grid gap-4 pt-2">
-                <MyFormField v-for="field in register_fields_top" :key="field.name" v-bind="field" />
-
-                <MyFormField
-                  name="otp"
-                  as="InputOtp"
-                  label="手机验证码"
-                  :otp-send="{ sendHandler: () => send_otp('register'), targetPhone: register_phone, targetFieldName: 'phone', purpose: 'register' }"
-                />
-
-                <MyFormField v-for="field in register_fields_bottom" :key="field.name" v-bind="field" />
+          <Transition name="auth-fade" mode="out-in">
+            <KeepAlive>
+              <div
+                v-if="availability !== 'open'" :key="availability === 'checking' ? 'checking' : 'unavailable'"
+                class="flex min-h-44 flex-col items-center justify-center gap-4 py-8 text-center text-sm text-muted-color"
+                :role="availability === 'checking' ? undefined : 'status'"
+              >
+                <MyLoading v-if="availability === 'checking'" compact label="正在检查注册状态" />
+                <template v-else>
+                  <p>{{ availability === 'closed' ? '注册功能尚未开放，你先别急！' : '暂时无法读取用户协议，请重试' }}</p>
+                  <Button label="重试" :loading="checking_registration" @click="check_registration">
+                    <template #icon>
+                      <MyIcon name="lucide:refresh-cw" />
+                    </template>
+                  </Button>
+                </template>
               </div>
-            </Form>
-          </KeepAlive>
+              <Form
+                v-else
+                id="register-form"
+                key="register"
+                ref="register_form"
+                :resolver="register_resolver"
+                :initial-values="form_default.register"
+                :validate-on-value-update="true"
+                :validate-on-blur="true"
+                @submit="submit_register"
+              >
+                <fieldset class="grid min-w-0 gap-2.5 sm:gap-4 sm:pt-2" :disabled="loading_terms || auth.pending.value">
+                  <MyFormField v-for="field in register_fields_top" :key="field.name" v-bind="field" />
+
+                  <MyFormField
+                    name="otp"
+                    as="InputOtp"
+                    label="手机验证码"
+                    :otp-send="{ sendHandler: () => send_otp('register'), targetPhone: register_phone, targetFieldName: 'phone', purpose: 'register' }"
+                  />
+
+                  <MyFormField v-for="field in register_fields_bottom" :key="field.name" v-bind="field" />
+                </fieldset>
+              </Form>
+            </KeepAlive>
+          </Transition>
         </TabPanel>
       </TabPanels>
     </Tabs>
 
-    <template #footer>
-      <Transition name="fade-down" mode="out-in">
-        <!-- eslint-disable-next-line vue/require-toggle-inside-transition -- toggle is on the nested divs -->
-        <div class="mt-4">
-          <div v-if="mode === 'login'" key="login" class="flex gap-2">
-            <Button
-              type="submit"
-              :form="login_method === 'password' ? 'login-password-form' : 'login-phone-form'"
-              label="立即登录"
-              :loading="auth.pending.value"
-              :disabled="auth.pending.value"
-            >
-              <template #icon>
-                <MyIcon name="lucide:check" />
-              </template>
-            </Button>
-          </div>
-          <div v-else key="register" class="flex gap-2">
-            <Button type="submit" form="register-form" label="立即注册" :loading="auth.pending.value" :disabled="auth.pending.value">
-              <template #icon>
-                <MyIcon name="lucide:check" />
-              </template>
-            </Button>
-          </div>
+    <template v-if="mode === 'login' || terms" #footer>
+      <div class="w-full space-y-3" :class="{ 'max-sm:space-y-1': mode === 'register' }">
+        <div class="text-xs text-right text-muted-color py-2 leading-5" :class="{ 'max-sm:py-1 max-sm:leading-4': mode === 'register' }">
+          <p>
+            {{ action_text }}过程中，
+          </p>
+          <p>
+            我们可能会收集你的必要信息以进行{{ observation ? '『设备识别』' : '『安全检查』' }}
+          </p>
+          <p>
+            详见<NuxtLink class="link" target="_blank" to="/legal/privacy/latest">
+              《隐私政策》
+            </NuxtLink>和<NuxtLink class="link" target="_blank" to="/legal/cookies/latest">
+              《Cookie 政策》
+            </NuxtLink>
+          </p>
+          <p v-if="mode === 'register' && terms">
+            注册即表示你同意<NuxtLink class="link" target="_blank" :to="`/legal/terms/${terms.version}`">
+              《用户协议》第 {{ terms.version }} 版
+            </NuxtLink>
+          </p>
         </div>
-      </Transition>
+        <div class="flex justify-end">
+          <Button
+            type="submit" :form="mode === 'register' ? 'register-form' : `login-${login_method}-form`"
+            :label="mode === 'register' ? '同意并注册' : '立即登录'"
+            :loading="loading_terms || auth.pending.value" :disabled="loading_terms || auth.locked.value"
+          >
+            <template #icon>
+              <MyIcon name="lucide:check" />
+            </template>
+          </Button>
+        </div>
+      </div>
     </template>
   </MyDialog>
 
@@ -190,14 +215,63 @@ import type { FormInstance, FormSubmitEvent } from '@primevue/forms'
 import { Form } from '@primevue/forms'
 import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { form_default, form_schema } from '@shared/schemas'
+import { get_error_status } from '~/composables/useApi'
 import { useAccountAuthFlow } from '~/features/account/auth'
+import { random_uuid } from '~/utils/random'
 
+const emit = defineEmits<{ 'setting-password': [value: boolean] }>()
 const visible = defineModel<boolean>('visible', { default: false })
-const auth = useAccountAuthFlow()
+const { thirdsword } = useRuntimeConfig().public
+const observation = thirdsword?.appId ? thirdsword : null
+const auth = useAccountAuthFlow(observation)
+const api = useApi()
+const toast = useMyToast()
+const terms = shallowRef<Awaited<ReturnType<typeof api.policies.getPublic.query>>>()
+let attempt = 0
 const mode = ref<'login' | 'register'>('login')
+const availability = ref<'checking' | 'open' | 'closed' | 'failed'>('checking')
+const checking_registration = ref(false)
+const loading_terms = ref(false)
+watch([visible, mode], ([open, tab]) => {
+  // Keep the availability check across tabs, but cancel a pending submission.
+  if (! open || loading_terms.value) {
+    attempt ++
+    loading_terms.value = false
+  }
+  if (! open) {
+    terms.value = undefined
+    availability.value = 'checking'
+    checking_registration.value = false
+  }
+  else if (tab === 'register' && availability.value !== 'open') {
+    void check_registration()
+  }
+})
+async function check_registration() {
+  if (checking_registration.value)
+    return
+  const id = ++ attempt
+  checking_registration.value = true
+  try {
+    const current = await api.policies.getPublic.query({ key: 'terms' })
+    if (id === attempt) {
+      terms.value = current
+      availability.value = 'open'
+    }
+  }
+  catch (error) {
+    if (id === attempt)
+      availability.value = get_error_status(error) === 404 ? 'closed' : 'failed'
+  }
+  finally {
+    if (id === attempt)
+      checking_registration.value = false
+  }
+}
 const login_method = ref<'password' | 'phone'>('password')
+const action_text = computed(() => mode.value === 'register' ? '发送验证码和注册' : login_method.value === 'phone' ? '发送验证码和登录' : '登录')
 const password_setup_visible = ref(false)
-let should_offer_password_setup = false
+const setup_user_id = ref<number | null>(null)
 
 const password_login_resolver = zodResolver(form_schema.login_with_password)
 const phone_login_resolver = zodResolver(form_schema.login_with_phone)
@@ -205,7 +279,7 @@ const register_resolver = zodResolver(form_schema.register)
 const password_setup_resolver = zodResolver(form_schema.profile_set_initial_password)
 
 const password_login_fields = [
-  { name: 'username_or_phone', label: '用户名 / 手机号', icon: 'lucide:user', autocomplete: 'username' },
+  { name: 'username_or_phone', label: '用户名，或手机号', icon: 'lucide:user', autocomplete: 'username' },
   { name: 'password', label: '密码', as: 'Password' as const, autocomplete: 'current-password' },
 ]
 const phone_login_fields = [
@@ -254,27 +328,89 @@ async function submit_phone_login(event: FormSubmitEvent) {
   }
   const result = await auth.login_with_phone(form_schema.login_with_phone.parse(event.values))
   if (result) {
-    should_offer_password_setup = result.needs_password_setup === true
+    setup_user_id.value = result.needs_password_setup && result.user.id === auth.user.value?.id ? result.user.id : null
+    emit('setting-password', setup_user_id.value !== null)
     visible.value = false
   }
 }
 
 function offer_password_setup() {
-  if (should_offer_password_setup) {
-    should_offer_password_setup = false
+  if (setup_user_id.value !== null && auth.user.value?.id === setup_user_id.value)
     password_setup_visible.value = true
-  }
 }
 
 async function submit_initial_password(event: FormSubmitEvent) {
-  if (event.valid && await auth.set_initial_password(form_schema.profile_set_initial_password.parse(event.values))) {
+  const target = setup_user_id.value
+  if (event.valid && target !== null && target === auth.user.value?.id
+    && await auth.set_initial_password(target, form_schema.profile_set_initial_password.parse(event.values)) && target === setup_user_id.value) {
     password_setup_visible.value = false
   }
 }
 
 async function submit_register(event: FormSubmitEvent) {
-  if (event.valid && await auth.register(form_schema.register.parse(event.values))) {
+  const shown = terms.value
+  if (! event.valid || ! shown || mode.value !== 'register' || auth.locked.value || loading_terms.value)
+    return
+  const values = form_schema.register.parse(event.values)
+  const id = ++ attempt
+  loading_terms.value = true
+  try {
+    const current = await api.policies.getPublic.query({ key: 'terms' })
+    if (id !== attempt)
+      return
+    if (current.id !== shown.id || current.content_hash !== shown.content_hash) {
+      terms.value = current
+      toast.info('用户协议已更新，请阅读新版后再确认注册')
+      return
+    }
+  }
+  catch {
+    if (id === attempt)
+      toast.error(new Error('暂时无法取得生效的用户协议，请稍后重试'))
+    return
+  }
+  finally {
+    if (id === attempt)
+      loading_terms.value = false
+  }
+  const result = await auth.register({ ... values, terms: { accepted: true, version_id: shown.id, content_hash: shown.content_hash, submission_id: random_uuid() } })
+  if (result && 'account_created' in result) {
+    mode.value = 'login'
+  }
+  else if (result) {
     visible.value = false
   }
 }
+watch(() => auth.user.value?.id, (id) => {
+  if (setup_user_id.value !== null && id !== setup_user_id.value) {
+    setup_user_id.value = null
+    if (password_setup_visible.value)
+      password_setup_visible.value = false
+    else emit('setting-password', false)
+  }
+})
+
+watch(password_setup_visible, (value) => {
+  if (! value)
+    setup_user_id.value = null
+  emit('setting-password', value)
+})
 </script>
+
+<style scoped>
+  /* Vertical translation would extend the dialog's scroll area mid-transition. */
+  @media (prefers-reduced-motion: no-preference) {
+    .auth-fade-enter-active {
+      transition: opacity 0.2s ease-out;
+    }
+
+    .auth-fade-leave-active {
+      transition: opacity 0.1s ease-out;
+    }
+
+    .auth-fade-enter-from,
+    .auth-fade-leave-to {
+      opacity: 0;
+    }
+  }
+</style>

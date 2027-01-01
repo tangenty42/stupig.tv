@@ -63,11 +63,14 @@ async function read_diagnostic_styles(css: string, dark: boolean) {
     document.body.innerHTML = `<div class="editor-column" ${scope}>
       <div class="editor-issues" ${scope}>${diagnostics.map(diagnostic => diagnostic_row(diagnostic, true)).join('')}</div>
       <div class="cm-editor">
-        <div class="cm-tooltip cm-tooltip-hover"><ul class="cm-tooltip-lint cm-tooltip-section">${tooltip_items}</ul></div>
+        <div class="cm-tooltip cm-tooltip-hover">
+          <ul class="cm-tooltip-lint cm-tooltip-section">${tooltip_items}</ul>
+          <div class="cm-reference-path cm-tooltip-section">story://aaa</div>
+        </div>
         <ul class="cm-tooltip cm-tooltip-lint">${tooltip_items}</ul>
       </div>
     </div>`
-    return ['.editor-issues', '.cm-tooltip-hover', '.cm-tooltip.cm-tooltip-lint'].map((selector) => {
+    const surfaces = ['.editor-issues', '.cm-tooltip-hover', '.cm-tooltip.cm-tooltip-lint'].map((selector) => {
       const container = document.querySelector(selector)!
       const shell = window.getComputedStyle(container)
       const row = window.getComputedStyle(container.querySelector('.editor-diagnostic-row')!)
@@ -81,17 +84,19 @@ async function read_diagnostic_styles(css: string, dark: boolean) {
         source_font: window.getComputedStyle(container.querySelector('.editor-diagnostic-source')!).fontFamily,
       }
     })
+    const reference_color = window.getComputedStyle(document.querySelector('.cm-reference-path')!).color
+    return { surfaces, reference_color }
   }
   finally {
     await window.happyDOM.close()
   }
 }
 
-it('matches the diagnostic list and both CodeMirror tooltips in light and dark mode', async () => {
-  const filename = fileURLToPath(new URL('../../app/components/MyContent/Markdown/Editor.vue', import.meta.url))
+it('matches diagnostics and reference hover text in light and dark mode', async () => {
+  const filename = fileURLToPath(new URL('../../app/components/MyContent/Stml/Editor.vue', import.meta.url))
   const source = await readFile(filename, 'utf8')
   const { descriptor } = parse(source, { filename })
-  const style = descriptor.styles.find(style => style.scoped)!
+  const style = descriptor.styles.find(style => style.scoped && style.content.includes('.editor-issues'))!
   // Nuxt runs Tailwind before Vue adds the scope attribute to selectors.
   const compiled = await compileStyleAsync({
     filename,
@@ -103,11 +108,13 @@ it('matches the diagnostic list and both CodeMirror tooltips in light and dark m
   expect(compiled.errors).toEqual([])
 
   const [light, dark] = await Promise.all([false, true].map(mode => read_diagnostic_styles(compiled.code, mode)))
-  for (const [theme, [list, text_hover, gutter_hover]] of [['light', light], ['dark', dark]] as const) {
+  for (const [theme, { surfaces, reference_color }] of [['light', light], ['dark', dark]] as const) {
+    const [list, text_hover, gutter_hover] = surfaces
     expect(text_hover, `${theme} text hover`).toEqual(list)
     expect(gutter_hover, `${theme} gutter hover`).toEqual(list)
 
     const { surface, text, codes } = list!
+    expect(reference_color, `${theme} reference path`).toBe(text.color)
     const base = rgb(surface.color)
     expect(base.opacity, `${theme} panel surface opacity`).toBe(1)
     // Include the rendered gradient stops over the base, even when all three surfaces match.

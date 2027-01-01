@@ -3,16 +3,98 @@ import { expect } from '@playwright/test'
 import { settings } from '@shared/settings'
 import sharp from 'sharp'
 import { login, logout, ready, test } from '../support/e2e-browser'
+import { answer_sample, publish_sample } from '../support/policies'
+
+test('registration before publication shows the status while retrying', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/')
+  await ready(page)
+  await page.getByRole('button', { name: '登录 / 注册', exact: true }).click()
+  const content = page.locator('.p-dialog-content')
+  const scroll = await content.evaluateHandle((panel) => {
+    let overflow = 0
+    let detail = ''
+    let frame: number
+    function measure() {
+      const extra = panel.scrollHeight - panel.clientHeight
+      if (extra > overflow) {
+        overflow = extra
+        detail = `${panel.clientHeight} → ${panel.scrollHeight}, ${panel.textContent}`
+      }
+      frame = requestAnimationFrame(measure)
+    }
+    measure()
+    return () => {
+      cancelAnimationFrame(frame)
+      return { overflow, detail }
+    }
+  })
+  await page.getByRole('button', { name: '手机验证码登录', exact: true }).click()
+  await expect(page.locator('#login-phone-form')).toHaveCSS('opacity', '1')
+  await page.getByRole('button', { name: '密码登录', exact: true }).click()
+  await expect(page.locator('#login-password-form')).toHaveCSS('opacity', '1')
+  await page.getByRole('tab', { name: '注册', exact: true }).click()
+  const status = content.getByRole('status')
+  const closed = status.locator('p')
+  await expect(closed).toHaveText(/\S/)
+  const message = await closed.textContent() ?? ''
+  const pending = Promise.withResolvers<void>()
+  await page.route('**/api/trpc/policies.getPublic*', async (route) => {
+    await pending.promise
+    await route.continue()
+  }, { times: 1 })
+  const retry = status.getByRole('button')
+  try {
+    await retry.click()
+    await expect(retry).toBeDisabled()
+    await page.getByRole('tab', { name: '登录', exact: true }).click()
+    await page.getByRole('tab', { name: '注册', exact: true }).click()
+    await expect(retry).toBeDisabled()
+    await expect(closed).toHaveText(message)
+    await page.screenshot({ path: test.info().outputPath('retrying.png'), animations: 'disabled' })
+  }
+  finally {
+    pending.resolve()
+  }
+  await expect(closed).toHaveText(message)
+  await expect(retry).toBeEnabled()
+  await page.screenshot({ path: test.info().outputPath('closed.png'), animations: 'disabled' })
+  const { overflow, detail } = await scroll.evaluate(stop => stop())
+  expect(overflow, detail).toBeLessThanOrEqual(1)
+})
 
 test('account lifecycle: registration, birthday, avatar, password and logout', async ({ page, browser }) => {
   test.setTimeout(240_000)
+  await login(page)
+  await page.goto('/legal')
+  await ready(page)
+  await expect(page.getByRole('heading', { name: '协议与政策', exact: true })).toBeVisible()
+  await publish_sample(page, 'terms', '测试用户协议')
+  await answer_sample(page, 'terms')
+  await page.goto('/legal/terms')
+  await ready(page)
+  await expect(page.locator('.breadcrumb-row')).toContainText('用户协议')
+  await page.locator('main a[href="/legal/terms/1"]').click()
+  await expect(page.locator('.story-body')).toContainText('隔离测试正文')
+  await logout(page)
   const username = `e2e${randomUUID().slice(0, 8)}`
   const phone = `18${randomInt(1_000_000_000).toString().padStart(9, '0')}`
   await page.goto('/')
   await ready(page)
+  await page.setViewportSize({ width: 360, height: 780 })
   await page.getByRole('button', { name: '登录 / 注册', exact: true }).click()
   await page.getByRole('tab', { name: '注册', exact: true }).click()
   const form = page.locator('#register-form')
+  await expect(form).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('link', { name: /用户协议/ })).toHaveAttribute('href', '/legal/terms/1')
+  await page.screenshot({ path: test.info().outputPath('register.png'), animations: 'disabled' })
+  await expect(form.locator('input[name="confirm_password"]')).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 360, height: 560 })
+  const confirm = form.locator('input[name="confirm_password"]')
+  await expect(confirm).not.toBeInViewport()
+  await confirm.scrollIntoViewIfNeeded()
+  await expect(confirm).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1280, height: 800 })
   await form.locator('input[name="username"]').fill(username)
   await form.locator('input[name="phone"]').fill(phone)
   await form.locator('input[name="password"]').fill('E2eRegister!842')
@@ -23,10 +105,10 @@ test('account lifecycle: registration, birthday, avatar, password and logout', a
   expect((await sent).ok()).toBe(true)
   await expect(form.getByRole('button')).toBeDisabled()
   await form.locator('input[autocomplete="one-time-code"]').fill('000000')
-  await page.getByRole('button', { name: '立即注册', exact: true }).click()
+  await page.getByRole('button', { name: '同意并注册', exact: true }).click()
   await expect(page.getByText('验证码不正确或已过期', { exact: true })).toBeVisible()
   await form.locator('input[autocomplete="one-time-code"]').fill('123456')
-  await page.getByRole('button', { name: '立即注册', exact: true }).click()
+  await page.getByRole('button', { name: '同意并注册', exact: true }).click()
   await expect(page.getByRole('button', { name: `用户菜单：${username}`, exact: true })).toBeVisible()
   await page.reload()
   await ready(page)

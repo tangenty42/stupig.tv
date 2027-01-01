@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { addAbortSignal, Readable } from 'node:stream'
 import {
   AbortMultipartUploadCommand,
@@ -8,7 +7,6 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
-  ListMultipartUploadsCommand,
   ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
@@ -22,19 +20,6 @@ import { ApiError } from '@server/errors/ApiError'
 import { error_fields, log_error } from '@server/lib/log'
 
 const config = runtime_config()
-
-interface StoredObject {
-  key: string
-  size: number
-  etag: string | null
-  last_modified: Date | null
-}
-
-export interface MultipartUpload {
-  key: string
-  upload_id: string
-  initiated: Date | null
-}
 
 export type StorageBucket = 'public' | 'private'
 const clients = new Map<StorageBucket, S3Client>()
@@ -198,60 +183,6 @@ export async function head_object(bucket: StorageBucket, key: string, signal?: A
   }
 }
 
-export async function list_objects(bucket: StorageBucket, prefix = '') {
-  const objects: StoredObject[] = []
-  let continuation_token: string | undefined
-  do {
-    const page = await get_client(bucket).send(new ListObjectsV2Command({
-      Bucket: storage_bucket_name(bucket),
-      Prefix: prefix,
-      ContinuationToken: continuation_token,
-    }))
-    for (const object of page.Contents ?? []) {
-      if (object.Key) {
-        objects.push({
-          key: object.Key,
-          size: Number(object.Size ?? 0),
-          etag: strip_etag(object.ETag),
-          last_modified: object.LastModified ?? null,
-        })
-      }
-    }
-    continuation_token = page.IsTruncated ? page.NextContinuationToken : undefined
-  } while (continuation_token)
-  return objects
-}
-
-export async function list_multipart_uploads(bucket: StorageBucket, prefix = '') {
-  const uploads: MultipartUpload[] = []
-  let key_marker: string | undefined
-  let upload_id_marker: string | undefined
-
-  do {
-    const page = await get_client(bucket).send(new ListMultipartUploadsCommand({
-      Bucket: storage_bucket_name(bucket),
-      Prefix: prefix,
-      KeyMarker: key_marker,
-      UploadIdMarker: upload_id_marker,
-    }))
-
-    for (const upload of page.Uploads ?? []) {
-      if (upload.Key && upload.UploadId) {
-        uploads.push({
-          key: upload.Key,
-          upload_id: upload.UploadId,
-          initiated: upload.Initiated ?? null,
-        })
-      }
-    }
-
-    key_marker = page.IsTruncated ? page.NextKeyMarker : undefined
-    upload_id_marker = page.IsTruncated ? page.NextUploadIdMarker : undefined
-  } while (key_marker || upload_id_marker)
-
-  return uploads
-}
-
 export async function abort_multipart_upload(bucket: StorageBucket, key: string, upload_id: string) {
   await get_client(bucket).send(new AbortMultipartUploadCommand({
     Bucket: storage_bucket_name(bucket),
@@ -344,26 +275,6 @@ export async function upload_part(bucket: StorageBucket, key: string, upload_id:
   if (! etag)
     throw new Error('Migration part returned no ETag')
   return { part_number, etag, size: body.length }
-}
-
-/** Hash a full object without materializing it in memory, pinned to its ETag. */
-export async function object_sha256(bucket: StorageBucket, key: string, etag: string, signal?: AbortSignal) {
-  const result = await get_client(bucket).send(new GetObjectCommand({
-    Bucket: storage_bucket_name(bucket), Key: key, IfMatch: `"${etag}"`,
-  }), { abortSignal: signal })
-  if (! (result.Body instanceof Readable))
-    throw new Error('Storage returned no readable object stream')
-  if (signal)
-    addAbortSignal(signal, result.Body)
-  const hash = createHash('sha256')
-  let size = 0
-  for await (const chunk of result.Body) {
-    hash.update(chunk)
-    size += chunk.length
-  }
-  if (size !== Number(result.ContentLength))
-    throw new Error('Storage returned a truncated object stream')
-  return { sha256: hash.digest('hex'), size }
 }
 
 /** Signs a single part's PUT (the client uploads bytes straight to the object store). */

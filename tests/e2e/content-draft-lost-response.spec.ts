@@ -13,7 +13,7 @@ test('reconciles an actually committed save whose response was lost before sendi
   })
   await page.route('**/api/trpc/**commandDraft**', async (route) => {
     const input = route.request().postDataJSON()
-    if (input.markdown?.includes('lost response text')) {
+    if (input.source?.includes('lost response text')) {
       attempts.push({ seq: input.seq, hash: createHash('sha256').update(route.request().postData()!).digest('hex') })
       if (attempts.length === 1) {
         const response = await route.fetch()
@@ -33,12 +33,12 @@ test('reconciles an actually committed save whose response was lost before sendi
   try {
     await expect.poll(() => attempts.length).toBe(2)
     await expect(editor).not.toBeEditable()
-    await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('lost response text')
+    await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.source).toContain('lost response text')
   }
   finally { release_replay() }
   await expect(editor).toBeEditable({ timeout: 20000 })
   expect(attempts.length).toBeGreaterThanOrEqual(2)
   expect(attempts[1]).toEqual(attempts[0])
   await editor.fill(html_document(story.title, '<p>newer acknowledged text</p>'))
-  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.markdown).toContain('newer acknowledged text')
+  await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', { story_id: Number(story.id) })).snapshot!.source).toContain('newer acknowledged text')
 })

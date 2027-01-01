@@ -1,9 +1,180 @@
 import type { ContentStoryBody } from '@shared/types/content'
+import { readFile } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 import sharp from 'sharp'
 import { content_query, create_story, draft_timeout, html_document, login, ready, test } from '../support/e2e-browser'
 
 type CoverDecodeWindow = Window & { __COVER_DECODE__?: { native_ready: boolean, completed: boolean, release: () => void } }
+
+test('each column keeps equal rating insets at its own first and last card', async ({ page }) => {
+  await page.goto('/stml-layout?ratings=1')
+  await ready(page)
+  const columns = page.locator('[data-story-list] > div')
+  await expect(columns.locator('.story-card')).toHaveCount(11)
+  for (let rank = 1; rank <= 5; rank ++) {
+    const source = await readFile(`public/imgs/ratings/${6 - rank}.svg`, 'utf8')
+    const view_box = source.match(/viewBox="([^"]+)"/)![1]!
+    const [, , width, height] = view_box.split(' ').map(Number)
+    const mark = columns.locator(`[data-rating="${rank}"] .story-watermark-image`).first()
+    const mask = await mark.locator('.story-watermark-mask').evaluate(node => getComputedStyle(node).maskImage)
+    const url = mask.match(/^url\("([^"]+)"\)$/)![1]!
+    expect(new URL(url).pathname).toBe(`/imgs/ratings/${6 - rank}.svg`)
+    const response = await page.request.get(url)
+    expect(response.ok()).toBe(true)
+    expect(await response.text()).toContain(`viewBox="${view_box}"`)
+    await expect.poll(() => mark.evaluate((node) => {
+      const rect = node.getBoundingClientRect()
+      return rect.width / rect.height
+    })).toBeCloseTo(width! / height!, 2)
+  }
+  for (const width of [1100, 375]) {
+    await page.setViewportSize({ width, height: 720 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(columns).toHaveCount(width === 1100 ? 2 : 1)
+    for (const edge of ['top', 'bottom'] as const) {
+      if (edge === 'bottom')
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      for (const column of await columns.all()) {
+        const marks = column.locator('.story-watermark-image')
+        const mark = edge === 'top' ? marks.first() : marks.last()
+        await expect(mark).toHaveCSS('filter', 'blur(0px)')
+        await expect(edge === 'top' ? marks.last() : marks.first()).toHaveCSS('opacity', '0')
+        await expect.poll(() => mark.evaluate((node, side) => {
+          const card = node.closest('.story-card')!.getBoundingClientRect()
+          const rect = node.getBoundingClientRect()
+          return [Math.round(Math.abs(rect[side] - card[side])), Math.round(card.right - rect.right)]
+        }, edge)).toEqual([14, 14])
+      }
+    }
+  }
+})
+
+test('column ratings rise through the gutter and hand off at the same screen height', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 })
+  await page.goto('/stml-layout?ratings=1&tail=1')
+  await ready(page)
+  const columns = page.locator('[data-story-list] > div')
+  await expect(columns).toHaveCount(2)
+  for (const column of await columns.all()) {
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const cards = column.locator('.story-card')
+    const active = column.locator('.story-watermark[data-visible]')
+    const top = await cards.first().evaluate(node => node.getBoundingClientRect().top)
+    const entry = Math.min(top, 360)
+    for (const index of [0, 1, 2]) {
+      const card = cards.nth(index)
+      const mark = card.locator('.story-watermark-image')
+      const y = () => mark.evaluate(node => node.getBoundingClientRect().top)
+      const start = await card.evaluate(node => node.getBoundingClientRect().top + scrollY) - entry
+      const end = await cards.nth(index + 1).evaluate(node => node.getBoundingClientRect().top + scrollY) - entry
+      await page.evaluate(offset => window.scrollTo(0, offset), start)
+      await expect.poll(y).toBeCloseTo(entry + 14, 0)
+      await expect(card.locator('[data-visible].story-watermark')).toHaveCount(1)
+      await page.evaluate(offset => window.scrollTo(0, offset), Math.floor((start + end) / 2))
+      await expect.poll(y).toBeLessThan(entry)
+      const middle = await y()
+      await page.evaluate(offset => window.scrollTo(0, offset), end - 1)
+      await expect.poll(y).toBeLessThan(middle)
+      await expect(active).toHaveCount(1)
+      await expect(card.locator('[data-visible].story-watermark')).toHaveCount(1)
+      await expect.poll(() => mark.evaluate(node => node.closest('.story-card')!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom)).toBeLessThan(15)
+      await page.evaluate(offset => window.scrollTo(0, offset), end)
+      await expect(cards.nth(index + 1).locator('[data-visible].story-watermark')).toHaveCount(1)
+      await expect(active).toHaveCount(1)
+    }
+  }
+})
+
+test('embedded ratings stay between the brand and caption and stick during reverse scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 })
+  await page.goto('/stml-layout?embeddedRatings=1')
+  await ready(page)
+  const cards = page.locator('.story-body .story-card')
+  await expect(cards).toHaveCount(2)
+  for (const card of await cards.all()) {
+    const mark = card.locator('.story-watermark-image')
+    const summary = card.locator('.story-card-summary')
+    const { y, height } = await summary.evaluate((node) => {
+      const bounds = node.getBoundingClientRect()
+      return { y: bounds.top + scrollY, height: bounds.height }
+    })
+    await page.evaluate(offset => window.scrollTo(0, offset), y - 350)
+    await expect(mark).toHaveCSS('position', 'sticky')
+    await expect(mark).toHaveCSS('filter', 'blur(0px)')
+    await expect.poll(() => mark.evaluate(node => node.getBoundingClientRect().top - node.closest('.story-card')!.querySelector('.card-brand')!.getBoundingClientRect().bottom)).toBeCloseTo(14, 0)
+    for (const delta of [0, 9, - 8, 0]) {
+      await page.evaluate(offset => window.scrollTo(0, offset), y + height / 2 - 360 + delta)
+      await expect.poll(() => mark.evaluate((node) => {
+        const rect = node.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      })).toBeCloseTo(360, 0)
+    }
+    await page.evaluate(offset => window.scrollTo(0, offset), y + height - 370)
+    await expect.poll(() => mark.evaluate(node => node.closest('.story-card-summary')!.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom)).toBeCloseTo(14, 0)
+  }
+})
+
+test('a single rating moves up on scroll and follows the last edge before leaving the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 })
+  await page.goto('/stml-layout?loading=1')
+  await ready(page)
+  const card = page.getByTestId('loading-list').locator('.story-card')
+  const mark = card.locator('.story-watermark-image')
+  const mask = mark.locator('.story-watermark-mask')
+  await expect(mask).toHaveCSS('mask-image', /\/imgs\/ratings\/3\.svg"\)$/)
+  await expect(mask).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(mask).toHaveCSS('pointer-events', 'none')
+  await expect(mark).toHaveCSS('filter', 'blur(0px)')
+  await expect(mark).toHaveCSS('transition-property', 'opacity, filter')
+  await expect(mark).not.toHaveCSS('transition-duration', '0s')
+  const top = await card.evaluate(node => node.getBoundingClientRect().top)
+  await expect.poll(() => mark.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(top + 14, 0)
+  await expect(mark).toHaveCSS('position', 'sticky')
+  await page.evaluate(() => window.scrollTo(0, 100))
+  await expect.poll(() => mark.evaluate(node => node.getBoundingClientRect().top)).toBeLessThan(top + 14)
+  await card.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().bottom - 150))
+  await expect.poll(() => mark.evaluate(node => node.getBoundingClientRect().bottom)).toBeCloseTo(136, 0)
+  await card.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().bottom + 10))
+  await expect(mark).toHaveCSS('opacity', '0')
+  await expect(mark).toHaveCSS('filter', 'blur(10px)')
+  await page.setViewportSize({ width: 375, height: 620 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(mark).toHaveCSS('transition-duration', '0s')
+  await expect(mark).toHaveCSS('filter', 'blur(0px)')
+  await expect.poll(() => mark.evaluate(node => node.getBoundingClientRect().top - node.closest('.story-card')!.getBoundingClientRect().top)).toBeCloseTo(14, 0)
+})
+
+test('calendar titles, square underlines and continuation arrows share the event color', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 1200 })
+  await page.goto('/stml-layout?calendar=1')
+  await ready(page)
+  const calendars = page.locator('section.p-4 > div').filter({ has: page.locator('a[href="/story/1"]') })
+  await expect(calendars).toHaveCount(2)
+  const events = (id: number, detail = false) => calendars.nth(Number(detail)).locator(`a[href="/story/${id}"]`)
+  const color = (id: number, detail = false) => events(id, detail).first().evaluate(node => getComputedStyle(node).color)
+  const active = events(1, true).first()
+  await expect(active).toHaveCSS('color', await color(1))
+  const line = active.locator('.continues-left')
+  await expect(line).toHaveCSS('background-color', await color(1))
+  await expect(line).toHaveCSS('border-radius', '0px')
+  await expect(line).toHaveCSS('height', '2px')
+  const arrow = () => line.evaluate(node => getComputedStyle(node, '::before').bottom)
+  expect(await arrow()).toBe('-4px')
+  await active.hover()
+  await expect(line).toHaveCSS('height', '4px')
+  expect(await arrow()).toBe('-4px')
+  const muted = await color(3, true)
+  const regular = await color(2)
+  expect(muted).not.toBe(regular)
+  const others = events(2, true)
+  await expect(others.first()).toHaveCSS('color', muted)
+  await others.first().hover()
+  await expect(others.last()).toHaveCSS('color', regular)
+  await expect(others.last().locator('.continues-left')).toHaveCSS('background-color', regular)
+  await page.mouse.move(0, 0)
+  await expect(others.last()).toHaveCSS('color', muted)
+})
 
 test('a direct list cover waits for decoding and paints blended pixels through its reveal', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -23,22 +194,39 @@ test('a direct list cover waits for decoding and paints blended pixels through i
     }
   })
   const cover = Promise.withResolvers<void>()
-  const png = await sharp({ create: { width: 800, height: 320, channels: 3, background: '#165bc4' } }).png().toBuffer()
+  const png = await sharp({ create: { width: 320, height: 800, channels: 3, background: '#165bc4' } }).png().toBuffer()
   await page.route('**/api/e2e-css-image?name=lqip-cover', async (route) => {
     await cover.promise
     await route.fulfill({ contentType: 'image/png', body: png })
   })
   try {
-    await page.goto('/markdown-layout?loading=1')
+    await page.goto('/stml-layout?loading=1', { waitUntil: 'domcontentloaded' })
     await ready(page)
     const cover_slot = page.locator('.story-card-cover')
     const frame = cover_slot.locator('.img-frame')
     const image = frame.locator('img')
-    const layer = frame.locator('.image-lqip')
-    await expect(cover_slot).not.toHaveCSS('border-top-left-radius', '0px')
-    await expect(cover_slot).not.toHaveCSS('border-top-right-radius', '0px')
+    const card = page.locator('a.story-card').filter({ has: cover_slot })
+    await expect(card).toHaveCSS('overflow', 'clip')
+    await expect(card).not.toHaveCSS('border-top-left-radius', '0px')
+    await expect(card).not.toHaveCSS('border-top-right-radius', '0px')
     await expect(cover_slot).toHaveCSS('border-bottom-left-radius', '0px')
     await expect(cover_slot).toHaveCSS('border-bottom-right-radius', '0px')
+    await expect(frame).toHaveAttribute('data-image-slow', '')
+    await expect(frame).toHaveCSS('height', '256px')
+    await expect(card.locator('button')).toHaveCount(0)
+    await expect(card.locator('.story-card-date + .story-views')).toHaveText('浏览量17')
+    await expect(frame).toHaveCSS('mask-image', /linear-gradient.*data:image\/svg/)
+    const aligned = () => card.evaluate((root) => {
+      const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+      const center = (rect: DOMRect) => rect.left + rect.width / 2
+      const title = box('.story-card-title')
+      const badge = box('.badge')
+      const date = box('.story-card-date')
+      return badge.top < box('.story-card-cover').bottom && badge.bottom < title.top
+        && title.bottom < date.top && date.bottom < box('.story-card-desc').top
+        && Math.abs(center(title) - center(root.getBoundingClientRect())) < 1
+    })
+    await expect.poll(aligned).toBe(true)
     cover.resolve()
     await page.waitForFunction(() => (window as CoverDecodeWindow).__COVER_DECODE__?.native_ready)
     const pending = await frame.evaluate(async (element) => {
@@ -57,22 +245,12 @@ test('a direct list cover waits for decoding and paints blended pixels through i
     expect(await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.completed)).toBe(false)
     const pixel = async () => [... await sharp(await frame.screenshot({ animations: 'allow' }))
       .extract({ left: 48, top: 48, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]
-    const opaque = await pixel()
-
-    await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.release())
-    await expect(image).toHaveCSS('opacity', '1')
-    await expect(layer).toHaveCSS('opacity', '1')
-    await expect(frame).toHaveAttribute('aria-busy', 'true')
-    expect(await pixel()).toEqual(opaque)
     await frame.evaluate((element) => {
       const layer = element.querySelector('.image-lqip')!
-      const breathing = layer.getAnimations({ subtree: true }).find(animation => animation instanceof CSSAnimation && animation.animationName === 'image-placeholder-breathe')!
       const observer = new MutationObserver(() => {
         if (! element.hasAttribute('data-image-loaded'))
           return
         observer.disconnect()
-        // This fixture played the breathing animation through WAAPI, overriding the CSS pause.
-        breathing.pause()
         void getComputedStyle(layer).opacity
         for (const animation of element.getAnimations({ subtree: true })) {
           if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity') {
@@ -83,12 +261,14 @@ test('a direct list cover waits for decoding and paints blended pixels through i
         element.setAttribute('data-test-fade-paused', '')
       })
       observer.observe(element, { attributes: true, attributeFilter: ['data-image-loaded'] })
-      breathing.currentTime = 2180
-      breathing.play()
     })
+    await page.evaluate(() => (window as CoverDecodeWindow).__COVER_DECODE__?.release())
     await expect(frame).toHaveAttribute('data-test-fade-paused', '')
+    await expect(image).toHaveCSS('opacity', '1')
+    await expect(image).toHaveCSS('object-fit', 'cover')
+    await expect(image).toHaveCSS('height', '256px')
     const pixels: number[][] = []
-    for (const time of [0, 700, 1400]) {
+    for (const time of [0, 225, 450]) {
       await frame.evaluate((element, time) => {
         for (const animation of element.getAnimations({ subtree: true })) {
           if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity')
@@ -123,10 +303,19 @@ test('SSR list cover hydration preserves the image, LQIP layer and active breath
     await route.continue()
   })
   try {
-    await page.goto('/markdown-layout?loading=1', { waitUntil: 'commit' })
+    await page.goto('/stml-layout?loading=1', { waitUntil: 'commit' })
     const frame = page.locator('.story-card-cover .img-frame')
     await expect(frame).toHaveAttribute('aria-busy', 'true')
+    await expect(frame.locator('img')).toHaveAttribute('loading', 'eager')
+    await expect(frame.locator('img')).toHaveAttribute('fetchpriority', 'high')
+    const list_width = await page.getByTestId('loading-list').evaluate(node => node.clientWidth)
+    const card_width = () => frame.evaluate(node => node.getBoundingClientRect().width)
+    await expect.poll(card_width).toBe((list_width - 16) / 2)
     await expect(frame.locator('.image-lqip')).toHaveCount(1)
+    await expect(frame.locator('.image-loading-mask')).toHaveCSS('visibility', 'hidden')
+    await expect(frame.locator('img')).toHaveCSS('opacity', '1')
+    await expect(frame.locator('img')).toHaveCSS('z-index', '1')
+    await expect(frame.locator('.image-lqip')).toHaveCSS('z-index', '0')
     await expect.poll(() => frame.evaluate(element => getComputedStyle(element.querySelector('.image-lqip')!, '::before').animationName)).toBe('image-placeholder-breathe')
     const ssr = await frame.evaluateHandle((element) => {
       const image = element.querySelector('img')!
@@ -137,6 +326,7 @@ test('SSR list cover hydration preserves the image, LQIP layer and active breath
     try {
       scripts.resolve()
       await ready(page)
+      await expect.poll(card_width).toBe((list_width - 16) / 2)
       const hydrated = await ssr.evaluate((before) => {
         const current = document.querySelector('.story-card-cover .img-frame')!
         const layer = current.querySelector('.image-lqip')!
@@ -188,10 +378,10 @@ test('the rated story banner stays full width from SSR through hydration and lat
     await route.fulfill({ response: await page.request.get('/api/e2e-css-image') })
   })
   try {
-    await page.goto(`/content/${id}`, { waitUntil: 'commit' })
+    await page.goto(`/story/${id}`, { waitUntil: 'commit' })
     const band = page.locator('.story-header-band')
     await expect(band.getByRole('heading', { name: title })).toBeVisible()
-    await expect(band.locator('.story-watermark-image')).toHaveCount(0)
+    await expect(band.locator('.story-header-background, .story-watermark-tiles')).toHaveCount(0)
     const finish = await band.evaluateHandle((ssr) => {
       let failure = ''
       let frame = 0
@@ -219,11 +409,59 @@ test('the rated story banner stays full width from SSR through hydration and lat
     })
     scripts.resolve()
     await ready(page)
-    await expect(band.locator('.story-watermark-tiles')).toHaveCSS('mask-image', /url\("data:image\/svg\+xml/)
+    await expect(band.locator('.story-header-background, .story-watermark-tiles')).toHaveCount(0)
+    const mark = band.locator('.story-watermark-image')
+    await expect(mark).toHaveCSS('filter', 'blur(0px)')
+    await expect(mark.locator('.story-watermark-mask')).toHaveCSS('mask-size', 'contain')
+    const alignment = await mark.evaluate((node) => {
+      const image = node.getBoundingClientRect()
+      const row = node.parentElement!.parentElement!.getBoundingClientRect()
+      return {
+        x: image.left + image.width / 2 - row.left - row.width / 2,
+        y: image.top + image.height / 2 - row.top - row.height / 2,
+        decoration: getComputedStyle(node, '::after').content,
+      }
+    })
+    expect(alignment.x).toBeCloseTo(0, 0)
+    expect(alignment.y).toBeCloseTo(0, 0)
+    expect(alignment.decoration).toBe('none')
     const height_before_cover = await band.evaluate(element => element.getBoundingClientRect().height)
+    const button = band.locator('.story-cover-button')
+    await expect(button).not.toHaveClass(/\bp-button\b/)
+    await expect(button).toHaveCSS('overflow', 'visible')
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    const frame = button.locator('.content-cover-constrained')
+    const banner = frame.locator('img')
+    await expect(banner).toHaveCSS('object-fit', 'cover')
+    await expect(button).toHaveCSS('height', '160px')
+    await expect(frame).toHaveCSS('mask-image', /linear-gradient/)
+    const controls_masked = () => frame.evaluate((element) => {
+      const encoded = getComputedStyle(element).maskImage.match(/url\("data:image\/svg\+xml,([^"]+)"\)/)?.[1]
+      if (! encoded)
+        return false
+      const svg = decodeURIComponent(encoded)
+      const patches = Array.from(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('rect'))
+      const image = element.getBoundingClientRect()
+      const buttons = document.querySelectorAll('[aria-label="档案操作"] button')
+      const rating = document.querySelector('.story-watermark-detail .story-watermark-image')!
+      const masked = (target: Element) => {
+        const rect = target.getBoundingClientRect()
+        return patches.some(patch =>
+          Math.abs(patch.x.baseVal.value + patch.width.baseVal.value / 2 + image.left - rect.left - rect.width / 2) < 1
+          && Math.abs(patch.y.baseVal.value + patch.height.baseVal.value / 2 + image.top - rect.top - rect.height / 2) < 1)
+      }
+      return buttons.length === 2 && Array.from(buttons).every(masked)
+        && masked(rating) === rating.parentElement!.hasAttribute('data-visible')
+    })
+    await expect.poll(controls_masked).toBe(true)
+    const extent = () => banner.evaluate((image) => {
+      const rect = image.getBoundingClientRect()
+      const button = image.closest('button')!.getBoundingClientRect()
+      return { top: Math.round(Math.abs(rect.top + window.scrollY)), below: Math.round(rect.bottom - button.bottom) }
+    })
+    await expect.poll(extent).toEqual({ top: 0, below: 56 })
     cover.resolve()
-    await band.locator('.story-cover-button img').evaluate((image: HTMLImageElement) => image.decode())
-    await expect.poll(() => band.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(height_before_cover + 1)
+    await banner.evaluate((image: HTMLImageElement) => image.decode())
     await band.evaluate(async (element) => {
       // ResizeObserver and the ensuing height transition start after layout.
       await new Promise(requestAnimationFrame)
@@ -233,6 +471,20 @@ test('the rated story banner stays full width from SSR through hydration and lat
         .map(animation => animation.finished.catch(() => {})))
     })
     expect(await finish.evaluate(stop => stop())).toBe('')
+    expect(await band.evaluate(element => element.getBoundingClientRect().height)).toBeCloseTo(height_before_cover, 0)
+    await page.setViewportSize({ width: 360, height: 800 })
+    await expect(button).toHaveCSS('height', '160px')
+    await expect.poll(extent).toEqual({ top: 0, below: 56 })
+    await expect(banner).toHaveCSS('width', '360px')
+    await expect.poll(controls_masked).toBe(true)
+    await page.evaluate(() => window.scrollTo(0, 150))
+    await expect(mark).toHaveCSS('opacity', '0')
+    await expect(mark).toHaveCSS('filter', 'blur(10px)')
+    await expect.poll(controls_masked).toBe(true)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(mark).toHaveCSS('filter', 'blur(0px)')
+    await page.getByRole('button', { name: '返回', exact: true }).click({ trial: true })
+    await page.getByRole('button', { name: '编辑', exact: true }).click({ trial: true })
   }
   finally {
     scripts.resolve()

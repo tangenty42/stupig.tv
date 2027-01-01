@@ -1,5 +1,8 @@
 <template>
   <MyDialog :visible="visible" :header="failure.source === 'upload' ? '上传请求失败' : '附件操作失败'" :pending="pending" :closable="! pending" @update:visible="$emit('update:visible', $event)">
+    <p v-if="failure.source === 'operation' && operationLabel" class="break-words">
+      {{ operationLabel }}
+    </p>
     <p class="whitespace-pre-wrap break-words">
       {{ failure.message }}
     </p>
@@ -11,7 +14,7 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ visible: boolean, operationError: string, uploadError: string, pending: boolean }>()
+const props = defineProps<{ visible: boolean, operationError: string, operationLabel?: string, uploadError: string, pending: boolean }>()
 defineEmits<{ 'update:visible': [value: boolean], 'retry': [source: 'operation' | 'upload'] }>()
 const failure = ref<{ source: 'operation' | 'upload', message: string }>({ source: 'operation', message: '' })
 // Retain the explanation while retry clears the live error and awaits its receipt.

@@ -21,6 +21,10 @@
         class="content-item-icon"
       />
       <span class="content-item-title" :title="folder.path">{{ folder.name }}</span>
+      <span v-if="system_badge" :class="system_folder_badge_class">
+        <MyIcon :name="system_badge.icon" />
+        {{ system_badge.label }}
+      </span>
       <span v-if="row_pending || state.result_pending" class="ml-auto shrink-0 pl-2 text-xs text-slate-400 dark:text-slate-500">
         <MyIcon v-if="row_pending" name="lucide:loader-circle" class="animate-spin" />
         <template v-else>结果待确认</template>
@@ -83,8 +87,8 @@
 <script setup lang="ts">
 import type { AttachmentMenuItem } from '~/features/content/attachments/list-interaction'
 import type { MyContentAttachmentRow } from '~/features/content/attachments/list-model'
-import { attachment_base_name, attachment_path_is_private } from '@shared/content-markdown'
-import { attachment_item_presentation, folder_item_presentation, unused_attachment_class, unused_attachment_icon } from '~/features/content/attachments/presentation'
+import { attachment_base_name, attachment_path_is_private } from '@shared/content/attachment-path'
+import { attachment_item_presentation, folder_item_presentation, system_folder_badge_class, system_folder_badges, unused_attachment_class, unused_attachment_icon } from '~/features/content/attachments/presentation'
 import { format_bytes } from '~/utils/size'
 
 type MenuOpenEvent = Pick<MouseEvent, 'pageX' | 'pageY' | 'stopPropagation' | 'preventDefault'>
@@ -123,6 +127,7 @@ const upload_status_text = computed(() => {
   return message ? `${label}：${message}` : label
 })
 const display_name = computed(() => folder.value ? folder.value.name : props.displayPath ? file_row.value?.file_name ?? '' : attachment_base_name(file_row.value?.file_name ?? ''))
+const system_badge = computed(() => props.row.source.node?.system_folder && system_folder_badges[props.row.source.node.system_folder])
 const presentation = computed(() => folder.value ? folder_item_presentation(! folder.value.collapsed, state.value.error, folder_private.value) : attachment_item_presentation(file_row.value!, state.value.error ? 'error' : upload.value?.status))
 const rounding_class = computed(() => ({ top: 'rounded-t-sm', bottom: 'rounded-b-sm', none: 'rounded-none', both: 'rounded-sm' })[state.value.selection_edges])
 const row_classes = computed(() => folder.value
@@ -311,6 +316,10 @@ function cancel_long_press() {
 }
 
 function on_dragstart(event: DragEvent) {
+  if (! is_draggable.value) {
+    event.preventDefault()
+    return
+  }
   // The page owns the drag payload and drop handling.
   emit('dragstart', event)
 }

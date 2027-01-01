@@ -25,7 +25,7 @@ beforeEach(() => {
 
 async function fixture() {
   const bytes = await sharp({ create: { width: 32, height: 16, channels: 3, background: '#339977' } }).png().toBuffer()
-  const input = { key: 'content/att/staging/a/b', etag: 'source', version_id: 'v1', size: bytes.length, sha256: null }
+  const input = { key: 'content/att/staging/a/b', etag: 'source', version_id: 'v1', size: bytes.length }
   const objects = new Map<string, { bytes: Buffer, etag: string, version_id: string }>([[input.key, { bytes, etag: input.etag, version_id: input.version_id }]])
   const overrides = new Map<string, Record<string, string>>()
   const prefix = `content/att/images/${'a'.repeat(32)}/${'b'.repeat(32)}`
@@ -87,7 +87,7 @@ async function fixture() {
 it('persists WebP/JPEG in OSS and only reads bounded info JSON plus the small LQIP', async () => {
   const f = await fixture()
   const result = await f.run()
-  expect(result).toMatchObject({ width: 32, height: 16, display: { key: `${f.request.prefix}.webp`, sha256: null }, fallback: { key: `${f.request.prefix}.jpg`, sha256: null } })
+  expect(result).toMatchObject({ width: 32, height: 16, display: { key: `${f.request.prefix}.webp` }, fallback: { key: `${f.request.prefix}.jpg` } })
   expect(cloud.processObjectSave.mock.calls).toEqual([
     [f.request.input.key, result.display.key, 'image/auto-orient,0/format,webp/quality,Q_100', config.bucket],
     [result.display.key, result.fallback.key, 'image/format,jpg/quality,Q_85', config.bucket],
@@ -343,7 +343,7 @@ it.each(['thrown', 'resolved'])('controls %s persistence permission errors', asy
 it('archives by a conditional private native copy without application image reads', async () => {
   const f = await fixture()
   const result = await f.archive()
-  expect(result).toMatchObject({ key: f.original, size: f.request.input.size, version_id: f.original, sha256: null })
+  expect(result).toMatchObject({ key: f.original, size: f.request.input.size, version_id: f.original })
   expect(cloud.copy).toHaveBeenCalledWith(f.original, f.request.input.key, { headers: expect.objectContaining({ 'x-oss-copy-source-if-match': '"source"', 'x-oss-object-acl': 'private', 'Cache-Control': 'private, no-store' }) })
   expect(f.storage.get_object_stream).not.toHaveBeenCalled()
   expect(cloud.getStream).not.toHaveBeenCalled()

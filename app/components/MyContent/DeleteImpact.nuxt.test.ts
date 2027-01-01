@@ -1,4 +1,5 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { find_draft_attachment_delete_references } from '@shared/content/references/delete-impact'
 import { afterEach, expect, it } from 'vitest'
 import DeleteImpact from './DeleteImpact.vue'
 
@@ -17,7 +18,7 @@ async function open() {
 it('shows both reference sources and confirms when impact is available', async () => {
   const wrapper = await open()
   expect(wrapper.text()).toContain('尚未删除，请核对受影响的引用：')
-  await wrapper.setProps({ impact: { targets: [{ path: 'docs/a', kind: 'file' }], sources: [{ story_id: 1, title: '档案甲', references: [{ target: 'docs/a', line: 4, effect: 'missing' }] }], cloud_draft_references: true }, draft: [{ target: 'docs', line: 7, effect: 'contents' }] })
+  await wrapper.setProps({ impact: { targets: [{ path: 'docs/a', kind: 'file' }], sources: [{ story_id: 1, title: '档案甲', references: [{ target: 'docs/a', line: 4, context: 'directory', effect: 'missing' }] }], cloud_draft_references: true }, draft: [{ target: 'docs', line: 7, context: 'directory', effect: 'contents' }] })
   expect(wrapper.get('[data-header]').attributes('data-header')).toBe('空城计？')
   // Attachment deletes check one story only, so its title is omitted.
   expect(wrapper.get('section[aria-label="正文引用"]').text()).toContain('第 4 行')
@@ -43,18 +44,18 @@ it('shows both reference sources and confirms when impact is available', async (
   expect(wrapper.emitted('confirm')).toHaveLength(1)
 })
 
-it('lists each referencing story with its lines and cover when deleting a story', async () => {
+it('lists each referencing story with its lines when deleting a story', async () => {
   const wrapper = await open()
   await wrapper.setProps({ impact: { targets: [{ path: '甲', kind: 'story' }], sources: [
-    { story_id: 2, title: '档案乙', references: [{ target: '甲', line: 30, effect: 'missing' }, { target: '甲', line: 12, effect: 'missing' }, { target: '甲', line: 0, effect: 'missing' }] },
-    { story_id: 3, title: '档案丙', references: [{ target: '甲', line: 5, effect: 'missing' }, { target: '甲', line: 5, effect: 'missing' }] },
+    { story_id: 2, title: '档案乙', references: [{ target: '甲', line: 30, context: 'link', effect: 'missing' }, { target: '甲', line: 12, context: 'link', effect: 'missing' }] },
+    { story_id: 3, title: '档案丙', references: [{ target: '甲', line: 5, context: 'link', effect: 'missing' }, { target: '甲', line: 5, context: 'link', effect: 'missing' }] },
   ] } })
   const items = wrapper.findAll('li')
   expect(items.map(item => item.get('a').text())).toEqual(['档案乙', '档案丙'])
-  expect(items[0]!.get('span.text-xs').text()).toBe('第 12 行等、封面')
+  expect(items[0]!.get('span.text-xs').text()).toBe('第 12 行等')
   expect(items[1]!.get('span.text-xs').text()).toBe('第 5 行')
   const link = items[0]!.get('a.link')
-  expect(link.attributes('href')).toBe('/content/2')
+  expect(link.attributes('href')).toBe('/story/2')
   expect(link.attributes('target')).toBe('_blank')
   expect(link.findAll('[data-icon]').map(icon => icon.attributes('data-icon'))).toEqual(['lucide:book-open'])
 })
@@ -74,7 +75,7 @@ it('shows an inline warning for an empty result and lists any local draft refere
   expect(wrapper.find('section').exists()).toBe(false)
   expect(wrapper.get('p.text-sm').text()).toBe('未发现相关引用，但也请三思而后行！')
   expect(wrapper.find('[data-icon="lucide:circle-check"]').exists()).toBe(false)
-  await wrapper.setProps({ draft: [{ target: 'a', line: 1, effect: 'missing' }] })
+  await wrapper.setProps({ draft: [{ target: 'a', line: 1, context: 'directory', effect: 'missing' }] })
   expect(wrapper.get('p.text-sm').text()).toBe('尚未删除，请核对受影响的引用：')
   expect(wrapper.get('section[aria-label="草稿引用"]').text()).toContain('第 1 行')
   expect(wrapper.find('section[aria-label="正文引用"]').exists()).toBe(false)
@@ -86,4 +87,17 @@ it('labels a finished check as a snapshot taken when the dialog opened', async (
   expect(notice().exists()).toBe(false)
   await wrapper.setProps({ impact: { targets: [], sources: [] } })
   expect(notice().text()).toContain('打开此框时')
+})
+
+it('distinguishes indexed and unsaved covers from body lines, keeping the actual YAML line', async () => {
+  const wrapper = await open()
+  const targets = [{ path: 'photo.png', kind: 'file' as const }]
+  const source = '---\ntitle: 档案\ncover: att-id://7\n---\n<image-card src="att-id://7" />'
+  const draft = find_draft_attachment_delete_references(source, targets, [{ id: 7, path: 'photo.png', kind: 'file' }], 'story')
+  expect(draft[0]).toMatchObject({ line: 3, context: 'cover' })
+  await wrapper.setProps({ impact: { targets, sources: [{ story_id: 2, title: '档案', references: draft.slice(0, 1) }] }, draft })
+  const body = wrapper.get('section[aria-label="正文引用"]').text()
+  expect(body).toContain('封面')
+  expect(body).not.toContain('第 3 行')
+  expect(wrapper.get('section[aria-label="草稿引用"]').text()).toContain('第 5 行、封面')
 })

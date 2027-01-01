@@ -7,7 +7,7 @@ it('accepts versioned privacy batches and rejects empty, oversized or obsolete s
   const targets = [{ id: 2, version: 'v1' }, { id: 3, version: 'v2' }]
   expect(workspace_command_schema.parse({ ... base, targets })).toMatchObject({ targets, private: true })
   expect(workspace_command_schema.safeParse({ ... base, targets: [] }).success).toBe(false)
-  expect(workspace_command_schema.safeParse({ ... base, targets: Array.from({ length: settings.app.content.workspace.batchLimit + 1 }).fill(targets[0]) }).success).toBe(false)
+  expect(workspace_command_schema.safeParse({ ... base, targets: Array.from({ length: settings.app.content.attachment.workspace.batchLimit + 1 }).fill(targets[0]) }).success).toBe(false)
   expect(workspace_command_schema.safeParse({ ... base, target: targets[0] }).success).toBe(false)
 })
 
@@ -40,7 +40,7 @@ describe('explicit privacy changes', () => {
 describe('workspace name resolution', () => {
   const defaults = error_policy_schema.parse({})
   it('defaults every category to rejection and never silently renames a collision', () => {
-    expect(Object.values(defaults)).toEqual(['fail', 'fail', 'fail', 'fail', 'fail', 'fail'])
+    expect(defaults).toEqual({ name_conflict: 'fail', reserved: 'fail', source_busy: 'fail', invalid_name: 'fail', other: 'fail' })
     expect(resolve_workspace_name('a.txt', false, defaults, () => 'name_conflict').issue?.code).toBe('NAME_TAKEN')
   })
   it('shares NFC and case folding without folding accents', () => {
@@ -57,6 +57,15 @@ describe('workspace name resolution', () => {
     const result = resolve_workspace_name('a?.txt', false, { ... defaults, invalid_name: 'sanitize' }, () => 'name_conflict')
     expect(result.issue?.category).toBe('name_conflict')
     expect(result.renamed[0]?.via).toBe('sanitize')
+  })
+  it('keeps the existing folder byte-for-byte while making room for a suffix', () => {
+    const limit = settings.app.content.attachment.pathMaxBytes
+    const folder = `${'a'.repeat(limit - new TextEncoder().encode('目录.GOOD/a_1.txt').length)}目录.GOOD`
+    const raw = `${folder}/abc.txt`
+    const result = resolve_workspace_name(raw, false, { ... defaults, name_conflict: 'suffix' }, path => path === raw ? 'name_conflict' : null, folder)
+    expect(result.path).toBe(`${folder}/a_1.txt`)
+    expect(result.issue).toBeNull()
+    expect(resolve_workspace_name(raw, false, defaults, () => null, 'other').issue?.code).toBe('DESTINATION_CHANGED')
   })
   it.each([['photos.good', true, 'photos_1.good'], ['secret.PNG.good', false, 'secret_1.PNG.good']])('keeps the ACL marker after numbering %s', (name, folder, expected) => {
     const result = resolve_workspace_name(name, folder, { ... defaults, name_conflict: 'suffix' }, path => path === name ? 'name_conflict' : null)

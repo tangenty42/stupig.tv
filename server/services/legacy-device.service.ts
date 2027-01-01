@@ -16,7 +16,7 @@ export async function matches_session(token: string, uuid: string) {
     SELECT 1 FROM user_login_session_tokens t
     JOIN user_login_sessions s ON s.id = t.session_id
     JOIN users u ON u.id = s.user_id
-    WHERE t.token_hash = ? AND s.user_id = ? AND BINARY s.identity_token = ?
+    WHERE t.token_hash = ? AND s.user_id = ? AND BINARY s.device_id = ?
       AND u.is_banned = 0 AND s.is_logged_out = 0
       AND t.expires_at > NOW() AND s.expires_at > NOW()
     LIMIT 1

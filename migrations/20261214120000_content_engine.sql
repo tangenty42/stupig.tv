@@ -1,0 +1,96 @@
+CREATE TABLE IF NOT EXISTS content_entries (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kind ENUM('story', 'legal') NOT NULL,
+  `key` VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  created_by BIGINT UNSIGNED NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  UNIQUE KEY content_kind_key (kind, `key`),
+  UNIQUE KEY content_kind_id (kind, id),
+  CONSTRAINT content_entry_key CHECK ((kind='story' AND `key` IS NULL) OR (kind='legal' AND `key` IS NOT NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS content_versions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  entry_id BIGINT UNSIGNED NOT NULL,
+  version INT UNSIGNED NULL,
+  draft_slot TINYINT GENERATED ALWAYS AS (IF(version IS NULL,1,NULL)) STORED,
+  base_version_id BIGINT UNSIGNED NULL,
+  restored_from BIGINT UNSIGNED NULL,
+  revision BIGINT UNSIGNED NOT NULL,
+  source MEDIUMTEXT NOT NULL,
+  source_revision BIGINT UNSIGNED NOT NULL,
+  source_hash BINARY(32) NOT NULL,
+  metadata JSON NULL,
+  title_lookup VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    GENERATED ALWAYS AS (LEFT(metadata->>'$.title',120)) VIRTUAL,
+  analysis JSON NULL,
+  ast JSON NULL,
+  ast_public JSON NULL,
+  parser_version SMALLINT UNSIGNED NOT NULL,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  published_by BIGINT UNSIGNED NULL,
+  published_at DATETIME(6) NULL,
+  effective_at DATETIME(6) NULL,
+  cancelled_by BIGINT UNSIGNED NULL,
+  cancelled_at DATETIME(6) NULL,
+  UNIQUE KEY content_version_entry_row (entry_id, id),
+  UNIQUE KEY content_version_entry_row_number (entry_id, id, version),
+  UNIQUE KEY content_version_entry_number (entry_id, version),
+  UNIQUE KEY content_version_draft (entry_id, draft_slot),
+  KEY content_version_effective (entry_id, cancelled_at, effective_at DESC, version DESC),
+  KEY content_version_title (title_lookup,entry_id,version),
+  CONSTRAINT content_version_entry FOREIGN KEY (entry_id) REFERENCES content_entries(id) ON DELETE CASCADE,
+  CONSTRAINT content_version_base FOREIGN KEY (entry_id, base_version_id) REFERENCES content_versions(entry_id,id),
+  CONSTRAINT content_version_restore FOREIGN KEY (entry_id, restored_from) REFERENCES content_versions(entry_id,id),
+  CONSTRAINT content_version_lifecycle CHECK ((version IS NULL AND published_by IS NULL AND published_at IS NULL AND effective_at IS NULL AND cancelled_by IS NULL AND cancelled_at IS NULL)
+    OR (version IS NOT NULL AND version>0 AND published_at IS NOT NULL AND effective_at IS NOT NULL AND effective_at>=published_at)),
+  CONSTRAINT content_version_cancel CHECK ((cancelled_at IS NULL AND cancelled_by IS NULL)
+    OR (cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL AND cancelled_at<effective_at)),
+  CONSTRAINT content_version_revision CHECK (revision>0 AND source_revision>0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS content_references (
+  version_id BIGINT UNSIGNED NOT NULL,
+  source_from INT UNSIGNED NOT NULL,
+  source_to INT UNSIGNED NOT NULL,
+  scheme ENUM('att','story','legal') NOT NULL,
+  destination TEXT NOT NULL,
+  target_entry_id BIGINT UNSIGNED NULL,
+  target_version_id BIGINT UNSIGNED NULL,
+  attachment_id BIGINT UNSIGNED NULL,
+  directory VARCHAR(255) NULL,
+  context ENUM('link','file','directory','media','cover') NOT NULL,
+  confidential TINYINT(1) NOT NULL,
+  PRIMARY KEY (version_id, source_from, source_to),
+  KEY content_reference_entry (target_entry_id, version_id),
+  KEY content_reference_version (target_version_id, version_id),
+  KEY content_reference_attachment (attachment_id, version_id),
+  CONSTRAINT content_reference_owner FOREIGN KEY(version_id) REFERENCES content_versions(id) ON DELETE CASCADE,
+  CONSTRAINT content_reference_range CHECK (source_to>=source_from)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS policy_version_settings (
+  version_id BIGINT UNSIGNED PRIMARY KEY,
+  version INT UNSIGNED NOT NULL,
+  policy_id BIGINT UNSIGNED NOT NULL,
+  entry_id BIGINT UNSIGNED NOT NULL,
+  confirmation_epoch INT UNSIGNED NULL,
+  answer_options JSON NOT NULL,
+  content_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  hash_version SMALLINT UNSIGNED NOT NULL,
+  legacy_signing_material JSON NULL,
+  confirmation_reason TEXT NULL,
+  published_by BIGINT UNSIGNED NOT NULL,
+  publish_id BINARY(16) NULL,
+  publish_hash BINARY(32) NULL,
+  notified_at DATETIME(6) NULL,
+  UNIQUE KEY policy_settings_owner (policy_id, version_id),
+  UNIQUE KEY policy_settings_publication (published_by, publish_id),
+  KEY policy_settings_notify (notified_at, version_id),
+  CONSTRAINT policy_settings_policy FOREIGN KEY (policy_id) REFERENCES policies(id),
+  CONSTRAINT policy_settings_version FOREIGN KEY (entry_id,version_id,version) REFERENCES content_versions(entry_id,id,version),
+  CONSTRAINT policy_settings_idempotency CHECK ((publish_id IS NULL)=(publish_hash IS NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

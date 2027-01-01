@@ -11,8 +11,8 @@
           :aria-label="can_manage ? '筛选条件或管理命令' : '筛选条件'"
           :complete-on-focus="true"
           :delay="100"
-          class="w-full"
-          input-class="!bg-transparent !border-0 !shadow-none !outline-none !font-mono !text-sm !text-slate-800 placeholder:!text-slate-400 dark:!text-slate-200 dark:placeholder:!text-slate-500"
+          class="w-full min-w-0"
+          input-class="min-w-0 !bg-transparent !border-0 !shadow-none !outline-none !font-mono !text-sm !text-slate-800 placeholder:!text-slate-400 dark:!text-slate-200 dark:placeholder:!text-slate-500"
           overlay-class="!overflow-hidden"
           fluid
           @complete="on_complete"
@@ -40,10 +40,11 @@
           severity="secondary"
           variant="text"
           class="shrink-0 !p-1 !text-slate-400 hover:!text-sky-600 dark:hover:!text-sky-400"
-          :aria-label="can_manage ? '执行筛选或命令' : '应用筛选条件'"
+          :aria-label="can_manage ? audited ? '执行筛选或命令（受审计）' : '执行筛选或命令' : '应用筛选条件'"
           @click="execute"
         >
           <MyIcon name="lucide:corner-down-left" class="text-base" />
+          <span v-if="audited" class="whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">（受审计）</span>
         </Button>
       </div>
     </div>
@@ -68,7 +69,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'execute-filter', filter: string): void
+  (e: 'execute-filter', filter: string, audited: boolean): void
   (e: 'execute-command', command: AdminCommand | ''): void
 }>()
 
@@ -105,6 +106,20 @@ onMounted(() => {
 })
 
 const cmd = ref('')
+// Only a hint for the operator. The server independently checks every compiled column.
+const parsed = computed(() => {
+  const source = cmd.value.trim()
+  if (! source || source.length > 4096)
+    return null
+  try {
+    return sql_parser.parse(`SELECT id FROM users WHERE ${source}`, { database: 'MySQL' })
+  }
+  catch {
+    return null
+  }
+})
+const uses_phone = computed(() => parsed.value?.columnList.some(column => column.toLowerCase().endsWith('::phone')) ?? false)
+const audited = computed(() => props.can_manage && uses_phone.value)
 const suggestions = ref<string[]>([])
 const invalid = ref(false)
 const error_msg = ref('')
@@ -116,7 +131,7 @@ watch(cmd, (newVal, oldVal) => {
 }, { flush: 'sync' })
 
 const all_suggestions = computed(() => [
-  ... ADMIN_FILTER_FIELDS,
+  ... ADMIN_FILTER_FIELDS.filter(field => field !== 'phone' || props.can_manage),
   ... ADMIN_FILTER_KEYWORDS,
   ... (props.can_manage ? ADMIN_COMMANDS : []),
 ])
@@ -241,12 +256,15 @@ function execute() {
     return
   }
 
-  try {
-    sql_parser.astify(`SELECT * FROM users WHERE ${val}`)
-  }
-  catch {
+  if (! parsed.value) {
     invalid.value = true
     error_msg.value = '筛选条件语法有误，可写成 id = 1'
+    return
+  }
+
+  if (uses_phone.value && ! props.can_manage) {
+    invalid.value = true
+    error_msg.value = '只有管理员能按手机号筛选或排序。'
     return
   }
 
@@ -258,8 +276,9 @@ function execute() {
 
   invalid.value = false
   error_msg.value = ''
+  const audit = audited.value
   cmd.value = ''
   ac_ref.value?.hide?.()
-  emit('execute-filter', val)
+  emit('execute-filter', val, audit)
 }
 </script>

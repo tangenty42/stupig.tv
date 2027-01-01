@@ -1,6 +1,7 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper } from '@vue/test-utils'
 import { expect, it, onTestFinished } from 'vitest'
+import { h, ref } from 'vue'
 import MyDialog from './MyDialog.vue'
 
 function dismiss_with_escape() {
@@ -42,6 +43,41 @@ it.each(['Escape', 'mask', 'close button'] as const)('blocks dismissal during a 
       break
   }
   expect(wrapper.emitted('update:visible')).toEqual([[false]])
+})
+
+it('keeps the page locked when switching preview content unmounts or closes a nested dialog', async () => {
+  const mounted = ref(true)
+  const visible = ref(false)
+  const wrapper = await mountSuspended(MyDialog, {
+    props: { visible: false, header: '发布预览', fullscreen: true },
+    slots: { default: () => mounted.value
+      ? h(MyDialog, {
+          'visible': visible.value,
+          'header': '目录文件',
+          'onUpdate:visible': (value: boolean) => {
+            visible.value = value
+          },
+        })
+      : null },
+    attachTo: document.body,
+    global: { stubs: { transition: false } },
+  })
+  onTestFinished(() => wrapper.unmount())
+  const locked = () => document.body.classList.contains('p-overflow-hidden')
+  await wrapper.setProps({ visible: true })
+  await expect.poll(locked).toBe(true)
+  mounted.value = false
+  await nextTick()
+  expect(locked()).toBe(true)
+  mounted.value = true
+  visible.value = true
+  await expect.poll(() => document.querySelectorAll('[role="dialog"]').length).toBe(2)
+  dismiss_with_escape()
+  expect(wrapper.emitted('update:visible')).toBeUndefined()
+  await expect.poll(() => document.querySelectorAll('[role="dialog"]').length).toBe(1)
+  expect(locked()).toBe(true)
+  await wrapper.setProps({ visible: false })
+  await expect.poll(locked).toBe(false)
 })
 
 it('honors an explicit dismissal lock and lets the parent close during submission', async () => {

@@ -27,3 +27,12 @@ export function error_message(error: unknown) {
 
   return '不知何错误……'
 }
+
+export function http_error_status(error: unknown) {
+  const value = error as {
+    statusCode?: number
+    status?: number
+    data?: { httpStatus?: number }
+  }
+  return value?.data?.httpStatus ?? value?.statusCode ?? value?.status
+}

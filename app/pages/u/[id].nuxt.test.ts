@@ -19,8 +19,9 @@ it('gives loading, retryable failure and a missing user distinct views', async (
     is_operating_other: ref(false), is_viewing_other: ref(false),
     ready: Promise.resolve({ refresh }),
   })
-  const page = await mountSuspended(ProfilePage, { route: '/u/7', global: { stubs: { MyIcon: true } } })
+  const page = await mountSuspended(ProfilePage, { route: '/u/007', global: { stubs: { MyIcon: true } } })
   onTestFinished(() => page.unmount())
+  expect(account_profile.mock.lastCall?.[0].value).toBe(7)
   expect(page.find('[role="status"][aria-label="正在加载用户资料"]').exists()).toBe(true)
 
   loading.value = false

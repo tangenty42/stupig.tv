@@ -10,8 +10,8 @@ test('deletion references remain readable in both themes and on narrow screens',
     body: JSON.stringify([{ result: { data: {
       targets: [{ kind: 'story', path: '待删除档案' }],
       sources: [
-        { story_id: 10001, title: '蠢猪大闹食堂', references: [{ target: '待删除档案', line: 9, effect: 'missing' }] },
-        { story_id: 10002, title: '这是一篇标题比较长的引用档案，用来检查窄屏里的自然换行', references: [{ target: '待删除档案', line: 12, effect: 'missing' }, { target: '待删除档案', line: 30, effect: 'missing' }, { target: '待删除档案', line: 0, effect: 'missing' }] },
+        { story_id: 10001, title: '蠢猪大闹食堂', references: [{ target: '待删除档案', line: 9, context: 'link', effect: 'missing' }] },
+        { story_id: 10002, title: '这是一篇标题比较长的引用档案，用来检查窄屏里的自然换行', references: [{ target: '待删除档案', line: 12, context: 'link', effect: 'missing' }, { target: '待删除档案', line: 30, context: 'link', effect: 'missing' }, { target: '待删除档案', line: 3, context: 'cover', effect: 'missing' }] },
       ],
       cloud_draft_references: true,
     } } }]),

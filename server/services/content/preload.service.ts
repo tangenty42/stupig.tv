@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { runtime_config } from '@config/loader'
 import { db } from '@server/lib/db'
 import { create_esa_preload, EsaPreloadError } from '@server/lib/esa-preload'
+import { find_workspace_scope } from './attachments/workspace-auth.service'
 import { preload_destination } from './preload.repository'
 
 type Options = z.infer<typeof content_preload_config_schema>
@@ -33,8 +34,8 @@ export function create_preloader(pool: Pick<Pool, 'execute' | 'getConnection'>, 
   const id = preload_destination(destination.site, destination.base)
   async function is_live(connection: Pick<Pool, 'execute'>, job: Job) {
     const key = job.object_key
-    const [rows] = await connection.execute<RowDataPacket[]>(`SELECT a.id FROM content_story_attachments a INNER JOIN content_stories s ON s.id = a.story_id
-      WHERE a.id = ? AND a.story_id = ? AND a.is_folder = 0
+    const [rows] = await connection.execute<RowDataPacket[]>(`SELECT a.id FROM content_attachments a INNER JOIN content_entries e ON e.id = a.entry_id
+      WHERE a.id = ? AND a.entry_id = ? AND a.is_folder = 0
       AND (a.object_key = ? OR a.display_key = ? OR a.fallback_key = ?)
       AND NOT EXISTS (SELECT 1 FROM content_object_retirements r WHERE r.object_key = ?)`,
     [job.attachment_id, job.scope_id, key, key, key, key])
@@ -123,14 +124,13 @@ export function create_preloader(pool: Pick<Pool, 'execute' | 'getConnection'>, 
             throw new EsaPreloadError('delivery_unverified')
         }
         const reserved = await transaction(async (connection) => {
-          // Match publication/retirement lock ordering. Recheck under the story
-          // lock so retirement cannot start between liveness and submission intent.
-          await connection.execute('SELECT id FROM content_stories WHERE id = ? FOR UPDATE', [job.scope_id])
+          // Match publication/retirement lock ordering for the owning content kind.
+          const owner = await find_workspace_scope(connection, job.scope_id)
           const [lease] = await connection.execute<RowDataPacket[]>(`SELECT destination_id FROM content_preload_sites
             WHERE destination_id = ? AND lease_token = ? AND lease_until > CURRENT_TIMESTAMP(3) FOR UPDATE`, [id, token])
           if (! lease.length)
             throw new EsaPreloadError('lease_lost')
-          if (! await is_live(connection, job)) {
+          if (! owner || ! await is_live(connection, job)) {
             await connection.execute('UPDATE content_preload_jobs SET phase = \'skipped\', last_error_code = \'object_obsolete\' WHERE id = ? AND destination_id = ? AND phase = \'queued\'', [job.id, id])
             return 'obsolete'
           }

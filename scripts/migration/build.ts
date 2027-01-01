@@ -1,13 +1,42 @@
+import type { Plugin } from 'esbuild'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { builtinModules } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 import { build, version } from 'esbuild'
 import { migration_script_names, sha256 } from './catalog'
 import { package_native_runtime, sharp_tag } from './native'
 
 const project_root = resolve(import.meta.dirname, '../..')
+// Only the frozen STML builds still import the retired Markdown renderer.
+const frozen_markdown = new Set(['markdown', 'markdown-source', 'markdown-syntax', 'html', 'carousel', 'private', 'private-lexer']
+  .map(name => `server/shared/content-${name}.ts`))
+const frozen_content_card = new Set(['core', 'urls', 'references', 'id-references', 'front-matter'].map(name => `packages/stml/src/${name}.ts`))
+const before_content_card = new Set(['card-spacing', 'tag-layout', 'format-layout', 'urls', 'native-anchor'].map(name => `packages/stml/src/${name}.ts`))
+const frozen_description = new Set(['packages/stml/src/core.ts', 'packages/stml/src/front-matter.ts', 'packages/stml/src/lint-codes.ts'])
+const frozen_id = new Set([
+  'packages/stml/src/reference-occurrences.ts',
+  'scripts/content/id-reference-cutover.ts',
+  'server/shared/api-error.ts',
+  'server/shared/settings.generated.ts',
+  'packages/stml/src/front-matter.ts',
+  'packages/stml/src/core.ts',
+  'server/shared/content-html-view.ts',
+  'server/shared/content-story-html.ts',
+  'server/shared/policies.ts',
+  'server/shared/content-workspace.ts',
+  'server/services/content/id-reference.repository.ts',
+])
+const frozen_stml = new Set([
+  'packages/stml/src/front-matter.ts',
+  'packages/stml/src/core.ts',
+  'packages/stml/src/urls.ts',
+  'server/shared/content-html-view.ts',
+  'server/shared/content-story-html.ts',
+  'server/shared/policies.ts',
+])
 
 async function write_complete(path: string, data: string | Uint8Array) {
   const bytes = Buffer.from(data)
@@ -48,6 +77,74 @@ export const maintenance_build_options = {
   external: ['proxy-agent', 'sharp'],
 }
 
+export function frozen_plugins(filename: string): Plugin[] {
+  const card_cutover = filename === '20261221003000_content_card.ts'
+  const description_cutover = filename === '20261217000000_story_description.ts'
+  const id_cutover = filename === '20261214180000_stml_id_references.ts'
+  // Compare the old publication against the parser and renderer used for its original backfill.
+  const policy_snapshots = filename === '20261227000400_retire_policy_snapshots.ts'
+  if (! card_cutover && ! description_cutover && ! id_cutover && ! policy_snapshots && filename > '20261214170000_policy_body_evidence.ts')
+    return []
+
+  function snapshot_folder(key: string) {
+    if (frozen_markdown.has(key) || key === 'server/shared/content-reference.ts')
+      return 'frozen-stml'
+    // These three builds share the same renderer, independent of live page routes.
+    if ((card_cutover || description_cutover) && key === 'server/shared/content-html-view.ts')
+      return 'frozen-id'
+    if (card_cutover)
+      return frozen_content_card.has(key) ? 'frozen-content-card' : undefined
+    if (before_content_card.has(key) && (description_cutover || id_cutover || ! frozen_stml.has(key)))
+      return 'frozen-before-content-card'
+    if (key === 'server/services/content/version.repository.ts' || key === 'packages/stml/src/references.ts' || key === 'packages/stml/src/id-references.ts'
+      || (! description_cutover && key === 'packages/stml/src/lint-codes.ts')) {
+      return 'frozen-stml'
+    }
+    if (description_cutover)
+      return frozen_description.has(key) ? 'frozen-description' : undefined
+    if (! (id_cutover ? frozen_id : frozen_stml).has(key))
+      return
+    return id_cutover && key !== 'packages/stml/src/front-matter.ts' ? 'frozen-id' : 'frozen-stml'
+  }
+
+  // Keep the original resolved paths so historic artifact bytes stay identical.
+  return [{
+    name: card_cutover ? 'frozen-content-card' : 'frozen-stml',
+    setup(builder) {
+      // Virtual paths bypass package.json's module type. Use .mts to preserve
+      // the original ESM interop with the Markdown parser's CommonJS imports.
+      builder.onResolve({ filter: /content-[\w-]+$/ }, ({ path, resolveDir }) => {
+        const base = path.startsWith('@shared/') ? resolve(project_root, 'server/shared', path.slice('@shared/'.length)) : resolve(resolveDir, path)
+        if (frozen_markdown.has(`${relative(project_root, base).replaceAll('\\', '/')}.ts`))
+          return { path: `${base}.mts` }
+      })
+      builder.onLoad({ filter: /\.m?ts$/ }, async ({ path }) => {
+        const key = relative(project_root, path).replaceAll('\\', '/').replace(/\.mts$/, '.ts')
+        const folder = snapshot_folder(key)
+        if (folder) {
+          const contents = await readFile(resolve(import.meta.dirname, folder, `${key}.txt`), 'utf8')
+          return { contents, loader: 'ts', resolveDir: dirname(path) }
+        }
+      })
+    },
+  }]
+}
+
+/** Reuse a migration's frozen dependencies in local checks without running the migration. */
+export async function load_frozen_tool<T>(filename: string, entry: string): Promise<T> {
+  const plugins = frozen_plugins(filename)
+  if (! plugins.length)
+    throw new Error(`没有冻结构建规则：${filename}`)
+  const { outputFiles } = await build({ ... maintenance_build_options, plugins,
+    entryPoints: [resolve(project_root, 'scripts', entry)], write: false })
+  const bytes = Buffer.from(outputFiles[0]!.contents)
+  const dir = resolve(project_root, '.nuxt/migration-tools')
+  await mkdir(dir, { recursive: true })
+  const outfile = resolve(dir, `${sha256(bytes)}.mjs`)
+  await write_complete(outfile, bytes)
+  return import(pathToFileURL(outfile).href)
+}
+
 /** Bundle each script with its dependency closure; artifact bytes are the durable identity. */
 export async function build_migration_scripts(dir: string, output_dir: string) {
   await mkdir(output_dir, { recursive: true })
@@ -66,6 +163,7 @@ export async function build_migration_scripts(dir: string, output_dir: string) {
       minifyWhitespace: true,
       minifySyntax: true,
       minifyIdentifiers: true,
+      plugins: frozen_plugins(filename),
     })
     for (const item of Object.values(result.metafile!.outputs).flatMap(item => item.imports)) {
       if (item.external && ! item.path.startsWith('node:') && ! builtinModules.includes(item.path) && ! ['proxy-agent', 'sharp'].includes(item.path))

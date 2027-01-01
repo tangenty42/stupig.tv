@@ -7,10 +7,10 @@ import { archiveSuppressions } from './lint-suppressions.ts'
 test('collects warning IDs from YAML and HTML comments by source line', () => {
   const source = [
     '\uFEFF---',
-    '# suppress: E05 E14 W02',
+    '# suppress: E05 SE04 LE01 LW99 W02 SW01',
     'title: 样例 # suppress: W28',
     '---',
-    '<p>正文<!-- suppress: W28 --> <!-- suppress: W18 E14',
+    '<p>正文<!-- suppress: W28 --> <!-- suppress: W18 SE04',
     '  W29 W99 --></p>',
     '<!--',
     '  suppress: W30',
@@ -20,7 +20,7 @@ test('collects warning IDs from YAML and HTML comments by source line', () => {
   const html = archiveHtmlParser.parse(source.slice(frontMatter.bodyFrom))
   for (const tree of [html, undefined]) {
     const at = archiveSuppressions(source, frontMatter, tree)
-    assert.deepEqual([... at(source.indexOf('# suppress: E05'))!], ['W02'])
+    assert.deepEqual([... at(source.indexOf('# suppress: E05'))!], ['SW01'])
     assert.deepEqual([... at(source.indexOf('title:'))!], ['W28'])
     assert.deepEqual([... at(source.indexOf('<p>正文'))!], ['W28', 'W18', 'W29'])
     assert.equal(at(source.indexOf('  W29 W99')), undefined)
@@ -32,7 +32,7 @@ test('collects warning IDs from YAML and HTML comments by source line', () => {
 test('ignores directives inside YAML strings, HTML values, literal content and malformed comments', () => {
   const source = `---
 title: "# suppress: W17"
-desc: |-
+description: |-
   # suppress: W18
 # note: suppress: W19
 ---
@@ -54,7 +54,7 @@ test('uses closed comments from incomplete documents without scanning text as th
   const yamlAt = archiveSuppressions(yamlOnly, scanFrontMatter(yamlOnly))
   assert.deepEqual([... yamlAt(yamlOnly.indexOf('#'))!], ['W28'])
   assert.equal(yamlAt(yamlOnly.indexOf('<!--')), undefined)
-  const htmlOnly = '# suppress: W28\n<!-- suppress: W27 E14 --><p>开放标签'
+  const htmlOnly = '# suppress: W28\n<!-- suppress: W27 SE04 --><p>开放标签'
   const htmlAt = archiveSuppressions(htmlOnly, scanFrontMatter(htmlOnly))
   assert.equal(htmlAt(0), undefined)
   assert.deepEqual([... htmlAt(htmlOnly.indexOf('<p>'))!], ['W27'])

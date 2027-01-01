@@ -1,8 +1,9 @@
-import type { ImageAttachment } from '@shared/content-markdown'
-import type { ContentStoryAttachment } from '@shared/types/content'
-import { attachment_folder_of, compare_attachment_names } from '@shared/content-markdown'
+import type { ImageAttachment } from '@shared/content/attachment-path'
+import type { ContentAttachment } from '@shared/types/content'
 import { content_name_key } from '@shared/content-reference'
-import { formatArchiveReference } from '@stupig/stml/references'
+import { attachment_folder_of, compare_attachment_names } from '@shared/content/attachment-path'
+import { formatIdReference, validReferenceId } from '@stupig/stml/id-references'
+import { attachmentCardMarkup, attachmentGroupMarkup, formatArchiveReference } from '@stupig/stml/references'
 
 export const content_attachment_drag_type = 'application/x-stupig-content-attachment'
 export const content_folder_drag_type = 'application/x-stupig-content-folder'
@@ -12,39 +13,31 @@ export interface ContentFolderDragData {
   file_names?: string[]
 }
 
-export type ContentAttachmentDragData = Pick<ContentStoryAttachment, 'file_name' | 'is_image' | 'url'> & {
+export type ContentAttachmentDragData = Pick<ContentAttachment, 'file_name' | 'is_image' | 'url'> & {
   /** All file names being dragged when a multi-selection is dragged; absent for single drags. */
   file_names?: string[]
 }
 
-/** Every file name carried by a drag payload (the selection for multi-drags, else the single file). */
-export function content_attachment_drag_file_names(data: ContentAttachmentDragData) {
-  return data.file_names?.length ? data.file_names : [data.file_name]
+export function attachment_id_url(id: number | string) {
+  if (typeof id === 'number' && ! Number.isSafeInteger(id))
+    return ''
+  return validReferenceId(String(id)) ? formatIdReference({ scheme: 'att', id: String(id), suffix: '' }) : ''
 }
 
-export function content_attachment_html(attachment: ImageAttachment) {
-  const src = formatArchiveReference('att', attachment.file_name)
+export function content_attachment_stml(attachment: ImageAttachment, id?: number | string) {
+  const src = id === undefined
+    ? formatArchiveReference('att', attachment.file_name)
+    : attachment_id_url(id)
   if (! src)
     return ''
-  const tag = attachment.is_image ? 'image-card' : 'file-card'
-  return `<${tag} src="${src}"></${tag}>`
+  return attachmentCardMarkup(src, attachment.is_image)
 }
 
-export type AttachmentMarkdownItem = { path: string } & ({ kind: 'folder' } | { kind: 'file', is_image: boolean })
-export type FolderMarkdownMode = 'folder' | 'files' | 'images'
+export type AttachmentStmlItem = { path: string } & ({ kind: 'folder' } | { kind: 'file', is_image: boolean })
+export type FolderStmlMode = 'folder' | 'files' | 'images'
 
-export function content_attachment_markdown_group(items: readonly string[]) {
-  const markdown = items.join('\n')
-  if (items.length < 2)
-    return markdown
-  const body = markdown.split('\n').map(line => `  ${line}`).join('\n')
-  return `<carousel>\n${body}\n</carousel>`
-}
-
-export function resolve_markdown_selection(paths: readonly string[], attachments: readonly ImageAttachment[], folders: readonly string[], origin?: AttachmentMarkdownItem) {
-  const items = new Map<string, AttachmentMarkdownItem>()
-  if (origin)
-    items.set(content_name_key(origin.path), origin)
+export function resolve_stml_selection(paths: readonly string[], attachments: readonly ImageAttachment[], folders: readonly string[]) {
+  const items = new Map<string, AttachmentStmlItem>()
   for (const path of folders)
     items.set(content_name_key(path), { path, kind: 'folder' })
   for (const file of attachments)
@@ -52,11 +45,8 @@ export function resolve_markdown_selection(paths: readonly string[], attachments
   return paths.flatMap(path => items.get(content_name_key(path)) ?? [])
 }
 
-export function content_selection_html(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode) {
-  return content_selection_source(selection, attachments, mode, content_attachment_html)
-}
-
-function content_selection_source(selection: readonly AttachmentMarkdownItem[], attachments: readonly ImageAttachment[], mode: FolderMarkdownMode, serialize: (attachment: ImageAttachment) => string) {
+export function content_selection_stml(selection: readonly AttachmentStmlItem[], attachments: readonly ImageAttachment[], mode: FolderStmlMode, carousel: boolean, ids?: ReadonlyMap<string, number>) {
+  const serialize = (file: ImageAttachment) => content_attachment_stml(file, ids ? ids.get(file.file_name) ?? 0 : undefined)
   const children = new Map<string, ImageAttachment[]>()
   if (mode !== 'folder') {
     const folder_keys = new Set(selection.filter(item => item.kind === 'folder').map(item => content_name_key(item.path)))
@@ -75,11 +65,11 @@ function content_selection_source(selection: readonly AttachmentMarkdownItem[], 
   const lines: string[] = []
   const seen = new Set<string>()
   const empty_folders: string[] = []
-  const append = (path: string, markdown: string) => {
+  const append = (path: string, stml: string) => {
     const key = content_name_key(path)
-    if (markdown && ! seen.has(key)) {
+    if (stml && ! seen.has(key)) {
       seen.add(key)
-      lines.push(markdown)
+      lines.push(stml)
     }
   }
   for (const item of selection) {
@@ -100,5 +90,5 @@ function content_selection_source(selection: readonly AttachmentMarkdownItem[], 
         append(file.file_name, serialize(file))
     }
   }
-  return { markdown: content_attachment_markdown_group(lines), items: lines, empty_folders }
+  return { stml: attachmentGroupMarkup(lines, carousel), items: lines, empty_folders }
 }

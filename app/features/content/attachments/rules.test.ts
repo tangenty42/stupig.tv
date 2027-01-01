@@ -1,27 +1,18 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
 import { describe, expect, it } from 'vitest'
-import { attachment_can_read, attachment_display_url, attachment_is_media, attachment_leading_action, redacted_version_of } from './rules'
+import { attachment_can_read, attachment_is_media, attachment_is_restricted } from './rules'
 
 function attachment(mime_type: string | null) {
-  return { mime_type } as Pick<ContentStoryAttachment, 'mime_type'>
+  return { mime_type }
 }
 
-it('only reads redacted fields from the owner row and ignores legacy sibling names and metadata', () => {
-  const owner = { file_name: '8888.jpg.good', id: 1, is_private: true } as ContentStoryAttachment
-  const sibling = { ... owner, file_name: '8888.jpg', redaction_source_id: 1, url: '/ordinary', is_private: false }
-  expect(redacted_version_of([owner, sibling], owner.file_name)).toBeNull()
-  const redacted_image = { revision: 1, width: 2, height: 2, has_original: false, lqip: null }
-  expect(redacted_version_of([{ ... owner, redacted_url: '/same-row-redacted', redacted_image }, sibling], owner.file_name))
-    .toMatchObject({ id: 1, url: '/same-row-redacted', image: redacted_image, is_private: false })
-})
-
-it('resolves private addresses without a public static prefix and treats a missing projection as denied', () => {
-  const source = { url: '/api/links/attachments/11?version=v1', is_private: true }
-  const static_url = (path: string) => `https://static.test${path}`
-  expect(attachment_display_url(static_url, source)).toBe(source.url)
-  expect(attachment_can_read(source)).toBe(true)
-  expect(attachment_display_url(static_url, { ... source, url: null })).toBe('')
-  expect(attachment_can_read({ ... source, url: null })).toBe(false)
+it('keeps private access independent of the public redaction', () => {
+  const redaction = { is_private: false, url: '/api/links/attachments/12?version=v1' }
+  const source = { is_private: true, url: null, redacted_url: redaction.url }
+  expect(attachment_is_restricted(source)).toBe(true)
+  expect(attachment_can_read(source)).toBe(false)
+  expect(attachment_can_read({ ... source, url: '/api/links/attachments/11?version=v1' })).toBe(true)
+  expect(attachment_is_restricted(redaction)).toBe(false)
+  expect(attachment_can_read(redaction)).toBe(true)
 })
 
 describe('attachment_is_media', () => {
@@ -47,22 +38,5 @@ describe('attachment_is_media', () => {
   it('anchors the type prefix', () => {
     expect(attachment_is_media(attachment('imagex/png'))).toBe(false)
     expect(attachment_is_media(attachment('notimage/png'))).toBe(false)
-  })
-})
-
-describe('attachment_leading_action', () => {
-  const row = (mime_type: string | null, is_image: boolean) => ({ mime_type, is_image })
-
-  it('previews images, opens other media, downloads the rest', () => {
-    expect(attachment_leading_action(row('image/png', true))).toBe('preview')
-    expect(attachment_leading_action(row('video/mp4', false))).toBe('open')
-    expect(attachment_leading_action(row('audio/mpeg', false))).toBe('open')
-    expect(attachment_leading_action(row('application/pdf', false))).toBe('download')
-    expect(attachment_leading_action(row('text/markdown', false))).toBe('download')
-  })
-
-  it('opens confidential video inline according to its media type', () => {
-    const media = { mime_type: 'video/mp4', is_image: false, is_private: true }
-    expect(attachment_leading_action(media)).toBe('open')
   })
 })

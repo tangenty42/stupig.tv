@@ -7,10 +7,7 @@
     <!-- Share the space so the canvases can mount and paint while the spinner leaves. -->
     <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
       <Transition name="site-page" :css="visible && ! image_loading && !! source_bitmap && ! load_error">
-        <div v-if="image_loading" class="col-start-1 row-start-1 flex min-h-0 flex-col items-center justify-center gap-4 py-12 text-lg text-slate-500 dark:text-slate-400" role="status">
-          <MyIcon name="lucide:loader-circle" class="animate-spin text-5xl" />
-          <span>正在加载图片</span>
-        </div>
+        <MyLoading v-if="image_loading" class="col-start-1 row-start-1 flex min-h-0 items-center justify-center" label="正在加载图片" show-label />
 
         <div v-else-if="load_error" class="col-start-1 row-start-1 py-10 text-center text-sm text-red-600 dark:text-red-400">
           {{ load_error }}
@@ -41,8 +38,8 @@
             <Button size="small" label="适应窗口" severity="secondary" text @click="viewport.fit_to_stage()" />
             <Button size="small" label="原始比例" severity="secondary" text @click="scale = 1" />
             <span class="w-16 shrink-0 text-center text-xs tabular-nums text-slate-500" aria-label="当前缩放比例">{{ Math.round(scale * 100) }} %</span>
-            <div class="ml-auto shrink-0">
-              <Button label="回退原图" size="small" @click="! working && request_reset($event)">
+            <div class="ml-auto shrink-0" :title="original_reason || undefined">
+              <Button label="回退原图" size="small" :disabled="! original_url || ! base_ready || working || loading" @click="request_reset">
                 <template #icon>
                   <MyIcon name="lucide:step-back" />
                 </template>
@@ -236,8 +233,8 @@
 </template>
 
 <script setup lang="ts">
-import type { ImageSaveMode } from '@shared/content-upload'
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ImageSaveMode } from '@shared/content/attachments/upload'
+import type { ContentAttachment } from '@shared/types/content'
 import type { RedactionStroke } from '~/features/content/image-editor/redact'
 import { settings } from '@shared/settings'
 import { useImageEditorDialog } from '~/features/content/image-editor/dialog'
@@ -248,7 +245,8 @@ import { useImageEditorViewport } from '~/features/content/image-editor/viewport
 
 interface Props {
   visible: boolean
-  attachment: ContentStoryAttachment | null
+  attachment: ContentAttachment | null
+  redactionDisabled?: boolean
 }
 
 const props = defineProps<Props>()
@@ -261,13 +259,13 @@ const emit = defineEmits<{
 const { error: toast_error } = useMyToast()
 const { confirm_require } = useMyConfirm()
 const { mode, base_ready, display_name, name_suffix, save_confirmation,
-  source_url, source_error, source_loading, modes,
+  source_url, source_error, source_loading, original_url, original_reason, generation: source_generation, modes,
   save, request_reset, save_disabled } = useImageEditorDialog(props, {
   confirm: confirm_require,
   save: (file, mode, name, basis) => emit('save', file, mode, name, basis),
 })
 
-const limits = settings.app.content.imageEditor
+const limits = settings.app.content.attachment.imageEditor
 const active_pointer = ref<number | null>(null)
 let touch_blocked = false
 const crop_rect = ref({ x: 0, y: 0, width: 1, height: 1 })
@@ -303,7 +301,7 @@ let viewport: ReturnType<typeof useImageEditorViewport>
 const busy = computed(() => image_session.working.value || active_pointer.value !== null || viewport.pan_state.value !== null || crop_drag.value !== null)
 image_session = useImageEditSession({
   image_canvas, stroke_canvas,
-  source_url: () => source_url.value, file_name: () => 'edited.png', output_mime: () => 'image/png',
+  source_url: () => source_url.value,
   busy: () => busy.value,
   refit: () => viewport.fit_to_stage(),
   reset_tools() {
@@ -682,7 +680,7 @@ function uses_space_key(target: EventTarget | null) {
   return tag === 'INPUT' && text_input_types.has(((element as HTMLInputElement).type || 'text').toLowerCase())
 }
 
-watch(() => [props.visible, source_url.value] as const, ([open, url]) => {
+watch(() => [props.visible, source_url.value, source_generation.value] as const, ([open, url]) => {
   stop_key_listeners()
   hide_brush_preview()
   release_source()

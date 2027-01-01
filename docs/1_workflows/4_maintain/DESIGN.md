@@ -28,10 +28,16 @@
 | OSS 专项盘点 | `pnpm storage:inventory:<env> --parts --output .data/oss-inventory-<env>` | 只读数据库和 OSS；加 `--metadata-only` 可仅查 OSS |
 | **开发** |||
 | 检查 ESA 预热 | `pnpm content:preload:check:<env>` | 只读查询 ESA 预热额度、缓存配置和预热账本 |
-| 导出数据库样本 | `pnpm db:dump:<env> > sample.sql` | 直连时本机需安装 `mysqldump`；导出时会脱敏：替换手机号、bcrypt 哈希及 IPv4，故不能作为恢复备份 |
-| 清空蠢猪档案 | 先运行 `pnpm content:reset:dev --dry-run` 盘点并核对范围，确认后运行 `pnpm content:reset:dev`；若数据库已重建、无法作为扫描参考，盘点和执行时都要加 `--all-content-objects`；对象清理中断后，用 `--manifest=<清理记录路径>` 续跑 | 仅提供 dev 入口，先清空数据库，再清理对象；清理记录保存在 `.nuxt/content-reset/`，续跑只继续清理对象 |
+| 导出数据库样本 | `pnpm db:dump:<env> > sample.sql` | 需已有 `content_entries` 表。样本只供开发用，详见下文 |
 
-『导出数据库样本』默认按对应环境配置直连数据库；设置 `MYSQL_CONTAINER` 后，改用当前 Docker 上下文中指定 MySQL 容器执行 `mysqldump`。
+### 导出数据库样本
+
+先用 `mysql` 查出哪些是档案，再用 `mysqldump` 导出，期间别改动内容归属。默认直连数据库，本机须装好这两个工具。若设置了 `MYSQL_CONTAINER`，两条命令都在当前 Docker 上下文中指定的 MySQL 容器里执行。
+
+- 正文版本、附件和草稿只导出档案的。跳过协议决定、签署回执、版本设置、访客明细、操作与审计记录等；
+- 按列替换 `users.password_hash`，无论原来是什么哈希、有没有密码，样本账号都用同一个开发密码；此外，还会替换匹配到的手机号和 IP。
+
+正文、对象信息及其他资料仍可能敏感，样本也得妥善保管。别拿它当恢复备份、做完整的迁移演练或核验历史签署。
 
 ## 生产服务器操作
 

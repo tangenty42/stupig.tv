@@ -12,6 +12,7 @@ import {
   duration_format,
   duration_read,
   milliseconds_format,
+  relative_time_format,
   time_format,
 } from './time'
 
@@ -159,6 +160,27 @@ describe('milliseconds_format', () => {
   })
 })
 
+describe('relative_time_format', () => {
+  const now_ms = Date.parse('2026-12-16T00:00:00Z')
+  const context = { now_ms, timezone: MOCK_TIMEZONE }
+
+  it('clamps clock skew to the expected side of now', () => {
+    for (const offset of [0, 400, 120_000]) {
+      expect(relative_time_format(now_ms + offset, context, { expected: 'past' })).toBe('刚刚')
+      expect(relative_time_format(now_ms + offset, context, { expected: 'past', precise: true })).toBe('刚刚')
+      expect(relative_time_format(now_ms - offset, context, { expected: 'future' })).toBe('马上')
+    }
+  })
+
+  it('keeps real future times and switches units at the precision boundary', () => {
+    expect(relative_time_format(now_ms + 59_999, context)).toBe('马上')
+    expect(relative_time_format(now_ms + 60_000, context)).toBe('1 分钟后')
+    expect(relative_time_format(now_ms - 59_999, context, { expected: 'past' })).toBe('刚刚')
+    expect(relative_time_format(now_ms - 999, context, { precise: true })).toBe('刚刚')
+    expect(relative_time_format(now_ms - 1000, context, { precise: true })).toBe('1 秒前')
+  })
+})
+
 describe('duration_build_string', () => {
   it('replaces duration tokens in a template', () => {
     const result = duration_build_string(3_661_001_000, '{Y}|{M}|{D}|{h}|{i}|{s}', { timezone: MOCK_TIMEZONE })
@@ -286,13 +308,22 @@ describe('convenience formatters', () => {
     const p = expected_parts('2024-01-15T09:05:03Z')
     const expected = `${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`
     const result = time_format('2024-01-15T09:05:03Z', MOCK_TIMEZONE)
-    expect(result).toBe(expected)
+    expect(result).toBe(`(UTC-1) ${expected}`)
   })
 
   it('datetime_format produces a full datetime string from a UTC string in cookie-zone local time', () => {
     const p = expected_parts('2024-01-15T09:05:03Z')
     const expected = `${p.year}/${p.month}/${p.day} ${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`
     const result = datetime_format('2024-01-15T09:05:03Z', MOCK_TIMEZONE)
-    expect(result).toBe(expected)
+    expect(result).toBe(`(UTC-1) ${expected}`)
+  })
+
+  it('uses the offset at the displayed instant, including fractional hours and daylight saving', () => {
+    const winter = '2024-01-15T09:05:03Z'
+    expect(datetime_format(winter, 'UTC')).toBe('(UTC) 2024/1/15 09:05:03')
+    expect(datetime_format(winter, 'Asia/Shanghai')).toBe('(UTC+8) 2024/1/15 17:05:03')
+    expect(datetime_format(winter, 'Asia/Kathmandu')).toBe('(UTC+5:45) 2024/1/15 14:50:03')
+    expect(time_format(winter, 'America/New_York')).toBe('(UTC-5) 04:05:03')
+    expect(time_format('2024-07-15T09:05:03Z', 'America/New_York')).toBe('(UTC-4) 05:05:03')
   })
 })

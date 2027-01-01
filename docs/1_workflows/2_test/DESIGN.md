@@ -5,14 +5,14 @@
 
 ## 测试用账号
 
-开发环境可能存在测试用账号：
+开发库里可能有下列测试账号。`pnpm dev` 不会创建它们，E2E 会在自己的测试库里另建。
 
 | 用户名 | 手机号（假） | 密码 |
 | --- | --- | --- |
 | admin | 10000000000 | AaAaAaAa888 |
 | user | 10000000001 | AaAaAaAa888 |
 
-开启 `NUXT_OTP_DEBUG` 时，用手机号登录，输入任意验证码即可登录。
+在开发模式下开启 `NUXT_OTP_DEBUG` 后，用手机号登录时可随便填 6 位数字当验证码。想联调真实短信时请换用自己的号码，上面两个账号用密码登录。
 
 ## 改了什么要跑什么
 
@@ -20,19 +20,21 @@
 | --- | --- |
 | 任何代码 | `pnpm lint` 与相关测试 |
 | 类型、导入、文件移动 | 再加 `pnpm typecheck` |
+| STML 语法、诊断、引用或编辑操作 | 再加 `pnpm test:stml` |
 | 页面流程、登录、上传等跨前后端的行为 | 再加 `pnpm test:e2e` |
 | 样式 | 再加 `pnpm exec playwright test --config tests/css-production.config.ts`、`pnpm exec playwright test --config tests/css.config.ts` |
 | 旧浏览器兼容 | 再加 `pnpm test:css:legacy`、`pnpm test:e2e:legacy` |
 | 只改文档 | `pnpm lint`，并核对链接、命令与实现；不用跑应用测试 |
 | 数据库迁移脚本、迁移工具 | `pnpm test:tools`；结构回放交给 CI |
 
-想一次跑全：`pnpm check`（参数生成检查、lint、类型检查、全部单测与组件测试，不含浏览器 E2E）。
+想一次跑完参数生成检查、lint、类型检查和 `pnpm test`，用 `pnpm check`。其中 `pnpm test` 按下表顺序跑前四项。浏览器测试和 `scripts/verify/` 下的专项验证另跑。
 
 ## 命令
 
 | 命令 | 测什么 | 前提 |
 | --- | --- | --- |
 | `pnpm test:unit` | 前端、后端、配置的单元测试 | 无 |
+| `pnpm test:stml` | `packages/stml` 的单元测试 | 无 |
 | `pnpm test:tools` | 脚本与工具 | 无 |
 | `pnpm test:component` | Vue 组件挂载 | 无 |
 | `pnpm test:e2e` | 真实浏览器中的页面与 API 流程 | 满足 E2E 共同前提（见下文）、Playwright Chromium |

@@ -1,9 +1,11 @@
+import { projectContentHtml } from '@shared/content-html-view'
+import { parseArchive } from '@stupig/stml'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn() }))
 vi.mock('@server/lib/db', () => ({ db: { execute: mocks.execute } }))
-const { attachment_cover_url, list_cover_presentations } = await import('../content-attachments.service')
-const base = { id: 4, story_id: 1, file_name: 'cover.png', object_key: 'normal-webp', version: 'v1', storage_bucket: 'public',
+const { attachment_cover_url, list_cover_presentations, list_scope_attachments } = await import('../content-attachments.service')
+const base = { id: 4, entry_id: 1, file_name: 'cover.png', object_key: 'normal-webp', version: 'v1', storage_bucket: 'public',
   is_private: 0, display_key: 'normal-webp', fallback_key: 'normal-jpeg', image_revision: 2,
   image_metadata: { width: 120, height: 80 }, lqip: Buffer.from([255, 216, 255, 217]) } as Parameters<typeof attachment_cover_url>[1][number]
 beforeEach(() => vi.resetAllMocks())
@@ -37,11 +39,38 @@ it('shows the public 删减版 for a private cover and omits a private cover wit
   expect(await list_cover_presentations([{ story_id: 1, file_name: 'cover.png.good' }])).toEqual(new Map())
 })
 
-it('keeps unprocessed formats readable without fabricating image metadata', async () => {
-  mocks.execute.mockResolvedValue([[{ ... base, display_key: null, fallback_key: null, image_revision: null }]])
-  const result = (await list_cover_presentations([{ story_id: 1, file_name: 'cover.png' }])).get('1:cover.png')!
-  expect(result.url).toBeTruthy()
-  expect(result.image).toBeUndefined()
+it.each(['gif', 'svg', 'png'])('keeps protected %s originals out of public covers, draft previews and redactions', async (ext) => {
+  const public_file = { ... base, file_name: `cover.${ext}`, requested: 'att-id://4', display_key: null, fallback_key: null, image_revision: 0, image_metadata: null, lqip: null }
+  const owner = { ... base, id: 9, file_name: `cover.${ext}.good`, requested: 'att-id://9', is_private: 1 }
+  const rows = [public_file, owner]
+  mocks.execute.mockResolvedValue([rows])
+  expect(attachment_cover_url(owner.file_name, rows)).toBeNull()
+  expect(await list_cover_presentations(rows.flatMap(row => [row.file_name, row.requested].map(file_name => ({ story_id: 1, file_name }))))).toEqual(new Map())
+
+  const document = parseArchive('---\ntitle: 档案\n---\n<image-card src="att-id://4" /><file-card src="att-id://9" />')
+  const guest = await list_scope_attachments(1)
+  expect(guest.find(file => file.id === 4)).toMatchObject({ url: null, original_only: true })
+  expect(guest.find(file => file.id === 9)?.redacted_url).toBeUndefined()
+  const authorized = await list_scope_attachments(1, undefined, { private_readable: true, original_readable: true })
+  expect(authorized.find(file => file.id === 4)?.url).toMatch(/^\/api\/links\/attachments\/4\?/)
+  for (const attachments of [guest, authorized]) {
+    const view = projectContentHtml(document, { canReadPrivate: false, attachments })
+    expect(view?.nodes).toMatchObject([{ resource: { status: 'denied', reason: 'original_denied' } }, { resource: { status: 'denied' } }])
+    expect(JSON.stringify(view)).not.toContain('/api/links/attachments/')
+  }
+  expect(projectContentHtml(document, { canReadPrivate: true, attachments: authorized })?.nodes[0]).toMatchObject({ resource: { status: 'ready' } })
+})
+
+it('requires independent display and fallback pixels, without banning ordinary files', async () => {
+  mocks.execute.mockResolvedValue([[
+    { ... base, original_key: base.fallback_key },
+    { ... base, id: 5, file_name: 'notes.txt', display_key: null, fallback_key: null },
+    { ... base, id: 6, file_name: 'photo.webp', image_metadata: null },
+  ]])
+  const files = await list_scope_attachments(1)
+  expect(files.find(file => file.id === 4)?.url).toBeNull()
+  expect(files.find(file => file.id === 5)?.url).toBeTruthy()
+  expect(files.find(file => file.id === 6)?.url).toBeTruthy()
 })
 
 it.each([

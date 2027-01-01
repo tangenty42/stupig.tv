@@ -24,8 +24,7 @@ export const phone_schema = z.string().refine(
 
 const sequence_sources = [
   'abcdefghijklmnopqrstuvwxyz',
-  // Looped so wrap-around runs like 89012 / 09876 are covered
-  '01234567890',
+  '0123456789',
   'qwertyuiop',
   'asdfghjkl',
   'zxcvbnm',

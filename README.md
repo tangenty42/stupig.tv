@@ -28,9 +28,10 @@ I went through extreme painful days reorganising those documents, while attempti
 - Claude Opus 5.5
 - Claude Fable 5.2
 - Kimi K3.1 Pro
+- ChatGPT 6.3 Astra
 - ...
 
-I may not try that hard working on such "Swordoc mechanism" ever again. It really dawned on me that, humans are NOT THAT CAPABLE of dealing with any AI generated code or docs.
+I may not try that hard working on such "Swordoc mechanism" ever again. It really dawned on me that, nobody is THAT CAPABLE of dealing with any AI generated code or docs in person.
 <!-- THIS IS A GOOD SECTION END -->
 
 # License and assets

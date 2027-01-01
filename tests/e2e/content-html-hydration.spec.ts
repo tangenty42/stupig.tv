@@ -33,7 +33,7 @@ test('published HTML keeps its list, table, preformatted text and nested link no
   const body = page.locator('.story-body')
   const pre = body.locator(':scope > pre#preformatted')
   try {
-    await page.goto(`/content/${id}`, { waitUntil: 'commit' })
+    await page.goto(`/story/${id}`, { waitUntil: 'commit' })
     await expect(body.locator('#after-structure')).toHaveText('正文末段')
     await expect(body.locator('ul > li > ol > li')).toHaveText('第二层')
     await expect(body.locator('dl > dd > dl > dd')).toHaveText('子解释')

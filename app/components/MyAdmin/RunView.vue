@@ -7,16 +7,22 @@
       :can-read-findings="can_read_findings"
       @show-storage="show_findings"
     />
-    <MyAdminRunDetails v-if="status" ref="details" :status="status" :stale="stale" />
-    <MyAdminSectionCard v-if="can_read_findings" ref="findings_section" title="异常明细">
-      <div v-if="! findings_request" class="py-8 text-center">
-        <p class="text-sm text-slate-500 dark:text-slate-400">
-          按需读取当前存储桶的未关闭异常
-        </p>
-        <Button label="读取异常明细" severity="secondary" outlined size="small" class="mt-3" @click="show_findings()" />
-      </div>
-      <MyAdminStorageFindings v-else ref="findings_view" :initial-kind="findings_request.kind" :available-kinds="available_kinds" />
-    </MyAdminSectionCard>
+    <MyHeightTransition>
+      <MyAdminRunDetails v-if="status" ref="details" :status="status" :stale="stale" />
+      <MyAdminSectionCard v-if="can_read_findings" ref="findings_section" title="异常明细" :class="{ 'mt-8 sm:mt-12': status }">
+        <div v-if="! findings_request" class="py-8 text-center">
+          <p class="text-sm text-slate-500 dark:text-slate-400">
+            按需读取当前存储桶的未关闭异常
+          </p>
+          <Button label="查看明细" severity="secondary" outlined size="small" class="mt-3" @click="show_findings()">
+            <template #icon>
+              <MyIcon name="lucide:file-search" aria-hidden="true" />
+            </template>
+          </Button>
+        </div>
+        <MyAdminStorageFindings v-else ref="findings_view" :initial-kind="findings_request.kind" :available-kinds="available_kinds" />
+      </MyAdminSectionCard>
+    </MyHeightTransition>
   </div>
 </template>
 
@@ -25,15 +31,21 @@ import { has_permission } from '@shared/permissions'
 import { useAdminBackgroundStatus } from '~/features/admin/status'
 
 const props = defineProps<{ focusStorage: boolean }>()
+const emit = defineEmits<{ 'access-denied': [] }>()
 const { user } = useAuth()
 const background_status = useAdminBackgroundStatus()
-const { status, updated_at, stale } = background_status
-const can_read_findings = computed(() => has_permission(user.value, 'admin_access', 'readonly'))
+const { status, updated_at, stale, access_denied } = background_status
+const can_read_findings = computed(() => ! access_denied.value && has_permission(user.value, 'admin_access', 'readonly'))
 const available_kinds = computed(() => status.value?.database.storage_audit_findings.filter(item => item.total > 0).map(item => item.kind) ?? [])
 const findings_request = ref<{ kind?: string }>()
 const findings_section = useTemplateRef('findings_section')
 const findings_view = useTemplateRef('findings_view')
 const details = useTemplateRef('details')
+
+watch(access_denied, (denied) => {
+  if (denied)
+    emit('access-denied')
+})
 
 watch(can_read_findings, (allowed) => {
   if (! allowed)

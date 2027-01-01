@@ -5,11 +5,13 @@
 - 旧文档：`docs-legacy/` 已于 2026-11-19 删除；本文提到的旧手册、旧台账以及“留在原文”的内容，原文都在 git tag `docs-legacy-final`
 - 核对范围：读了附件列表、上传受理、resolve dialog 的代码；运行了附件相关组件测试和单元测试
 - 实现设计：[SID#2.4.4.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对附件命令、上传和版本目录，历史验收沿用原记录。
 
 ## 人类裁定
 
 | 原话或要点 | 落实 |
 | --- | --- |
+| 2026-12-27，同批将多处同名目录移入空目标时递归合并，保留首项目录 ID，同名文件仍需确认 | 已按选择顺序处理并复用同一套名称、预约和冲突检查。[命令用例](../../../../server/services/content/attachments/workspace-command.service.test.ts)覆盖递归合入、跳过后的更名记录、自动编号与预约。[菜单和拖动](../../../../app/components/MyContent/Attachment/Workspace.nuxt.test.ts)核对逆序选择，[冲突提示](../../../../app/components/MyContent/Attachment/Resolve.nuxt.test.ts)核对同路径多来源 |
 | 2026-11-22：机密状态操作不受是否继承限制；仅删除后缀时提示 | 菜单按自身标记决定可执行的动作。按 [LAW](LAW.md#设为机密--取消机密)，取消机密或文件夹改名移除 `.good` 后，仍继承机密才提示；实际状态或删减版关系有变化仍走原确认流程 |
 | 机密附件的名称可见，“就这样” | 现状 |
 | 『机密可读』不能做任何写操作 | 现状 |
@@ -58,24 +60,45 @@
 | 服务端 `privacy-confirmation.ts` 在附件操作和上传受理中判定机密状态变化，未确认时返回 `PRIVACY_CONFIRMATION`；客户端 `PrivacyConfirm.vue` 列出变化，「继续」带 `privacy_digest` 重交；删除了客户端预测 `privacy-effects.ts` 和各对话框里的提示 | 新增 2 项服务端测试，原有服务端测试改为先确认再提交；`pnpm exec vitest run --project app --project server` 2098 项通过，4 项失败为无关的 `[trpc].test.ts`（环境）和 markdown `language.test.ts`；`MyContent` 组件测试 64 项通过；eslint 通过 |
 | `upload-admission.service.ts` 逐个报出文件夹内的问题，并返回 `group_targets`；全选跳过时跳过整个文件夹 | 新增 2 项服务端测试，56 项通过 |
 | `Resolve.vue` 在每组列出整个文件夹；`list-model.ts`、`Card.vue` 把冲突的文件行标红 | 新增组件测试；`MyContent` 组件测试 65 项通过 |
-| 2026-11-22：冲突机制改为目录重名不算冲突。上传受理的文件根检查只对文件行提起冲突，同名的已有目录改为合并（文件进入已有目录）；`workspace-command.service.ts` 的改名/移动/设为机密把目录移到同名目录位置时合并，子项按普通 item 规划（重名文件仍报 `name_conflict`，重名子目录递归合并），被跳过的子项留在原目录，源目录清空后才删除；合并掉的目录通过 `finish_namespace_change` 的 `folder_moves` 让正文引用跟随，不变成删除提示；新建文件夹保持服务端冲突兜底，前端确定按钮在目标已有同名目录或同名文件时禁用。前端 `project_workspace_commands` 对目录合并跳过预计投影，等回执替换整棵树。`Resolve.vue` 的下拉框恢复 PrimeVue 默认尺寸 | `workspace-command.service.test.ts` 新增合并、合并内文件冲突、移动合并、引用跟随、目录撞文件、新建目录冲突回归；`upload-publication.service.test.ts` 把同名目录上传改为合并；`workspace-model.test.ts` 与 `Workspace.nuxt.test.ts` 覆盖合并投影与新建目录禁用；服务端 content/shared 712 项、前端 attachments/uploads 235 项、`MyContent` 组件测试通过；变更文件 eslint 通过 |
+| 2026-11-22：冲突机制改为目录重名不算冲突。上传受理的文件根检查只对文件行提起冲突，同名的已有目录改为合并（文件进入已有目录）；`workspace-command.service.ts` 的改名/移动/设为机密把目录移到同名目录位置时合并，子项按普通 item 规划（重名文件仍报 `name_conflict`，重名子目录递归合并），被跳过的子项留在原目录，源目录清空后才删除；当时用 `folder_moves` 跟随目录合并。改用[稳定 ID](AGENT-DESIGN.md#冲突-resolve)后，文件 ID 保留，被合并的源目录 ID 不再跟随；新建文件夹保持服务端冲突兜底，前端确定按钮在目标已有同名目录或同名文件时禁用。前端 `project_workspace_commands` 对目录合并跳过预计投影，等回执替换整棵树。`Resolve.vue` 的下拉框恢复 PrimeVue 默认尺寸 | `workspace-command.service.test.ts` 新增合并、合并内文件冲突、移动合并、引用跟随、目录撞文件、新建目录冲突回归；`upload-publication.service.test.ts` 把同名目录上传改为合并；`workspace-model.test.ts` 与 `Workspace.nuxt.test.ts` 覆盖合并投影与新建目录禁用；服务端 content/shared 712 项、前端 attachments/uploads 235 项、`MyContent` 组件测试通过；变更文件 eslint 通过 |
 | 2026-11-22：待处理项位置与预计状态。`workspace-model.ts` 的 `project_workspace_rows` 把准备中的上传行按目标路径挂到已存在的目录；目标目录尚不存在（目录上传受理前、新文件夹未同步到）时按路径逐级合成 `pending-folder:` 目录行（无 node、不可编辑、始终展开），不再在根目录显示带 `/` 的整条路径。replace/redact 准备阶段即隐藏原文件、取消后原样恢复；新增 `workspace_deepest_folder_id` 与 `project_workspace_commands`。`panel.ts` 为待处理行自动展开最深已存在祖先目录及其上级，改名/移动命令在发出后立即按预计目录与名称投影（含文件夹子孙），收到成功回执采用服务器结果，`BATCH_REJECTED`、`PRIVACY_CONFIRMATION` 及其他明确 4xx 拒绝立即回到原位置原名，结果未知时保留预计状态并在行上标记『结果待确认』、沿用原 `request_id` 重试。`admission.ts` 的准备项携带 purpose/source/replacement 以支持替换隐藏。合成目录行与待处理项同组，不能与普通项混选，右键无菜单 | `workspace-model.test.ts`、`panel.test.ts` 新增投影、展开、合成目录、替换、结果待确认回归；单元 142 项、`MyContent` 组件测试 53 项通过；nuxt typecheck 仅剩既有 `browser-upload.test.ts` 类型错误；变更文件 eslint 通过 |
 | `Resolve.vue` 选项「只重试」，按钮「提交」 | Resolve 组件测试 13 项通过；eslint、vue-tsc 通过 |
 | 服务端下发 `is_redaction`，`presentation.ts` 按机密、删减版、公开三种出图标和颜色；`PrivacyConfirm.vue` 显示变化前后的标记；上传行用 `attachment_upload_privacy` 判定删减版；正文卡片和图片标条改配色（见 [SID#2.4.2.AGENT](../2_STML/AGENT.md)） | markdown 与 attachments 单元测试 401 项通过（含新增上传行判定）；`MyContent` 组件测试 64 项通过；eslint 通过；typecheck 只剩 3 个已有错误 |
 | 2026-11-23：列表“+”菜单和文件夹右键菜单共用 `attachment_add_menu_items()`；上传准备中禁用上传和上传文件夹，但仍可新建文件夹，根目录“+”按钮继续整体禁用 | `list-interaction.test.ts` 16 项、附件 List/Workspace 组件测试 39 项通过；定向 ESLint 与 `git diff --check` 通过 |
 | 2026-11-23：UI-B06 上传准备行在单文件错误为空时显示整批受理错误。正文和悬停提示共用失败文案 | Workspace 和 Card 的 49 项组件测试通过，覆盖原因回退、单文件错误优先、无原因时的简短文案，以及受理错误清除后恢复进度 |
 
-2026-11-24 批次 5 核对直接操作豁免和整批回滚。覆盖目录子孙、其他项目、删减版关系及被跳过条目的连带变化。见[机密确认验收](../../../TMP-UI-AUDIT.md#批次-5-验证)。
+2026-11-24 批次 5 核对直接操作豁免和整批回滚。覆盖目录子孙、其他项目、删减版关系及被跳过条目的连带变化。见[机密确认验收](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1182-L1186)。
 
 ## 待办
 
-[全站待办](../../../TODO.md#稍后)维护附件界面的验收进度，逐项结果见 [UI 审查清单](../../../TMP-UI-AUDIT.md#填写与验收约定)。本领域的典型场景如下。
+[全站待办](../../../TODO.md)统一导航。下表和[协议版本目录走查](#协议版本目录走查)保留未逐项完成人工确认的场景。
 
 | 场景 | 核对点 |
 | --- | --- |
 | 文件夹上传重名 | `pnpm dev` 下上传一个含重名文件的文件夹，查看冲突弹窗 |
 | 『附件状态变更确认』 | 在 `x.good` 文件夹里放 `a.jpg`，再上传或改名出 `a.jpg.good`，应先弹 dialog；显式设为机密或取消机密时，直接选中项的预期变化不弹框，目录子孙及其他项的连带变化仍列出，点『继续』后才执行 |
 | 附件状态图标 | 列表、上传中的行、确认 dialog 里机密为琥珀色锁上的锁，删减版为蓝色打开的锁 |
+| 选择与上传 | 选择窗口打不开、空目录、同名子项、预约目标与普通文件混合出现时，核对重试、跳过与清洗范围。上传暂停、失败、处理中分别核对右键菜单和重选文件 |
+| 正文与目录 | 粘贴时可改名。比较仅目录、展开直属文件、仅有孙级文件。长路径的未引用标志要能悬停和读屏。切换分栏、发布、失权、离开后迟到的上传不能插到新文档开头 |
+| 删除确认 | 分别保留云端引用、未保存引用、两者都有和仅封面命中。检查明暗主题、原行号、封面标记与间接影响。查询失败应能从原入口重试 |
+| 菜单和冲突 | 对上传预约、只读附件和混合选择核对操作理由。旧删减入口不可见，另存为公开文件时重名和机密关系须分开确认 |
+
+### 上传与菜单走查
+
+参考[原上传和下载场景](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L846-L1011)与[中断处理记录](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-NOW.md#L30-L53)。历史「复制 Markdown」对应现行「复制 STML」，以[当前入口](AGENT-DESIGN.md#复制和插入-stml)为准。
+
+- [ ] 目录树首载慢、失败、已删除和失权。检查自然排序、待处理行位置、祖先展开、移动目标换选、预计名称和进度。断线后区分明确失败与结果待确认，确认重试沿用正确命令身份。
+- [ ] 单个和多个传输分别核对右键动作、不可读文件、暂停与重选、分片失败、重试和服务端处理中。测试清洗后再遇重名、先选跳过和长列表滚动。冲突只列本轮项目，状态变化确认列出所有受影响项。
+- [ ] 操作前说明尚未执行，提交用勾图标。区分直接设密与目录连带变化、公开删减版关系及取消。按既有裁定，批量跳过、编号等结果从附件列表核对。上传成功但未插入时检查手动插入提示。
+
+### 协议版本目录走查
+
+系统目录已经实施，规则见[协议的版本目录](AGENT-DESIGN.md#协议的版本目录)。[隔离库演练](../../../../scripts/verify/content-engine.ts)和[目录用例](../../../../tests/e2e/policy-version-folders.spec.ts)可核对数据分区。下列界面细节仍需人工复核。
+
+- [ ] 宽窄屏和明暗主题下，用键盘展开、折叠和返回。普通刷新保留手动折叠，新出现的版本及重新打开的面板默认展开。真实名为 `current`、`v1` 的目录仍按普通项操作。
+- [ ] 新增、粘贴和根部拖入落在 `current`，明确投向已冻结目录时拒绝。核对空白处、标题、分隔条和混合多选。协议不提供机密操作，带 `.good` 的非法路径也应被拒绝。
+- [ ] 空轮次不产生空版本目录，用户创建的空目录会冻结。只复用早期附件、跨版同名、取消排期、恢复和重复提交时，核对历史目录成员、公开范围、可下载版本和签署材料。
+- [ ] 发布预览后从另一页改目录，旧预览不能直接发布。上传或图片处理迟到时，确认冻结项未变，新的 `current` 没有混入旧轮次的结果。
 
 ## 旧资料去向
 
@@ -102,17 +125,36 @@
 - **单件受理入口已清理。** #105 删除了未被应用、脚本或测试调用的 `begin` 和只随它生效的工厂参数。公开的 `beginUploadBatch` 仍走 `admit_upload_batch`，分片阶段才调用 `initialize`；动态的 `uploads[operation]` 仍只接受 `get`、`initialize`、`resume`、`seal`、`cancel`。现行 schema 与批量受理对单文件大小和会话过期的校验保留。
 - **旧分片写入和发布函数已清理。** #106 删除了 `record_transfer_part` 和 `complete_transfer_in_transaction`，以及同仓库单测里只覆盖它们的用例。实际续传、封口、采用仍走 `upload-session.service.ts` 和 `upload-session.repository.ts`，承载分片授权核对和采用回执；`accept_transfer`、`claim_transfer`、`verify_transfer_attempt` 和会话、尝试、分片表仍在用，存储盘点和测试环境清理也读这些表。
 - **旧句柄键函数已清理。** #105 删除了只有定义的 `upload_source_handle_key`。现行运行时用 `<actor_id>:<scope_id>:session:<session_id>` 读写 `handleStorageName` 指定的 IndexedDB，仍支持刷新后恢复、句柄无权时重选文件；文件顶部的 `GoldenRetriever` 容量说明已补上适用时期，保留作者原话、现行键和 IndexedDB 内容。
-- **旧复制分支已清理。** `content_selection_markdown` 已删除，两条选区用例改测现行 `content_selection_html`，继续覆盖选区展开、去重、空文件夹和轮播分组，断言改为 HTML 卡片。`content_attachment_markdown` 与 `content_folder_markdown` 仍为冻结的旧渲染器单测保留。 [选区用例](../../../../app/features/content/attachments/drag-transfer.test.ts) · [现行复制入口](../../../../app/features/content/attachments/markdown-action.ts#L12)
+- 旧 Markdown 复制入口已退役。现行[STML 选区生成](../../../../app/features/content/attachments/stml-action.ts)与[编辑器落点](../../../../app/features/content/stml/editor.test.ts)分别核对展开、去重、轮播分组和原位插入。粘贴前的命名由[共用工作区](../../../../app/components/MyContent/EditorWorkspace.vue)处理。
 
-### 附件兼容行为与待裁定
+### 附件历史数据与现行回执
 
-- **旧回执格式已退役。** 成功的附件命令、上传受理和上传发布回执都要求 `refresh`，`{}` 表示无变化。附件命令和上传受理按原请求重放，有效期为 [24 小时](../../../../config/app-settings.yaml#L71)，过期后只压缩结果并保留指纹与请求编号。已完成的会话仍可直接查询或重复采用，重放用回执指定的范围通知投影。2026-12-11 17:33（北京时间）生产只读盘点中，76 条命令回执均已压缩，62 条完成上传均有 `refresh`，其中 4 条仍带旧删减意图并继续解码。旧快照按匹配的应用版本恢复，升级前在隔离环境核对回执形状。 [命令重放](../../../../server/services/content/workspace.repository.ts#L111) · [上传重放](../../../../server/services/content/upload-session.service.ts#L280) · [过期压缩](../../../../server/services/content/command-receipts.service.ts#L42) · [恢复约定](../../../1_workflows/4_maintain/AGENT-DESIGN.md#误操作后的恢复)
-- **旧传输模式仍有数据约束。** [transfer-session.repository.ts:9–22、138、180–187](../../../../server/services/content/transfer-session.repository.ts#L9) 留有 `copy`、`restore`、`legacy_public`、`legacy_private` 与非上传任务的 SHA 校验，当前受理只写 `upload`、`aliyun`。[基线 SQL:379–388](../../../../migrations/20261204051200_baseline.sql#L379) 仍保留这些枚举，[工作区预约:97–108](../../../../server/services/content/workspace.repository.ts#L97) 与 [存储审计:124–132](../../../../server/services/storage-audit/repository.ts#L124) 仍查询共享账本，[收尾清理:111](../../../../server/services/content/upload-lifecycle.service.ts#L111) 明确跳过旧位置。若要简化，先核对各操作、位置、状态的行数及清理中的 attempt、对象版本和历史恢复点，明确清理或保留归属后再变更 schema。现有基线与已冻结迁移仍用于升级验证。
+- **旧回执格式已退役。** 成功的附件命令、上传受理和上传发布回执都要求 `refresh`，`{}` 表示无变化。附件命令和上传受理按原请求重放，有效期为 [24 小时](../../../../config/app-settings.yaml#L122)，过期后只压缩结果并保留指纹与请求编号。仅现行格式的完成会话可直接查询或重复采用，重放按回执指定的范围通知投影。2026-12-11 17:33（北京时间）生产只读盘点中，76 条命令回执均已压缩，62 条完成上传均有 `refresh`，其中 4 条带旧删减意图。当时的解码入口已下线，这 4 条只保留历史记录。旧快照按匹配的应用版本恢复，升级前在隔离环境核对回执形状。 [命令和受理回执重放](../../../../server/services/content/attachments/workspace.repository.ts#L181-L205) · [重复采用已完成的上传](../../../../server/services/content/attachments/uploads/upload-session.service.ts#L332-L338) · [过期压缩](../../../../server/services/content/attachments/command-receipts.service.ts#L42-L46) · [恢复约定](../../../1_workflows/4_maintain/AGENT-DESIGN.md#误操作后的恢复)
+- **传输操作与对象摘要已退役的部分。** [传输受理](../../../../server/services/content/attachments/uploads/transfer-session.repository.ts)只接受现行上传意图。旧传输操作 `copy`、`restore` 和旧位置不能新建传输。[测试](../../../../server/services/content/attachments/uploads/transfer-session.repository.test.ts)在执行 SQL 前拒绝旧意图。附件和传输尝试的字节摘要已移除，幂等请求的意图指纹、分片校验、对象版本和任务执行权仍有用途。
 - **旧纯路径拖放解码已退役。** #94 按裁定移除了旧标签页发送纯路径的兼容分支。现行 JSON 拖放及无效数据拒绝由定向回归覆盖。 [拖放实现](../../../../app/features/content/attachments/drag-transfer.ts) · [拖放测试](../../../../app/features/content/attachments/drag-transfer.test.ts) · [退役裁定与验收](../../AGENT.md#2026-12-05-退役前核对与裁定)
-- **历史机密附件统一按 `.good` 路径规则处理。** 2026-12-04 人类裁定统一。当日北京时间 23:12 在生产库的 160 条附件记录中，只读统计 `is_private=1` 且路径各段均未以 `.good` 结尾的行，共 0 条。[LAW:67–70](LAW.md#L67)用同名删减版规则和路径后缀判定机密。当前[影响预估](../../../../server/shared/content-workspace.ts#L87)、[引用历史重算](../../../../server/services/content/reference-history.service.ts#L62)仍保留路径无 `.good` 的历史机密行，[上传替换测试](../../../../server/services/content/upload-publication.service.test.ts#L381)也覆盖该形态。核对旧恢复点时也应统计，若有历史行，统一时须保持机密权限，核对改名冲突、同名公开删减版和引用跟随，再演练存量迁移。[附件状态变更命令](../../../../server/services/content/workspace-command.service.ts#L244)
-- **旧删减版与独立公开文件共用部分上传和读取名称。** 现行另存仍走 `copy` 和 `save_as_redaction`。本地受理已停接旧 `redact` 或 `redacted`，保留完成会话的历史意图与回执读取。 [旧模式与任务记录](../5_images/AGENT.md#旧删减版的在线入口和退役条件)
+- **旧机密行仍受保护。** 2026-12-04 人类裁定按 `.good` 路径统一。当日北京时间 23:12 只读盘点生产库，当时 160 条附件中路径各段都无 `.good` 且 `is_private=1` 的记录为 0。此结论只覆盖该次盘点。[工作区判定](../../../../server/shared/content-workspace.ts)和[上传替换回归](../../../../server/services/content/attachments/uploads/upload-publication.service.test.ts)仍保护这种历史行。退出前须覆盖所有可恢复副本，按实际记录核对机密权限、改名冲突、公开配对和稳定 ID。存在这类数据时先单独演练保密迁移，不能仅据路径开放。
+- **旧删减意图不重放。** 2026-12-27 裁定下线旧参数。已完成会话的历史数据不改写。旧意图的查询和采用返回 409，即使已经完成也不能重放。现行格式的完成回执仍可查询和重放。[新旧回执重放测试](../../../../server/services/content/attachments/uploads/upload-publication.service.test.ts#L774-L795) · [会话解析](../../../../server/services/content/attachments/uploads/upload-session.repository.ts)
+- 现行「作为删减版」用图片编辑模式 `copy` 另存为独立公开文件。普通替换用 `source` 指向原附件。两者与旧的传输操作 `copy` 无关。[旧入口退役](../5_images/AGENT.md#旧删减版的在线入口和退役条件)
 
 ### 附件上传说明
 
 - **20 GiB 的单位对象已修正。** #105 已把设计文档该行改为「每文件大小上限 20 GiB」，与配置的每批 500 项、每文件 20 GiB 一致；浏览器和服务端受理都按单文件检查字节数，批次 schema 只限制条目数。
-- **封口和配置边界已补全。** 设计文档第 5 步已改为：只有带来源的图片编辑上传，以及旧的、不带图片意图的删减版上传，才在封口时读至多 12 字节的文件头；普通图片上传由后续图片任务识别和处理。同一节补记了上传收尾由后台任务 `uploads` 执行、受 `app.contentUploads.enabled` 开关控制。 [封口实现](../../../../server/services/content/upload-session.service.ts#L231) · [运行配置](../../../../config/shared.yaml#L129) · [收尾扫描](../../../../server/services/content/upload-api.service.ts#L117) · [插件登记测试](../../../../server/plugins/content-uploads.test.ts#L9)
+- **封口检查。** 现行图片编辑上传在封口时核对 PNG 文件头，普通图片由后续任务识别。旧删减上传已停用。对象检查和后台收尾见[上传协议](AGENT-DESIGN.md#上传协议)。
+
+## 纯 ID 引用
+
+2026-12-15，附件与封面引用改由空间内的附件节点 ID 定位。移动、隐私变更与替换仍在原目录事务中完成。正文使用的节点及删减版依旧进入删除影响确认。实现见[引用规则](../3_references/AGENT-DESIGN.md#写法细则)。
+
+## 2026-12-17 版本目录兼容与恢复
+
+参见[实现说明](AGENT-DESIGN.md#协议的版本目录)和[隔离库演练](../../../../scripts/verify/content-engine.ts)。无 DDL 或批量重写。读取时忽略旧技术根的冻结标记。已有普通项按首次冻结版组织，真实名为 current 或 v1 的文件夹仍是普通项。旧版正文、对象版本、节点 ID、签署记录和 content_hash 不重算。
+
+切换前停写并排空旧上传和图片任务，备份数据库及匹配的应用与对象状态。在隔离副本按 entry_id 读取完整附件行，运行 inspect_folders，核对每版的引用 ID、目录成员、对象版本和签署摘要。若父子首次冻结版不同、父节点缺失或父路径不符，工作区和发布拒绝处理并报告实体及节点。此类历史需要逐版核对，保留原数据，待人类决定兼容映射。不要自动改名、合并或拆散父子关系。
+
+首次写入失败由事务回滚，重试前刷新工作区。发布响应丢失时保留原 submission_id 与原参数查回执。若需撤回，先停写并核对切换后新增的上传、发布及签署。已产生分树数据后不能直接运行只按相对路径处理的旧应用。无新增业务数据时可协调恢复切换前整套备份，否则保留新数据并前向修复。未连接真实库、未部署。
+
+## 2026-12-23 协议附件身份裁定
+
+人类决定退役附件字节 SHA-256，包括上传、转码、复制和发布前补算。协议预览和发布核对同一完整快照。新签署格式 4 使用附件 ID、相对路径、存储服务、桶、对象键、OSS 版本、ETag、大小和图片各角色的对象身份。目录按真实祖先关系取成员。旧签署、决定、正文摘要、节点版本和冻结规则不变。ETag 只作对象元数据。
+
+维护窗口停写并排空上传、图片任务，备份后执行 20261221100000 至 20261221100300。清理旧 JSON 回执及图片元数据里的文件摘要，删除附件、传输尝试、旧迁移对象的字节摘要列。已有 OSS 身份完整的文件无需重传。身份缺失时核对原始对象回执，不以当前同键对象补位。

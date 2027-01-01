@@ -65,19 +65,6 @@ it('opens all groups and folders by default and resets manual folds for a new re
   expect(next_tree.get('[data-path="docs/new.txt"]').isVisible()).toBe(true)
 })
 
-it.each(['fail', 'keep', 'discard'] as const)('handles redacted %s through the retry action', async (action) => {
-  const wrapper = await open('redacted')
-  wrapper.getComponent(Select).vm.$emit('update:modelValue', action)
-  await wrapper.get('button[aria-label="提交"]').trigger('click')
-  if (action === 'fail') {
-    expect(wrapper.emitted('close')).toHaveLength(1)
-    expect(wrapper.emitted('submit')).toBeUndefined()
-  }
-  else {
-    expect(wrapper.emitted('submit')?.at(- 1)).toEqual([{ ... error_policy_schema.parse({}), redacted: action }])
-  }
-})
-
 it('shows only this round’s conflicting targets under their own reason in an uploaded folder', async () => {
   const wrapper = await open()
   const items = [
@@ -91,6 +78,21 @@ it('shows only this round’s conflicting targets under their own reason in an u
   expect(wrapper.get('[role="tree"][aria-label="名称冲突"]').findAll('[data-path]').map(row => row.attributes('data-path'))).toEqual(['album', 'album/a.txt'])
   expect(wrapper.get('[role="tree"][aria-label="含非法字符"]').findAll('[data-path]').map(row => row.attributes('data-path'))).toEqual(['album', 'album/bad:x.txt'])
   expect(wrapper.findAll('button[data-error]').map(card => card.attributes('data-path'))).toEqual(['album/a.txt', 'album/bad:x.txt'])
+})
+
+it('shows each source sharing a conflict target without mistaking upload indexes for node IDs', async () => {
+  const wrapper = await open()
+  const nodes = ['B', 'D'].map((name, i) => ({ id: i + 1, parent_id: 10 + i, path: `${name}/docs/x.txt`, name: 'x.txt', kind: 'file' as const, version: 'v' }))
+  const items = nodes.map(node => ({ ... workspace_issue('C/docs/x.txt', 'name_conflict', 'NAME_TAKEN', '同名'), item: node.id }))
+  await wrapper.setProps({ nodes, workspaceIssues: true, resolution: { items, valid_count: 1 } })
+  expect(wrapper.findAll('[data-path="C/docs/x.txt"]')).toHaveLength(1)
+  expect(wrapper.text()).toContain('同一目标共 2 项')
+  for (const node of nodes)
+    expect(wrapper.text()).toContain(node.path)
+  await wrapper.setProps({ workspaceIssues: false })
+  expect(wrapper.text()).toContain('同一目标共 2 项')
+  for (const node of nodes)
+    expect(wrapper.text()).not.toContain(node.path)
 })
 
 it('prevents retry and dismissal while pending', async () => {

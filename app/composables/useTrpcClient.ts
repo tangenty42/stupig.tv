@@ -1,9 +1,10 @@
 import type { AppRouter } from '@server/trpc/router'
-import type { ApplicationError } from '@shared/content-reference-error'
+import type { ApplicationError } from '@shared/content/references/reference-error'
 import type { inferRouterOutputs } from '@trpc/server'
-import { parse_application_error } from '@shared/content-reference-error'
+import { parse_application_error } from '@shared/content/references/reference-error'
 import { settings } from '@shared/settings'
 import { createTRPCClient, httpBatchLink, httpLink, splitLink, TRPCClientError } from '@trpc/client'
+import { http_error_status } from '~/utils/error'
 
 type RouterOutputs = inferRouterOutputs<AppRouter>
 interface UploadOutputByPath {
@@ -27,7 +28,7 @@ interface TrpcResponse<T> {
 
 const DEFAULT_API_ERROR_MESSAGE = '《我们仍未知道那天所发生の网络错误の名字》'
 
-const unauthorized_tasks = new WeakMap<object, Promise<void>>()
+const unauthorized_tasks = new WeakMap<object, { login: string, task: Promise<void> }>()
 let last_request_at = 0
 let presence_started = false
 let ping_pending = false
@@ -47,15 +48,6 @@ export class TrpcApiError extends Error {
   }
 }
 
-export function get_trpc_error_status(error: unknown) {
-  const value = error as {
-    statusCode?: number
-    status?: number
-    data?: { httpStatus?: number }
-  }
-  return value?.data?.httpStatus ?? value?.statusCode ?? value?.status
-}
-
 function stamp_request_activity() {
   if (import.meta.client) {
     last_request_at = Date.now()
@@ -64,7 +56,7 @@ function stamp_request_activity() {
 
 export function useTrpcClient() {
   const nuxt_app = useNuxtApp()
-  const { logout, user } = useAuth()
+  const { handle_session_expired, current_login, user } = useAuth()
   const trpc_path = `${settings.app.api.base.replace(/\/$/, '')}/trpc`
   const trpc_url = import.meta.server
     ? new URL(trpc_path, useRequestURL()).toString()
@@ -90,9 +82,11 @@ export function useTrpcClient() {
     fetch: async (input, init) => {
       stamp_request_activity()
       let release = false
-      if (String(input).includes('content.commandDraft') && typeof init?.body === 'string' && new TextEncoder().encode(init.body).byteLength < 64 * 1024) {
+      const policy_lease = String(input).endsWith('/admin.policies.editLease')
+      if ((policy_lease || String(input).includes('content.commandDraft')) && typeof init?.body === 'string' && new TextEncoder().encode(init.body).byteLength < 64 * 1024) {
         try {
-          release = JSON.parse(init.body).kind === 'release'
+          const body = JSON.parse(init.body)
+          release = policy_lease ? body.release === true : body.kind === 'release'
         }
         catch {}
       }
@@ -107,27 +101,31 @@ export function useTrpcClient() {
     links: [splitLink({
       // A release must start immediately during pagehide, before timers freeze.
       // Large final snapshots still rely on normal requests and lease expiry.
-      condition: operation => /^content\.(?:createDraft|listDrafts|getDraft|acquireDraft|commandDraft|draftSyncCredentials)$/.test(operation.path),
+      // The editor already batches references to the server's per-request limits.
+      condition: operation => operation.path === 'admin.policies.editLease' || /^content\.(?:createDraft|listDrafts|getDraft|acquireDraft|commandDraft|draftSyncCredentials|referenceTargets)$/.test(operation.path),
       true: httpLink(transport_options),
       false: httpBatchLink(transport_options),
     })],
   })
 
-  function handle_unauthorized() {
+  function handle_unauthorized(login: string) {
     const active = unauthorized_tasks.get(nuxt_app)
-    if (active) {
-      return active
+    if (active?.login === login) {
+      return active.task
     }
 
     const task = Promise.resolve()
-      .then(() => logout())
-      .finally(() => unauthorized_tasks.delete(nuxt_app))
-    unauthorized_tasks.set(nuxt_app, task)
+      .then(() => login === current_login() ? handle_session_expired() : undefined)
+      .finally(() => {
+        if (unauthorized_tasks.get(nuxt_app)?.login === login)
+          unauthorized_tasks.delete(nuxt_app)
+      })
+    unauthorized_tasks.set(nuxt_app, { login, task })
     return task
   }
 
-  async function normalize_error(error: unknown): Promise<never> {
-    const status = get_trpc_error_status(error)
+  async function normalize_error(error: unknown, login: string | null): Promise<never> {
+    const status = http_error_status(error)
     const missing_server_error = error instanceof TRPCClientError && ! error.shape
     const cause = missing_server_error ? error.cause : error
     if (status === undefined && cause instanceof Error && cause.name === 'AbortError') {
@@ -136,8 +134,8 @@ export function useTrpcClient() {
       throw cancelled
     }
 
-    if (status === 401) {
-      await handle_unauthorized()
+    if (status === 401 && login && login === current_login()) {
+      await handle_unauthorized(login)
     }
 
     const transport_failed = status === undefined && (missing_server_error || error instanceof TypeError)
@@ -148,11 +146,12 @@ export function useTrpcClient() {
   }
 
   async function call<T>(request: Promise<T>) {
+    const login = current_login()
     try {
       return await request
     }
     catch (error) {
-      return normalize_error(error)
+      return normalize_error(error, login)
     }
   }
 
@@ -169,6 +168,7 @@ export function useTrpcClient() {
     }
 
     stamp_request_activity()
+    const login = current_login()
 
     try {
       return await new Promise<Output>((resolve, reject) => {
@@ -235,7 +235,7 @@ export function useTrpcClient() {
       })
     }
     catch (error) {
-      return normalize_error(error)
+      return normalize_error(error, login)
     }
   }
 

@@ -21,24 +21,30 @@ Deploy 与 Maintenance Deploy 共用串行队列，服务器另有发布锁。�
 
 服务器对每个服务默认最多检查 72 次、间隔 5 秒，可由部署脚本的 `HEALTH_ATTEMPTS`／`HEALTH_INTERVAL_SECONDS` 调整；退出或重启循环会提前失败。检查通过后只用 `docker image prune -f` 清理悬空镜像，共享宿主机不追加 `-a`，以保留其他站点暂未运行的镜像。
 
-这里的健康检查包含容器就绪与公网验收：公网首页、`/api/hooks/healthz`，公开 WSS 的连接及订阅，公开连接拒绝草稿主题，草稿 WSS 拒绝匿名和伪票。它不发送业务消息，也没有覆盖真实登录态草稿编辑、附件读写或页面视觉验收；按本次改动补做对应业务冒烟。
+这里的健康检查包含容器就绪与公网验收：公网首页、`/api/hooks/healthz`，公开 WSS 的连接及订阅，公开连接拒绝草稿主题，草稿 WSS 拒绝匿名和伪票。公开连接订阅草稿主题时，显式订阅拒绝可直接核验。若 broker 按配置正常断开，另开连接复测公开订阅并重试禁用主题。异常断开、应答不匹配或超时均视为失败。重复正常断开只是间接证据，不能单独证明拒绝原因。公网验收不发送业务消息，真实登录态草稿编辑、附件读写和页面视觉仍按本次改动补做业务冒烟。
 
 执行依据：[Deploy](../../../.github/workflows/deploy.yml)、[远端部署脚本](../../../scripts/deploy/remote.sh)、[公网验收](../../../scripts/deploy/verify-public.ts)。
 
 ## 授权维护计划
 
 1. 从被拦截的 Deploy 日志取得完整的 64 位 `plan_id`，核对提交、待执行迁移、目标库和预计停机影响。计划保存在服务器 `DEPLOY_DIR/.release-plans/<plan_id>/`。
-2. 安排维护窗口，先停止独立 worker、外部 cron 等写入者。在 Actions → **Maintenance Deploy** 选择 `main`，填写计划 ID 并勾选 `confirm_maintenance`。
-3. 工作流读取计划中的确切提交，先准备并预检 ESA，再复用已经固定的应用和 broker 镜像。服务器核对计划、停止受控应用、再次核对计划，之后才备份并验证恢复、执行维护迁移、验收数据和启动服务。
+2. 安排维护窗口，先停止独立 worker、外部 cron 等写入者。计划含旧短信和设备限流切换时，提前安排[停写和排空](../4_maintain/AGENT-DESIGN.md#旧限流排空)。在 Actions → **Maintenance Deploy** 选择 `main`，填写计划 ID 并勾选 `confirm_maintenance`。只有空库基线显示 `action: initialize` 时才同时勾选 `confirm_temporary_trigger_creation`。
+3. 工作流读取计划中的确切提交，先准备并预检 ESA，再复用已经固定的应用和 broker 镜像。服务器核对计划、停止受控应用、再次核对计划，之后才备份并验证恢复、执行维护迁移、核对迁移完成回执和启动服务。
 4. 应用检查通过后发布同一提交的 ESA；核对工作流各阶段及回执，再完成本次维护对应的业务验收。工作流不会替操作者恢复已手动停止的外部任务。
 
-已获授权且具备仓库写权限时，也可用同一入口：
+已获授权且具备仓库写权限时，也可按计划选择一条命令。已有库包括只登记基线的 `action: record`，多传触发器确认会被服务器拒绝。
 
 ```sh
+# 存量库
 gh workflow run maintenance-deploy.yml --ref main -f plan_id='<完整计划 ID>' -F confirm_maintenance=true
+
+# 仅空库初始化
+gh workflow run maintenance-deploy.yml --ref main -f plan_id='<完整计划 ID>' -F confirm_maintenance=true -F confirm_temporary_trigger_creation=true
 ```
 
-计划绑定候选提交、两个镜像 digest、env／Compose 摘要、原运行版本和配置、数据库身份、完整迁移清单及账本。任一变化导致重新计算的计划不同，就须重新预检并确认新计划；不编辑 `plan.json` 或 `decision.env` 来消除差异。维护工作流不重新构建镜像，也不自动扩大原计划范围。
+[远端部署脚本](../../../scripts/deploy/remote.sh)为创建触发器单独执行空库基线并核实权限恢复。其余待办随后连续执行，存量库直接执行待办链。需要在新旧列并存时抽查的项目安排在[隔离副本](../4_maintain/AGENT-DESIGN.md#统一-stml-内容引擎切换)。
+
+计划绑定候选提交、两个镜像 digest、env／Compose 摘要、原运行版本和配置、数据库身份、完整迁移清单及账本。任一变化导致重新计算的计划不同，就须重新预检并确认新计划；不编辑 `plan.json` 或 `decision.env` 来消除差异。维护工作流不重新构建镜像，也不自动扩大原计划范围。[发布检查](../../../scripts/deploy/release.ts)在验证迁移结果、签出成功回执和评估自动回退时，都重新比对原计划的数据库身份及完整迁移清单。
 
 切换 GHCR 后，使用 ACR digest 的旧维护计划需重新预检。数据库状态允许自动回退时，服务器使用已有的旧镜像和旧 Compose 恢复应用。历史 ACR 镜像和恢复配置至少保留到 GHCR 发布及回退验收完成。
 
@@ -49,11 +55,12 @@ gh workflow run maintenance-deploy.yml --ref main -f plan_id='<完整计划 ID>'
 | 停止阶段 | 当前边界与下一步 |
 | --- | --- |
 | runner 预检、构建或服务器候选预检 | 查看失败步骤；正式服务尚未切换。已推送镜像标签不会因后续失败自动改回 |
+| 无法核对原应用或消息服务 | 正式配置与容器未切换。检查原有 Compose 服务清单、容器、运行状态和本机镜像后重试。旧服务查询失败时不得按首次部署继续 |
 | 提示需要维护发布 | 旧服务保持运行；核对计划后走上节，不反复重跑普通 Deploy |
 | 提示 SQL 可能部分执行 | 保留现场，按迁移恢复流程核对实际结构和账本；维护确认不跳过此项 |
 | 普通发布启动或检查失败 | 仅在数据库仍为原状态、或只完成了预检允许的自动迁移时尝试恢复旧镜像和配置，并检查旧容器。数据库身份、迁移清单、摘要和完成状态都要通过回退核对 |
 | 维护备份／恢复验证失败，迁移尚未开始 | 未执行生产迁移；脚本可按原状态恢复此前运行的旧服务。核对日志后处理备份前提 |
-| 维护迁移命令已开始，或回退检查不通过 | 停止应用，保留数据库、配置、备份和日志，转人工恢复；即使同为 `cloud-v1` 也不自动启动旧写者 |
+| 维护迁移命令已开始，或回退检查不通过 | 尝试停止应用并复核容器状态。无法确认停写时立即人工检查。保留数据库、配置、备份和日志，转人工恢复。即使同为 `cloud-v1` 也不自动启动旧写者 |
 | 首次部署没有旧镜像，或自动回退未完整完成 | 根据日志人工恢复，不能把工作流退出当成旧服务已恢复 |
 | 应用已通过检查，随后 ESA 发布失败 | 新应用保留；按下节查 ESA 阶段和实际版本，修复后单独发布，不假定应用一起回退 |
 
@@ -70,7 +77,7 @@ gh workflow run maintenance-deploy.yml --ref main -f plan_id='<完整计划 ID>'
 | 位置 | 保存什么、用于什么 |
 | --- | --- |
 | 服务器 `.release-plans/<plan_id>/plan.json` | 固定计划、目标及迁移准入状态；同目录有候选 `.env.prod`、`docker-compose.yml` 和生成的 `decision.env` |
-| 同目录 `backup-verification.log`、`maintenance.log`、`data-verification.log` | 维护备份、迁移和启动前数据校验；只在运行到对应阶段时产生 |
+| 同目录 `backup-verification.log`、`maintenance.log`、`data-verification.log` | 维护备份、迁移和启动前的迁移回执校验。只在运行到对应阶段时产生 |
 | 同目录 `public-verification.log`、`final-migrations.log`、`receipt.log`、`rollback-check.log` | 公网验收、迁移完成、回执保存或失败回退检查 |
 | 同目录 `result.json` | 应用就绪回执，含计划、run ID/attempt、迁移指纹及验收范围；在 ESA 发布之前生成 |
 | 部署目录 `.deploy-failure-<服务名>.*.log` | 容器就绪失败等路径保留的最后 80 行原始日志；CI 只打印位置 |

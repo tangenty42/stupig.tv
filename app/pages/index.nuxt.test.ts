@@ -37,7 +37,7 @@ it('introduces the group and offers the way to the archive and the contact page'
   expect(texture.classes()).toContain('i-stupig:good')
   expect(texture.attributes('aria-hidden')).toBe('true')
 
-  expect(wrapper.get('a[href="/content"]').text()).toMatch(/<\d+>/)
+  expect(wrapper.get('a[href="/story"]').text()).toMatch(/<\d+>/)
   expect(wrapper.get('a[href="/contact"]').text()).toBeTruthy()
   expect(text).toContain('蠢人，你在期待什么？')
 })
@@ -51,7 +51,7 @@ function intermediate_gaps(from: number) {
 it('gradually changes the archive emoji speed before settling at the hover and normal rates', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   const wrapper = await mount_home()
-  const link = wrapper.get('a[href="/content"]')
+  const link = wrapper.get('a[href="/story"]')
   const first = emoji.rolls
   await vi.advanceTimersByTimeAsync(500)
   expect(emoji.rolls - first).toBe(5)
@@ -80,7 +80,7 @@ it('gradually changes the archive emoji speed before settling at the hover and n
 it('retains the current emoji cycle when reversing, ignores touch and stops on unmount', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   const wrapper = await mount_home()
-  const link = wrapper.get('a[href="/content"]')
+  const link = wrapper.get('a[href="/story"]')
   await vi.advanceTimersByTimeAsync(145)
   const before_hover = emoji.rolls
   await link.trigger('pointerenter', { pointerType: 'mouse' })

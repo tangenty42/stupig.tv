@@ -2,6 +2,7 @@ import type { PermissionGrant } from '@shared/permissions'
 import type { AuthResult } from '@shared/types/auth'
 import { normalize_permission_grants } from '@shared/permissions'
 import { settings } from '@shared/settings'
+import { http_error_status } from '~/utils/error'
 
 export interface LoginUser {
   id: number
@@ -15,8 +16,8 @@ export interface LoginUser {
 }
 
 export function useAuth() {
-  const { info, dead } = useMyToast()
-  const { broadcast_login, broadcast_logout } = useDataSync()
+  const { error, info, dead } = useMyToast()
+  const { broadcast_login, broadcast_logout, login_generation } = useDataSync()
 
   const user = useCookie<LoginUser | null>(settings.app.auth.cookie.userName, {
     default: () => null,
@@ -62,12 +63,15 @@ export function useAuth() {
     }
   }
 
+  function current_login() {
+    const account = user.value
+    return account ? `${account.id}:${login_generation()}` : null
+  }
+
   async function logout() {
-    // Guards against a reload loop: the 401 handler calls this on every failed
-    // request, and once the user cookie is gone there is nothing left to clear.
-    if (! user.value) {
+    const login = current_login()
+    if (! login)
       return
-    }
 
     try {
       await $fetch(`${settings.app.api.base}/trpc/auth.logout`, {
@@ -76,40 +80,52 @@ export function useAuth() {
         headers: { 'Content-Type': 'application/json' },
       })
     }
-    catch {
-      // Ignore errors — clear local state regardless. The auth cookie is
-      // httpOnly, so only the server can drop it; a 401 here means the session
-      // was already gone, leaving an inert cookie that the next login replaces.
+    catch (cause) {
+      if (current_login() !== login)
+        return
+      if (http_error_status(cause) === 401)
+        handle_session_expired()
+      else
+        error('退出登录失败，请重试')
+      return
     }
 
+    if (current_login() === login)
+      clear_identity('logout')
+  }
+
+  function clear_identity(reason: 'logout' | 'expired' | 'remote') {
+    const account = user.value
+    if (! account)
+      return
     user.value = null
-
-    broadcast_logout()
-
+    if (reason !== 'remote')
+      broadcast_logout(account.id)
     if (import.meta.client) {
-      info('再见！Ciao~')
+      if (reason === 'logout')
+        info('再见！Ciao~')
       dead()
-      // Logout invalidates the local identity. A recent reload must not keep
-      // the old page alive with its toasts muted.
       reloadNuxtApp({ force: true })
     }
   }
 
-  function handle_remote_logout() {
-    if (! user.value) {
-      return
-    }
+  function handle_session_expired() {
+    // The failed request already proved the old session invalid. A new POST could log out a newer session.
+    clear_identity('expired')
+  }
 
-    user.value = null
-
-    reloadNuxtApp({ force: true })
+  function handle_remote_logout(user_id: number) {
+    if (user.value?.id === user_id)
+      clear_identity('remote')
   }
 
   return {
     user,
+    current_login,
     apply_auth,
     update_user,
     logout,
+    handle_session_expired,
     handle_remote_logout,
   }
 }

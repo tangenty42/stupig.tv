@@ -8,13 +8,13 @@ const layoutSpace = /^[\t \r\n]*$/u
 const lineEnding = /\r\n|\r|\n/u
 
 interface CarouselFormattingDiagnostic extends ArchiveDiagnostic {
-  code: 'W47'
+  code: 'SW05'
   carouselFrom: number
   preserveLayout: true
 }
 
 export function isCarouselFormattingDiagnostic(issue: ArchiveDiagnostic): issue is CarouselFormattingDiagnostic {
-  return issue.code === 'W47' && 'carouselFrom' in issue
+  return issue.code === 'SW05' && 'carouselFrom' in issue
 }
 
 export function carouselFormatting(source: string, nodes: readonly ArchiveNode[]) {
@@ -80,7 +80,7 @@ export function carouselFormatting(source: string, nodes: readonly ArchiveNode[]
       if (existing && ! lineEnding.test(gap.slice(existing.index + existing[0].length)))
         return
       const insert = (existing?.[0] ?? newline) + indent
-      diagnostics.push({ from, to, message, code: 'W47', source: 'format', severity: 'warning', carouselFrom: node.openFrom, preserveLayout: true, fix: [{ from, to, insert }] })
+      diagnostics.push({ from, to, message, code: 'SW05', source: 'format', severity: 'warning', carouselFrom: node.openFrom, preserveLayout: true, fix: [{ from, to, insert }] })
     }
 
     report(node.openTo, start(directChild(items[0]!.first)), childIndent, '轮播开标签与首项之间须留一个换行')

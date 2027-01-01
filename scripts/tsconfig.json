@@ -9,6 +9,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "paths": {
+      "@tangenty42/thirdsword/server": ["../.cache/thirdsword/0.4.0/package/dist/server", "../config/thirdsword-disabled.ts"],
       "~/*": ["../app/*"],
       "@config/*": ["../config/lib/*"],
       "@server": ["../server"],

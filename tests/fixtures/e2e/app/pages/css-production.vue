@@ -11,7 +11,7 @@
       {{ confirmed ? 'confirmed' : 'pending' }}
     </p>
     <Paginator v-model:first="first" :rows="5" :total-records="25" />
-    <MyContentHtmlDraftPreview :source="source" :attachments="[]" :folders="[]" :stories="[]" :public-view="false" />
+    <MyContentHtmlDraftPreview kind="story" :source="source" :attachments="[]" :folders="[]" :stories="[]" :public-view="false" />
   </section>
 </template>
 
@@ -22,7 +22,8 @@ const dialog_loaded = ref(false)
 const confirmed = ref(false)
 const first = ref(0)
 const { confirm_require } = useMyConfirm()
-const source = Array.from({ length: 6 }, (_, index) => `<h${index + 1}>Production heading ${index + 1}</h${index + 1}>\n\n${'<p>Production paragraph.</p>\n\n'.repeat(8)}`).join('\n\n')
+const headings = Array.from({ length: 6 }, (_, index) => `<h${index + 1}>Production heading ${index + 1}</h${index + 1}>\n\n${'<p>Production paragraph.</p>\n\n'.repeat(8)}`).join('\n\n')
+const source = `---\ntitle: Production CSS\n---\n\n${headings}`
 
 onMounted(() => mounted.value = true)
 

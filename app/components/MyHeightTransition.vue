@@ -2,6 +2,7 @@
   <div
     ref="containerRef"
     class="my-height-transition"
+    @transitionend.self="onTransitionEnd"
   >
     <div ref="innerRef" class="my-height-transition-inner">
       <slot />
@@ -17,6 +18,7 @@ const useHeightMotionPreference = createSharedComposable(usePreferredReducedMoti
 <script setup lang="ts">
 const props = withDefaults(defineProps<{
   active?: boolean
+  animateFromZero?: boolean
   duration?: number
   easing?: string
   threshold?: number
@@ -32,179 +34,100 @@ const props = withDefaults(defineProps<{
 const containerRef = ref<HTMLElement | null>(null)
 const innerRef = ref<HTMLElement | null>(null)
 const motionPreference = useHeightMotionPreference()
-const canAnimate = computed(() => props.active && motionPreference.value !== 'reduce')
+const canAnimate = computed(() => props.active && props.duration > 0 && motionPreference.value !== 'reduce')
 
-let observer: ResizeObserver | null = null
-let cleanupTimer: ReturnType<typeof setTimeout> | null = null
-let removeTransitionEndListener: (() => void) | null = null
-let isAnimating = false
+let observer: ResizeObserver | undefined
+let cleanupTimer: ReturnType<typeof setTimeout> | undefined
 let targetHeight = 0
 
-function stopCleanupTimer() {
-  if (! cleanupTimer)
-    return
-
+function settle(container: HTMLElement) {
   clearTimeout(cleanupTimer)
-  cleanupTimer = null
-}
-
-function stopObserver() {
-  if (! observer)
-    return
-
-  observer.disconnect()
-  observer = null
-}
-
-function removeTransitionListener() {
-  if (! removeTransitionEndListener)
-    return
-
-  removeTransitionEndListener()
-  removeTransitionEndListener = null
-}
-
-function resetContainerStyles(container: HTMLElement) {
-  if (props.keepExplicitHeight && motionPreference.value !== 'reduce')
-    container.style.height = `${targetHeight}px`
-  else
-    container.style.height = ''
-
+  cleanupTimer = undefined
+  delete container.dataset.heightAnimating
   container.style.transition = ''
-  container.style.willChange = ''
-  // No clipping at rest: any overflow value (even overflow-y) turns the
-  // container into a scroll container that also clips horizontally, which
-  // would crop box-shadow and other horizontal overflow of the content.
   container.style.overflow = ''
+  container.style.height = canAnimate.value && props.keepExplicitHeight ? `${targetHeight}px` : ''
 }
 
-function ensureTransitionEndCleanup(container: HTMLElement) {
-  removeTransitionListener()
-
-  const onTransitionEnd = (event: TransitionEvent) => {
-    if (event.propertyName !== 'height')
-      return
-
-    const currentHeight = container.getBoundingClientRect().height
-    if (Math.abs(currentHeight - targetHeight) > props.threshold)
-      return
-
-    isAnimating = false
-    resetContainerStyles(container)
-    stopCleanupTimer()
-    removeTransitionListener()
-  }
-
-  container.addEventListener('transitionend', onTransitionEnd)
-  removeTransitionEndListener = () => {
-    container.removeEventListener('transitionend', onTransitionEnd)
-  }
-}
-
-function animateToHeight(container: HTMLElement, nextHeight: number) {
-  const currentHeight = container.getBoundingClientRect().height
-  if (Math.abs(nextHeight - currentHeight) < props.threshold)
+function onTransitionEnd(event: TransitionEvent) {
+  const container = containerRef.value
+  if (! container || event.propertyName !== 'height' || ! cleanupTimer)
     return
 
+  // A previous transition can finish in the same frame as a new resize.
+  if (Math.abs(container.getBoundingClientRect().height - targetHeight) <= props.threshold)
+    settle(container)
+}
+
+function resize(container: HTMLElement, nextHeight: number) {
+  const previousHeight = targetHeight
+  if (nextHeight === previousHeight || Math.abs(nextHeight - previousHeight) < props.threshold)
+    return
   targetHeight = nextHeight
-  container.style.overflow = 'hidden'
-  container.style.willChange = 'height'
 
-  if (! isAnimating) {
-    container.style.transition = ''
-    container.style.height = `${currentHeight}px`
-
-    // Force layout so transition starts from current rendered height.
-    void container.offsetHeight
-
-    container.style.transition = `height ${props.duration}ms ${props.easing}`
-    isAnimating = true
-    ensureTransitionEndCleanup(container)
+  // The first moving box owns the transition along this DOM path. Follow a
+  // moving child frame by frame, or let a moving parent retarget smoothly.
+  // DOM ancestry also keeps teleported dialogs independent.
+  const moving = '[data-height-animating]'
+  // A lazy cover can arrive while the surrounding loading region is moving.
+  const opening = props.animateFromZero && (previousHeight === 0 || cleanupTimer !== undefined)
+  if ((! opening && container.parentElement?.closest(moving)) || container.querySelector(moving)) {
+    settle(container)
+    return
   }
 
+  if (! cleanupTimer) {
+    // In auto mode the browser has already laid out the new content by the
+    // time ResizeObserver runs. Restore the last size before the next paint.
+    if (! props.keepExplicitHeight) {
+      container.style.height = `${previousHeight}px`
+      void container.offsetHeight
+    }
+    container.dataset.heightAnimating = ''
+    // Avoid creating a scroll container around sticky headings.
+    container.style.overflow = 'clip'
+    container.style.transition = `height ${props.duration}ms ${props.easing}`
+  }
+
+  // Native CSS retargets a running transition from its interpolated height.
   container.style.height = `${nextHeight}px`
-
-  stopCleanupTimer()
-  cleanupTimer = setTimeout(() => {
-    isAnimating = false
-    resetContainerStyles(container)
-    stopCleanupTimer()
-    removeTransitionListener()
-  }, props.duration + 150)
+  clearTimeout(cleanupTimer)
+  cleanupTimer = setTimeout(settle, props.duration + 150, container)
 }
 
-function stopAll() {
-  stopObserver()
-  stopCleanupTimer()
-  removeTransitionListener()
-  isAnimating = false
-
-  const container = containerRef.value
-  if (container)
-    resetContainerStyles(container)
-}
-
-function startObserving() {
+function observeHeight() {
+  observer?.disconnect()
+  observer = undefined
   const container = containerRef.value
   const inner = innerRef.value
-  if (! container || ! inner || ! canAnimate.value)
+  if (! container || ! inner)
     return
 
-  targetHeight = inner.getBoundingClientRect().height
-  container.style.height = `${targetHeight}px`
-
-  stopObserver()
-
-  observer = new ResizeObserver((entries) => {
-    const entry = entries[0]
-    if (! entry || ! canAnimate.value)
-      return
-
-    const nextHeight = entry.contentRect.height
-    if (Math.abs(nextHeight - targetHeight) < props.threshold)
-      return
-
-    targetHeight = nextHeight
-    animateToHeight(container, nextHeight)
-  })
-
-  observer.observe(inner)
+  if (canAnimate.value) {
+    // Use layout pixels even inside a scaled dialog.
+    targetHeight = Number.parseFloat(getComputedStyle(inner).height) || inner.offsetHeight
+    observer = new ResizeObserver(([entry]) => {
+      if (entry && canAnimate.value)
+        resize(container, entry.contentRect.height)
+    })
+    observer.observe(inner)
+  }
+  settle(container)
 }
 
-onMounted(() => {
-  startObserving()
-})
-
-watch([() => props.active, motionPreference], () => {
-  if (! import.meta.client)
-    return
-
-  if (canAnimate.value)
-    startObserving()
-  else if (observer || motionPreference.value === 'reduce')
-    stopAll()
-}, { flush: 'post' })
-
-watch(() => [props.duration, props.easing, props.threshold, props.keepExplicitHeight], () => {
-  if (! import.meta.client)
-    return
-
-  const container = containerRef.value
-  if (container && ! isAnimating)
-    resetContainerStyles(container)
-})
+onMounted(observeHeight)
+watch([canAnimate, () => props.keepExplicitHeight], observeHeight, { flush: 'post' })
 
 onBeforeUnmount(() => {
-  stopAll()
+  observer?.disconnect()
+  clearTimeout(cleanupTimer)
 })
 </script>
 
 <style scoped>
   .my-height-transition {
+    flex-shrink: 0;
     width: 100%;
-    /* No overflow at rest: overflow is applied inline only during the height
-       animation (see animateToHeight) and removed afterwards, so box-shadow
-       and other overflow of the content are never cropped. */
   }
 
   .my-height-transition-inner {

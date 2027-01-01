@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { parse_public_api_error, public_api_error_schema } from './api-error'
-import { parse_application_error } from './content-reference-error'
+import { parse_application_error } from './content/references/reference-error'
 
 it.each([{ code: 'ADMIN_TARGET_REJECTED' }, { code: 'ADMIN_TARGET_REJECTED', details: undefined }])('accepts a detail-free pre-write admin rejection: %j', (value) => {
   expect(public_api_error_schema.parse(value)).toEqual(value)

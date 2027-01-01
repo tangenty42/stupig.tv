@@ -1,7 +1,7 @@
 import type { Pinia } from 'pinia'
 import { getActivePinia } from 'pinia'
 import { onScopeDispose } from 'vue'
-import { flush_draft_before_leaving } from '../content/draft-leave'
+import { flush_draft_before_leaving } from '../content/drafts/draft-leave'
 
 interface DraftWork {
   flush: (signal: AbortSignal) => Promise<void>

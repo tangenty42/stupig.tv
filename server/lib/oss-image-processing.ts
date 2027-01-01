@@ -5,8 +5,8 @@ import type { PrivateOssObject } from './oss-object-identity'
 import { addAbortSignal, Readable } from 'node:stream'
 import { runtime_config } from '@config/loader'
 import { ApiError } from '@server/errors/ApiError'
-import { content_image_formats } from '@shared/content-image-format'
-import { image_upload_error } from '@shared/content-image-upload'
+import { content_image_formats } from '@shared/content/attachments/image-format'
+import { image_upload_error } from '@shared/content/attachments/image-upload'
 import { settings } from '@shared/settings'
 import OSS from 'ali-oss'
 import sharp from 'sharp'
@@ -15,7 +15,7 @@ import { observe_upload } from './upload-observation'
 
 type Storage = ReturnType<typeof create_aliyun_oss>
 export type OssImageProcessingOptions = z.infer<typeof webp_processing_options_schema>
-export type OssImageObject = PrivateOssObject & { key: string, sha256: string | null }
+export type OssImageObject = PrivateOssObject & { key: string }
 // SDK 6.23.0 implements this method; @types/ali-oss does not declare it.
 type ImageClient = OSS & {
   processObjectSave: (source: string, target: string, process: string, bucket: string) => Promise<{ status: number }>
@@ -174,10 +174,10 @@ export function create_oss_image_processor(config = runtime_config().aliyun.oss)
         await storage.set_object_access(target, 'private')
         await guard()
         const head = await verify_private_oss_object(storage, target, {}, '云端图片产物或来源校验失败')
-        const limit = settings.app.content.image.uploadMaxBytes * (format === 'webp' ? 1 : 4)
+        const limit = settings.app.content.attachment.image.uploadMaxBytes * (format === 'webp' ? 1 : 4)
         if (head.size <= 0 || head.size > limit)
           throw conflict()
-        const object = { key: target, ... head, version_id: head.version_id, sha256: null }
+        const object = { key: target, ... head, version_id: head.version_id }
         const info = await image_info(client, object, bounded())
         if (info.format !== format || info.frames !== 1 || info.width !== expected.width || info.height !== expected.height)
           throw conflict()
@@ -192,7 +192,7 @@ export function create_oss_image_processor(config = runtime_config().aliyun.oss)
       const fallback = await observe_upload('image_fallback', () => persist(display, `${prefix}.${content_image_formats.fallback.extension}`, `image/format,jpg/quality,Q_${profile.jpegQuality}`, 'jpeg'))
       const lqip = await observe_upload('image_lqip', async () => {
         await guard()
-        const body = await processed(client, display, `image/resize,m_lfit,w_${profile.lqipMaxDimension},h_${profile.lqipMaxDimension},limit_1/format,jpg/quality,Q_${profile.lqipQuality}`, settings.app.content.image.lqipMaxBytes, bounded())
+        const body = await processed(client, display, `image/resize,m_lfit,w_${profile.lqipMaxDimension},h_${profile.lqipMaxDimension},limit_1/format,jpg/quality,Q_${profile.lqipQuality}`, settings.app.content.attachment.image.lqipMaxBytes, bounded())
         const mini = await sharp(body, { limitInputPixels: profile.lqipMaxDimension ** 2, failOn: 'warning', animated: true }).metadata()
         if (mini.format !== 'jpeg' || ! mini.width || ! mini.height || mini.width > profile.lqipMaxDimension || mini.height > profile.lqipMaxDimension || (mini.pages ?? 1) !== 1)
           throw conflict()
@@ -239,7 +239,7 @@ export async function copy_oss_image_original(storage: Storage, source: OssImage
     const [head] = await Promise.all([verify_private_oss_object(storage, target, {
       etag: etag(receipt.etag), version_id: receipt['x-oss-version-id'], size: source.size,
     }, '原图归档大小、版本或访问权限校验失败'), unchanged(storage, source)])
-    return { key: target, ... head, version_id: receipt['x-oss-version-id'], sha256: source.sha256 }
+    return { key: target, ... head, version_id: receipt['x-oss-version-id'] }
   }
   catch (error) { throw controlled(error, signal) }
 }

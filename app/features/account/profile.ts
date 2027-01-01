@@ -2,10 +2,12 @@ import type { form_schema } from '@shared/schemas'
 import type { SessionOverview } from '@shared/types/session'
 import type { Profile } from '@shared/types/user'
 import type { z } from 'zod'
+import type { ObservationConfig } from './device-observation'
 import { has_permission } from '@shared/permissions'
 import { settings } from '@shared/settings'
 import { sync_resource } from '@shared/types/sync'
 import { get_error_status } from '~/composables/useApi'
+import { prepare_device } from './device-observation'
 
 type BirthdayUpdate = z.output<typeof form_schema.profile_birthday_update>
 type OperatedPasswordReset = z.output<typeof form_schema.profile_operate_password_reset>
@@ -114,7 +116,7 @@ export function useAccountProfileDetails(profile: Readonly<Ref<Profile>>, is_ope
 }
 
 /** Password, phone and OTP operations for the selected account. */
-export function useAccountSecurity(profile: Readonly<Ref<Profile>>) {
+export function useAccountSecurity(profile: Readonly<Ref<Profile>>, observation?: ObservationConfig | null) {
   const { auth, profile: profile_api } = useApi()
   const { verify: verify_captcha } = useCaptcha()
   const { error, ok } = useMyToast()
@@ -179,7 +181,7 @@ export function useAccountSecurity(profile: Readonly<Ref<Profile>>) {
 
   async function send_otp(purpose: 'change_password' | 'verify_old_phone' | 'change_phone', phone?: string) {
     try {
-      const captcha = await verify_captcha(`sms_${purpose}`)
+      const captcha = await prepare_device(auth, observation, `sms_${purpose}`, await verify_captcha(`sms_${purpose}`))
       await auth.send_otp({ ... (phone ? { phone } : {}), purpose, ... captcha })
       ok('验证码已发送！')
       return true
@@ -207,52 +209,61 @@ export function useAccountSecurity(profile: Readonly<Ref<Profile>>) {
 
 /**
  * Login-session query and revocation for the selected profile. Reading needs
- * `sensitive_readable`; the server rejects revoking another account's device
- * unless the viewer may edit it.
+ * ownership or full management access, including read-only requests.
  */
 export function useAccountSessions(profile: Readonly<Ref<Profile>>, is_viewing_other: Readonly<Ref<boolean>>) {
-  const { profile: profile_api } = useApi()
+  const { auth, profile: profile_api } = useApi()
   const { user } = useAuth()
-  const { error: toast_error, ok } = useMyToast()
+  const { error: toast_error, ok, info } = useMyToast()
   const resource = computed(() => {
     const viewer = user.value
     const target = profile.value
-    if (! viewer || ! target.sensitive_readable)
+    if (! viewer || ! target.editable)
       return null
     const readable = is_viewing_other.value
-      ? viewer.id !== target.id && has_permission(viewer, 'admin_access', 'readonly')
+      ? viewer.id !== target.id && has_permission(viewer, 'admin_access', 'full')
       : viewer.id === target.id
     return readable ? sync_resource('profile_sessions', target.id) : null
   })
   const query_key = computed(() => resource.value ? `${resource.value}:${user.value!.id}:${Boolean(user.value!.is_admin)}` : null)
   const state_key = query_key.value ?? 'inactive'
+  // The profile page remounts this section when switching between owner and admin.
+  // Each admin read is audited. Keep its data local and never initiate a background read.
+  const managed = is_viewing_other.value
   interface SessionSnapshot { key: string, sessions: SessionOverview | null, denied?: string }
-  const snapshot = useSyncedState<SessionSnapshot | null>(`account_sessions:${state_key}`, () => null)
+  const snapshot = managed ? ref<SessionSnapshot | null>(null) : useSyncedState<SessionSnapshot | null>(`account_sessions:${state_key}`, () => null)
   const sessions = computed(() => snapshot.value?.key === query_key.value ? snapshot.value?.sessions ?? null : null)
-  const loading = useState(`account_sessions_loading:${state_key}`, () => false)
-  const failed_key = useState<string | null>(`account_sessions_error:${state_key}`, () => null)
-  const failure_toast_key = useState<string | null>(`account_sessions_failure_toast:${state_key}`, () => null)
+  const loading = managed ? ref(false) : useState(`account_sessions_loading:${state_key}`, () => false)
+  const failed_key = managed ? ref<string | null>(null) : useState<string | null>(`account_sessions_error:${state_key}`, () => null)
+  const failure_toast_key = managed ? ref<string | null>(null) : useState<string | null>(`account_sessions_failure_toast:${state_key}`, () => null)
   const load_failed = computed(() => failed_key.value !== null && failed_key.value === query_key.value)
   const pending_id = ref<number | null>(null)
   let identity_generation = 0
-  watch(query_key, () => {
+  function clear_sessions() {
     identity_generation ++
+    loading.value = false
     snapshot.value = null
     failed_key.value = null
     failure_toast_key.value = null
+  }
+  watch(query_key, () => {
+    clear_sessions()
     pending_id.value = null
   }, { flush: 'sync' })
+  if (managed)
+    onUnmounted(clear_sessions)
 
   async function fetch_sessions(): Promise<SessionSnapshot | null> {
     const key = query_key.value
-    if (key === null)
+    if (key === null || managed !== is_viewing_other.value)
       return null
     try {
-      const sessions = await (is_viewing_other.value ? profile_api.get_user_sessions(profile.value.id) : profile_api.get_my_sessions())
+      const sessions = await (managed ? profile_api.get_user_sessions(profile.value.id) : profile_api.get_my_sessions())
       return { key, sessions }
     }
     catch (exception) {
-      if (get_error_status(exception) !== 403)
+      const status = get_error_status(exception)
+      if (status !== 403 && ! (managed && status === 401))
         throw exception
       // Replace the shared Query's previous data with the confirmed denial.
       return { key, sessions: null, denied: exception instanceof Error && exception.message ? exception.message : '权限不足' }
@@ -268,40 +279,93 @@ export function useAccountSessions(profile: Readonly<Ref<Profile>>, is_viewing_o
     }
   }
 
-  const ready = useSyncedData(
-    resource,
-    fetch_sessions,
-    snapshot,
-    loading,
-    {
-      query_key,
-      polling_interval: settings.app.online.pollIntervalSeconds * 1000,
-      on_data: (value) => {
-        if (value?.denied) {
-          report_failure(value.denied)
-        }
-        else {
-          failed_key.value = null
-          failure_toast_key.value = null
-        }
-      },
-      on_error: report_failure,
-    },
-  )
+  function received(value: SessionSnapshot | null) {
+    if (value?.denied) {
+      report_failure(value.denied)
+    }
+    else {
+      failed_key.value = null
+      failure_toast_key.value = null
+    }
+  }
+
+  // Even unsignalled queries can refresh on identity changes. An audited read
+  // must only run on a button click, so only the owner's view joins data sync.
+  const ready = managed
+    ? null
+    : useSyncedData<SessionSnapshot | null>(resource, fetch_sessions, snapshot, loading, {
+        query_key,
+        polling_interval: settings.app.online.pollIntervalSeconds * 1000,
+        on_data: received,
+        on_error: report_failure,
+      })
 
   async function refresh() {
     failure_toast_key.value = null
-    await (await ready).refresh()
+    if (ready)
+      return (await ready).refresh()
+    if (! query_key.value || loading.value || pending_id.value !== null)
+      return
+    const generation = identity_generation
+    loading.value = true
+    try {
+      const next = await fetch_sessions()
+      if (generation === identity_generation) {
+        snapshot.value = next
+        received(next)
+      }
+    }
+    catch (error) {
+      if (generation === identity_generation)
+        report_failure(error)
+    }
+    finally {
+      if (generation === identity_generation)
+        loading.value = false
+    }
+  }
+
+  const withdrawing = ref(false)
+  async function withdraw_observations() {
+    if (! query_key.value || is_viewing_other.value || withdrawing.value)
+      return
+    const generation = identity_generation
+    withdrawing.value = true
+    try {
+      const result = await auth.withdraw_device_observations()
+      if (generation !== identity_generation)
+        return
+      if (result.pending)
+        info('已撤回授权，系统将继续尝试删除观察记录')
+      else
+        ok('已撤回旧版授权并清除相关观察记录')
+      await refresh()
+    }
+    catch (exception) {
+      if (generation === identity_generation)
+        toast_error(exception)
+    }
+    finally {
+      withdrawing.value = false
+    }
   }
 
   async function force_logout(id: number) {
-    if (! query_key.value || ! profile.value.editable || (is_viewing_other.value && ! has_permission(user.value, 'admin_access', 'full')))
+    if (! query_key.value || ! profile.value.editable || (is_viewing_other.value && (loading.value || ! has_permission(user.value, 'admin_access', 'full'))))
       return false
     const generation = identity_generation
     pending_id.value = id
     try {
       if (is_viewing_other.value) {
         await profile_api.force_logout_user_session(profile.value.id, id)
+        // The server confirmed the logout. Updating the snapshot needs no second audited read.
+        if (generation === identity_generation) {
+          const record = sessions.value?.records.find(item => item.id === id)
+          if (record) {
+            record.is_logged_out = true
+            record.is_online = false
+          }
+        }
       }
       else {
         await profile_api.force_logout_session(id)
@@ -321,5 +385,5 @@ export function useAccountSessions(profile: Readonly<Ref<Profile>>, is_viewing_o
     }
   }
 
-  return { sessions, active: computed(() => resource.value !== null), loading, load_failed, pending_id, ready, refresh, force_logout }
+  return { sessions, active: computed(() => resource.value !== null), loading, load_failed, pending_id, ready, refresh, clear_sessions, force_logout, withdrawing, withdraw_observations }
 }

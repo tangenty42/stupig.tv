@@ -15,7 +15,7 @@ function fixture(enabled = true) {
       return [state.completed ? [{}] : []]
     if (sql.startsWith('SELECT f.id FROM storage_audit_findings'))
       return [state.eligible ? [{}] : []]
-    if (sql.startsWith('SELECT id FROM content_story_attachments'))
+    if (sql.startsWith('SELECT id FROM content_attachments'))
       return [state.live ? [{}] : []]
     if (sql.startsWith('SELECT IF(object_key='))
       return [state.static ? [{ expected_size: null }] : []]

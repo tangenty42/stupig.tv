@@ -1,0 +1,12 @@
+:deep(.cm-search-hit) {
+  @apply rounded-sm bg-amber-200/70 dark:bg-amber-500/30;
+}
+
+:deep(.cm-search-hit-active) {
+  @apply bg-amber-300 dark:bg-amber-400/50;
+}
+
+/* basicSetup's selection-match marks would double-highlight search hits */
+:deep(.cm-selectionMatch) {
+  @apply !bg-transparent;
+}

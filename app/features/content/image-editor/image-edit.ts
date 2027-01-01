@@ -1,12 +1,12 @@
 import type { RedactionStroke } from './redact'
-import { content_image_formats } from '@shared/content-image-format'
-import { attachment_base_name, attachment_name_without_private_suffix, sanitize_attachment_path } from '@shared/content-markdown'
+import { attachment_base_name, attachment_name_without_private_suffix, sanitize_attachment_path } from '@shared/content/attachment-path'
+import { content_image_formats } from '@shared/content/attachments/image-format'
 import { settings } from '@shared/settings'
 import { paint_redaction_stroke } from './redact'
 
 export function suggested_image_name(file_name: string) {
   const stem = attachment_base_name(attachment_name_without_private_suffix(file_name)).replace(/\.[^.]+$/, '')
-  return sanitize_attachment_path(`${stem}_副本.${content_image_formats.display.extension}`, settings.app.content.link.fileNameMaxBytes)
+  return sanitize_attachment_path(`${stem}_副本.${content_image_formats.display.extension}`, settings.app.content.attachment.pathMaxBytes)
 }
 
 export interface ImageSize { width: number, height: number }
@@ -133,7 +133,8 @@ export function render_image_edits(source: ImageBitmap, actions: readonly ImageE
 }
 
 /** toBlob silently falls back to PNG for unsupported types; never mislabel it. */
-export async function export_editor_blob(canvas: HTMLCanvasElement, mime: string) {
+export async function export_editor_blob(canvas: HTMLCanvasElement) {
+  const mime = 'image/png'
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime))
   if (! blob?.size || blob.type !== mime)
     throw new Error('当前浏览器无法导出指定图片格式，请升级或更换浏览器')

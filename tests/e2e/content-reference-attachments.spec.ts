@@ -2,7 +2,7 @@ import type { ContentStoryBody } from '@shared/types/content'
 import type { DraftResult } from '@shared/types/content-draft'
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { content_mutation, content_query, create_story, draft_timeout, editor_text, html_document, local_storage, login, ready, test } from '../support/e2e-browser'
+import { content_mutation, content_query, create_story, draft_timeout, editor_text, expect_reference_path, html_document, local_storage, login, ready, redo_editor_change, test } from '../support/e2e-browser'
 
 interface Workspace {
   root_id: number
@@ -10,8 +10,9 @@ interface Workspace {
   attachments: { file_name: string }[]
 }
 
-test('a folder rename replays main and draft; deleting it shows impact and leaves warnings', async ({ page, context, browser }) => {
-  test.setTimeout(180_000)
+test('a folder rename keeps attachment identities; deleting it lists references and stops publishing', async ({ page, context, browser }) => {
+  // Includes fullscreen keyboard history and a second authenticated context.
+  test.setTimeout(300_000)
   await login(page)
   const story = await create_story(page)
   await local_storage(page)
@@ -26,24 +27,52 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
   await content_mutation(page, 'executeWorkspaceCommand', { operation: 'move', scope_id: id, request_id: randomUUID(), parent_id: folder.id, targets: [{ id: file.id, version: file.version }] })
 
   const editor = page.getByRole('textbox', { name: '档案 STML 编辑器', exact: true })
-  const saved = '<link-card src="att://docs/e2e-note.txt?download=1#part">label</link-card> <link-card src="att://docs">folder</link-card>'
-  const published_markdown = html_document(story.title, `<p>${saved}</p>`)
-  const cloud_markdown = () => content_mutation<DraftResult>(page, 'getDraft', { story_id: id }).then(result => result.snapshot?.markdown)
-  await editor.fill(published_markdown)
-  await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(published_markdown)
+  const saved = '<link-card src="att://docs/e2e-note.txt#part">label</link-card> <link-card src="att://docs">folder</link-card>'
+  const published_source = html_document(story.title, `<p>${saved}</p>`)
+  const stored = (source: string) => source.replace('att://docs/e2e-note.txt', `att-id://${file.id}`).replace('att://docs', `att-id://${folder.id}`)
+  const cloud_source = () => content_mutation<DraftResult>(page, 'getDraft', { story_id: id }).then(result => result.snapshot?.source)
+  await editor.fill(published_source)
+  await expect.poll(cloud_source, { timeout: draft_timeout }).toBe(stored(published_source))
+  await editor.blur()
+  const literal = editor.locator('.cm-reference-att').first()
+  const file_address = `att-id://${file.id}#part`
+  const folder_address = `att-id://${folder.id}#part`
+  await expect(literal).toHaveText(file_address)
+  await expect_reference_path(literal, 'att://docs/e2e-note.txt#part')
+  await page.getByRole('button', { name: '全屏编辑', exact: true }).click()
+  await literal.click()
+  await literal.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(file_address)
+  await page.keyboard.insertText(folder_address)
+  await expect(literal).toHaveText(folder_address)
+  await expect_reference_path(literal, 'att://docs#part')
+  await page.keyboard.press('Control+z')
+  await expect(literal).toHaveText(file_address)
+  await redo_editor_change(page)
+  await expect(literal).toHaveText(folder_address)
+  await page.keyboard.press('Control+z')
+  await expect(literal).toHaveText(file_address)
+  await page.getByRole('button', { name: '退出全屏', exact: true }).click()
+  await expect.poll(cloud_source, { timeout: draft_timeout }).toBe(stored(published_source))
   await page.getByRole('button', { name: '发布', exact: true }).click()
   // The first publication's toast can still be visible during a second publish.
   const published = () => content_query<ContentStoryBody>(page, 'getStoryBody', { id })
   await expect.poll(async () => (await published()).referenced_attachments).toContain('docs/e2e-note.txt')
   await expect(editor).toBeEditable()
-  const unpublished_markdown = html_document(story.title, `<p>draft survives ${saved}</p>`)
-  await editor.fill(unpublished_markdown)
-  await expect.poll(cloud_markdown, { timeout: draft_timeout }).toBe(unpublished_markdown)
+  const unpublished_source = html_document(story.title, `<p>draft survives ${saved}</p>`)
+  await editor.fill(stored(unpublished_source))
+  await expect.poll(cloud_source, { timeout: draft_timeout }).toBe(stored(unpublished_source))
 
   const actor_context = await browser.newContext({ storageState: await context.storageState(), baseURL: new URL(page.url()).origin })
   try {
     const actor = await actor_context.newPage()
-    await actor.goto(`/content/${id}/edit`)
+    await actor.goto(`/story/${id}/edit`)
     await ready(actor)
     const folder_row = () => actor.locator('.folder-row:visible').filter({ hasText: 'docs' }).first()
     await folder_row().click({ button: 'right' })
@@ -54,11 +83,12 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
     await expect.poll(async () => (await published()).referenced_attachments).toContain('renamed/e2e-note.txt')
     await page.bringToFront()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect.poll(() => editor_text(page)).toContain('att://renamed/e2e-note.txt?download=1#part')
+    await expect(literal).toHaveText(file_address)
+    await expect_reference_path(literal, 'att://renamed/e2e-note.txt#part')
     expect(await editor_text(page)).toContain('draft survives')
 
     await actor.bringToFront()
-    await expect.poll(() => editor_text(actor)).toContain('att://renamed/e2e-note.txt')
+    await expect_reference_path(actor.locator('.cm-reference-att').first(), 'att://renamed/e2e-note.txt#part')
     await actor.locator('.folder-row:visible').filter({ hasText: 'renamed' }).first().click({ button: 'right' })
     await actor.getByRole('menuitem', { name: '删除', exact: true }).click()
     const dialog = actor.getByRole('dialog', { name: '空城计？' })
@@ -68,15 +98,12 @@ test('a folder rename replays main and draft; deleting it shows impact and leave
     await expect(dialog.getByText('renamed', { exact: false })).toHaveCount(0)
     await dialog.getByRole('button', { name: '仍然删除' }).click()
     await expect.poll(async () => (await content_query<Workspace>(page, 'getAttachmentWorkspace', { id })).nodes.some(node => node.path === 'renamed')).toBe(false)
-    expect(await editor_text(actor)).toContain('att://renamed/e2e-note.txt')
-    await actor.locator('a[href="/content"]').first().click()
     await page.bringToFront()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(page.getByText('附件『renamed/e2e-note.txt』不存在')).toBeVisible()
-    await expect.poll(() => editor_text(page)).toContain('att://renamed/e2e-note.txt?download=1#part')
-    await expect(editor).toBeEditable({ timeout: draft_timeout })
-    await page.getByRole('button', { name: '发布', exact: true }).click()
-    await expect.poll(async () => JSON.stringify((await published()).html)).toContain('draft survives')
+    await expect(literal).toHaveClass(/cm-reference-issue/)
+    await expect(literal).toHaveText(file_address)
+    await expect(page.getByRole('button', { name: '发布', exact: true })).toBeDisabled()
+    expect(await cloud_source()).toBe(stored(unpublished_source))
   }
   finally {
     await actor_context.close()

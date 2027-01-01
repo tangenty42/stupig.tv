@@ -79,7 +79,7 @@ it('returns quietly on native cancel and reports an empty change separately', as
 
 const rows: MyContentAttachmentRow[] = [
   { key: 'node:2', depth: 0, source: { key: 'node:2', parent_id: 1, name: 'a.txt', path: 'a.txt', depth: 0, node: { id: 2, parent_id: 1, name: 'a.txt', path: 'a.txt', kind: 'file', version: 'v' } }, upload: null,
-    data: { kind: 'stored', id: 2, file_name: 'a.txt', mime_type: 'text/plain', file_size: 1, version: 'v', url: '/a.txt', is_image: false },
+    data: { kind: 'stored', id: 2, file_name: 'a.txt', mime_type: 'text/plain', file_size: 1, url: '/a.txt', is_image: false },
     state: { selected: false, selection_edges: 'both', pending: false, move_pending: false, draggable: true } },
 ]
 

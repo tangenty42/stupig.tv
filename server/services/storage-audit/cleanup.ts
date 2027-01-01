@@ -67,7 +67,7 @@ export function create_orphan_cleanup(
         const [findings] = await connection.execute<RowDataPacket[]>(`SELECT f.id FROM storage_audit_findings f
           JOIN storage_audit_targets t ON t.destination_id=f.destination_id WHERE ${eligible}
           AND f.id=? AND f.observed_size=? AND f.object_modified_at=? FOR UPDATE`, [... parameters, row.id, object.size, object.modified_at])
-        const [references] = await connection.execute<RowDataPacket[]>(`SELECT id FROM content_story_attachments
+        const [references] = await connection.execute<RowDataPacket[]>(`SELECT id FROM content_attachments
           WHERE object_key=? OR original_key=? OR display_key=? OR fallback_key=? LIMIT 1 FOR UPDATE`, [key, key, key, key])
         const catalog = create_audit_catalog(connection, destination)
         if (! findings.length || references.length || await catalog.reference(key) || await catalog.ownership(key, false)) {

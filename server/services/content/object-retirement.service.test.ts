@@ -51,9 +51,9 @@ function fixture(initial = [row()]) {
       return [[{ n: 1 }]]
     if (sql.includes('FROM content_migration_pins'))
       return [migration_pins.has(String(args[0])) ? [{ object_key: args[0] }] : []]
-    if (sql.startsWith('SELECT id FROM content_stories'))
+    if (sql.startsWith('SELECT id,namespace_revision FROM content_stories'))
       return [[{ id: 1 }]]
-    if (sql.includes('FROM content_story_attachments'))
+    if (sql.includes('FROM content_attachments'))
       return [live.has(String(args[0])) ? [{ id: 2 }] : []]
     if (sql.includes('FROM content_image_jobs'))
       return [pinned.has(String(args[0])) ? [{ id: 'job' }] : []]

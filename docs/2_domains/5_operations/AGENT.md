@@ -6,6 +6,7 @@
 - 核对基线：2026-11-15 00:01:32 +08:00（Asia/Shanghai）；提交 `722c1cd3392cb4cdb5c8b051f3354c8e3905e355` 及未提交工作区
 - 核对范围：最初调查只读源码、配置和迁移。2026-11-19 已运行本地 Nitro、H3 及专项测试，见[落实与验证](#落实与验证)
 - 实现设计：[SID#2.5.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对就绪探测、后台状态命令和存储审计，历史验收沿用原记录。
 
 ## 人类裁定
 
@@ -22,8 +23,8 @@
 
 - 本目录只写“设施对业务承诺什么”。机制在 `SID#0.1.DESIGN`，操作步骤在 `SID#1`，控制台展示在 `SID#2.3`，各类通知和扫描的业务内容在所属目录。AGENT-DESIGN 的资源清单和扫描清单只做索引。
 - `content_sync_outbox` 归 `4_content`，但投递规则只有一份，写在本目录。
-- 存储审计的表归本目录。它是唯一一个不属于任何业务、却登记在“档案”扫描清单里的扫描，见下面『其他出入』。
-- 对象退役与存储审计分别记录在线使用的迁移明细表，五张表的归档和退役由 `SID#1.4` 维护。
+- 存储审计的表归本目录。它与档案、协议、操作日志和设备观察共用[扫描清单](AGENT-DESIGN.md#扫描清单)，见[其他出入](#其他出入)。
+- 对象退役与存储审计分别记录在线使用的迁移明细表。四张 Content 明细表和已退役的 WebP 回执说明见[迁移明细归档与退役](../../1_workflows/4_maintain/AGENT-DESIGN.md#迁移明细归档与退役)。
 
 ## 代码与总体文档的出入
 
@@ -35,7 +36,7 @@
 
 ## 其他出入
 
-1. **扫描清单挂在档案名下。** 清单、runner 的创建和登记函数都在 `server/services/content/background.service.ts`，名字也叫 `content_background_*`，但其中的 `storage_audit` 不是档案业务。`background/status.service.ts` 反过来依赖它取周期。可以把清单移到 `server/services/background/`，档案只提供自己的几项。这是重构，没有动。
+1. **跨领域的扫描清单仍在内容目录。** [清单、runner 的创建和登记](../../../server/services/content/background.service.ts)都用 `content_background_*`，其中还有操作日志、设备观察和存储审计等任务。`background/status.service.ts` 也从这里取周期。可把清单移到 `server/services/background/`，各领域只提供自己的任务。尚未调整。
 2. **请求错误曾重复记日志。** 2026-11-19 在 Nitro 2.13.4 的本地隔离应用中复现：同一次 418 请求在插件中记为 500，在响应处理器中记为 418。响应处理器未等 `send()` 完成，非 API 路径的纯文本还被默认处理器标成 JSON。人类已批准修复，复验见下。
 3. **应用的 Redis 依赖已移除。** 旧客户端没有业务读写，唯一用途是独立 worker 退出时断开连接。人类确认服务没有共用者，旧版本退出回退范围。[运行环境生成](../../../scripts/deploy/runtime-env.ts)会滤掉旧密文中的 Redis 变量。停用结果见[落实与验证](#落实与验证)。
 4. **`publish_refresh()` 的通知可能丢。** 断线队列只在内存里、上限 100 条。这是 `SID#0.1.DESIGN` 已接受的取舍，靠前端的失效机制兜底，这里只记录。
@@ -75,7 +76,7 @@
 | 旧后台手册『运行模式』『调度和退出』 | 概念在 `SID#0.1.DESIGN`『后台任务』；生产模式和切换操作归 `SID#1.4`。排队、唤醒合并和两条唤醒接线在 AGENT-DESIGN『扫描清单』 |
 | 旧后台手册『状态与排障』 | AGENT-DESIGN『后台状态』，控制台展示归 `SID#2.3`；观测项里的 `db_acquire` 以 [upload-observation.ts](../../../server/lib/upload-observation.ts) 为准 |
 | 旧后台手册『账本保留与压缩』 | 回执压缩归 `SID#2.4.7`『各后台任务』；2026-11-01 的 EXPLAIN 和计数是历史快照 |
-| 旧同步手册（`docs-legacy/modules/realtime.md`）『同步链路』『两类发布方式』 | AGENT-DESIGN『通知送达』和 `SID#0.1.DESIGN`『数据更新』。HMAC 换钥、私有凭据 30 秒、前端连接和订阅确认的细节都在『通知送达』。已过时：“双权限校验”，现为草稿 `content_access:full` 加有效会话 |
+| 旧同步手册（`docs-legacy/modules/realtime.md`）『同步链路』『两类发布方式』 | AGENT-DESIGN『通知送达』和 `SID#0.1.DESIGN`『数据更新』。HMAC 换钥、私有凭据 30 秒、前端连接和订阅确认的细节都在『通知送达』。草稿连接核对有效会话，按档案和协议各自的『完全』权限授权 |
 | 两份手册的『源码与验证』 | `SID#1.2` |
 
 ## 文档、注释和遗留代码盘点
@@ -85,8 +86,8 @@
 | 项 | 当前证据、影响与建议 |
 | --- | --- |
 | 应用的 Redis 依赖已移除 | 盘点只发现旧 worker 生命周期和配置依赖。#95 移除客户端、worker 退出钩子和配置，新应用已经上线。 [发布记录](https://github.com/tangenty42/stupig.tv/actions/runs/47498378209) · [生产密文清理](https://github.com/tangenty42/stupig.tv/pull/96) |
-| `system.health` 已退役 | 容器和部署探测均走 `/api/hooks/healthz`。人类确认没有仓外旧 API 使用者，生产日志观察窗口内没有命中。#94 移除了旧过程并将批量测试改用现用入口。 [公网就绪检查](../../../scripts/deploy/verify-public.ts#L69) · [退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定) |
-| 后台状态命令的运行位置 | [接口表](AGENT-DESIGN.md#接口)写「部署机上的命令」。[包脚本](../../../package.json#L8)实际从源码运行，[运维交付说明](../../1_workflows/4_maintain/AGENT-DESIGN.md#运维工具的交付范围)明确镜像未交付独立的后台状态 CLI。功能继续由[脚本](../../../scripts/background/status.ts#L6)和控制台使用。建议表述为「在含源码、依赖和目标配置的环境执行」。**已更新（2026-12-08）。** 接口表该行的访问要求已改为「在含源码、依赖和目标配置的环境执行」。 |
-| 审计和可选清理的范围 | [实现说明](AGENT-DESIGN.md#存储审计)把扫描称为只读，又单列清理。实际 [`storage_audit` adapter](../../../server/services/storage-audit/service.ts#L158)先做审计，再调用受[开关](../../../server/services/storage-audit/cleanup.ts#L35)控制的孤儿登记流程。建议说明审计检查只读，发现写账本，启用可选清理后才会登记软删除。当前默认关闭，保护依赖见[存储盘点](../4_content/7_storage/AGENT.md#文档注释和遗留代码盘点)。 |
+| `system.health` 已退役 | [容器健康检查](../../../Dockerfile#L42)与[公网就绪检查 `verify_public()`](../../../scripts/deploy/verify-public.ts#L71-L79)都走 `/api/hooks/healthz`。人类确认没有仓外旧 API 使用者，生产日志观察窗口内没有命中。#94 移除了旧过程并将批量测试改用现用入口。见[退役裁定与验收](../AGENT.md#2026-12-05-退役前核对与裁定)。 |
+| 后台状态命令的运行位置 | 盘点时[接口表](AGENT-DESIGN.md#接口)写「部署机上的命令」，2026-12-08 已改为「在含源码、依赖和目标配置的环境执行」。[包脚本](../../../package.json#L8-L9)通过 `tsx` 从源码调用[状态查询](../../../scripts/background/status.ts#L7-L11)。[运维交付说明](../../1_workflows/4_maintain/AGENT-DESIGN.md#运维工具的交付范围)明确镜像未交付独立的后台状态 CLI，控制台也可查看状态。 |
+| 审计和可选清理的范围 | 盘点时只读检查与可选清理的范围容易混淆。[`sweep_storage_audit()`](../../../server/services/storage-audit/service.ts#L165-L174)先只读检查存储，将进度和发现写入数据库，再调用孤儿清理。孤儿清理[默认关闭](../../../config/shared.yaml#L118-L121)。只有[开启清理](../../../server/services/storage-audit/cleanup.ts#L34-L36)后才会登记符合条件的对象，由退役任务执行删除。见[存储审计](AGENT-DESIGN.md#存储审计)与[存储盘点](../4_content/7_storage/AGENT.md#文档注释和遗留代码盘点)。 |
 
 扫描清单、`app`、`worker`、`disabled` 模式、EMQX 和 ESA 回调、健康路由和公开配置插件都仍有运行入口。后续任务见[全站待办](../../TODO.md)。

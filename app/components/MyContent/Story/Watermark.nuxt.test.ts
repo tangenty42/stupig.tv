@@ -1,41 +1,39 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { story_rating_rank } from '@shared/types/content'
 import { afterEach, expect, it } from 'vitest'
-import Watermark from './Watermark.vue'
+import EntrySummary from '../EntrySummary.vue'
 
-const layer = '.story-watermark-image'
 const mounted: { unmount: () => void }[] = []
 
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
 })
 
-async function mount_watermark(labels: string[], attrs?: Record<string, unknown>) {
-  const wrapper = await mountSuspended(Watermark, { props: { labels }, attrs })
+async function mount_summary(labels: string[]) {
+  const wrapper = await mountSuspended(EntrySummary, {
+    props: { title: '测试档案', variant: 'card', rating: story_rating_rank(labels) },
+  })
   mounted.push(wrapper)
   return wrapper
 }
 
-it('renders watermark tiles only for a ranked story', async () => {
-  const wrapper = await mount_watermark(['标签', '#置顶'])
-  expect(wrapper.find('img').exists()).toBe(false)
-  expect(wrapper.find(layer).exists()).toBe(false)
+it('only adds a single decorative mask for a ranked story', async () => {
+  const wrapper = await mount_summary(['标签', '#置顶'])
+  expect(wrapper.find('.story-watermark').exists()).toBe(false)
 
-  await wrapper.setProps({ labels: ['#夯'] })
-  expect(wrapper.get('.story-watermark-tiles').classes()).toContain('i-stupig:ratings-1')
-  expect(wrapper.find('img').exists()).toBe(false)
+  await wrapper.setProps({ rating: story_rating_rank(['#夯']) })
+  const layer = wrapper.get('.story-watermark')
+  expect(layer.attributes('aria-hidden')).toBe('true')
+  expect(layer.findAll('.story-watermark-mask')).toHaveLength(1)
+  expect(layer.get('.story-watermark-mask').attributes('style')).toContain('/imgs/ratings/1.svg')
+  expect(layer.find('img').exists()).toBe(false)
 })
 
-it('replaces tiles when the rating changes and removes them when the rating is cleared', async () => {
-  const wrapper = await mount_watermark(['#夯'])
-  await wrapper.setProps({ labels: ['#NPC'] })
-  expect(wrapper.get('.story-watermark-tiles').classes()).toContain('i-stupig:ratings-4')
+it('updates the mask on a rating change and removes it when the rating is cleared', async () => {
+  const wrapper = await mount_summary(['#夯'])
+  await wrapper.setProps({ rating: story_rating_rank(['#NPC']) })
+  expect(wrapper.get('.story-watermark-mask').attributes('style')).toContain('/imgs/ratings/4.svg')
   expect(wrapper.get('.story-watermark').attributes('data-rating')).toBe('2')
-  await wrapper.setProps({ labels: [] })
-  expect(wrapper.find(layer).exists()).toBe(false)
-})
-
-it('lets the caller override the watermark color', async () => {
-  const wrapper = await mount_watermark(['#人上人'], { style: { color: 'rebeccapurple' } })
-  expect(wrapper.get('.story-watermark').attributes('style')).toContain('color: rebeccapurple')
-  expect(wrapper.get('.story-watermark-tiles').classes()).toContain('i-stupig:ratings-3')
+  await wrapper.setProps({ rating: 0 })
+  expect(wrapper.find('.story-watermark').exists()).toBe(false)
 })

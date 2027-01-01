@@ -1,24 +1,20 @@
-import type { ContentReferenceBaseline } from './content-reference'
+import type { z } from 'zod'
+import type { draft_lease } from '../content-draft'
 
-export interface DraftLease {
-  page_id: string
-  epoch: number
-  token: string
-}
+export type DraftLease = z.infer<typeof draft_lease>
 
 export type DraftCommandKind = 'sync' | 'release' | 'publish' | 'reset' | 'delete'
 
-export interface DraftCommand extends ContentReferenceBaseline {
+export interface DraftCommand {
   id: string
   lease: DraftLease
   seq: number
   kind: DraftCommandKind
-  markdown?: string
+  source?: string
   expected_revision?: number
-  confirm_reference_history?: string
 }
 
-export type DraftFailure = 'lease_lost' | 'command_order' | 'snapshot_changed' | 'reference_review_required' | 'validation_failed'
+export type DraftFailure = 'lease_lost' | 'command_order' | 'snapshot_changed' | 'validation_failed'
 
 export interface DraftReceipt {
   seq: number
@@ -26,7 +22,7 @@ export interface DraftReceipt {
   ok: boolean
   error?: DraftFailure
   message?: string
-  review_token?: string
+  diagnostic_from?: number
   story_id?: number | null
   main_revision?: number
 }
@@ -34,7 +30,7 @@ export interface DraftReceipt {
 export interface ContentDraftSnapshot {
   id: string
   story_id: number | null
-  markdown: string
+  source: string
   draft_revision: number
   namespace_revision: number
   title_revision: number

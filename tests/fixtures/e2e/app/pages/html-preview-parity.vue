@@ -4,7 +4,7 @@
       HTML
     </button>
     <section data-testid="preview-parity" class="mt-4">
-      <MyContentHtmlDraftPreview v-if="draft_source && ! html" :source="draft_source" :attachments="nested_surfaces_fixture || caption_padding_fixture ? surface_attachments : attachments" :folders="[]" :stories="caption_padding_fixture ? caption_stories : cover_fixture ? cover_stories : []" :public-view="carousel_fixture || default_fixture" />
+      <MyContentHtmlDraftPreview v-if="draft_source && ! html" kind="story" :source="draft_source" :attachments="nested_surfaces_fixture || caption_padding_fixture ? surface_attachments : attachments" :folders="[]" :stories="caption_padding_fixture ? caption_stories : cover_fixture ? cover_stories : []" :public-view="carousel_fixture || default_fixture" />
       <MyContentHtmlPreview v-else :view="html_view" />
     </section>
   </main>
@@ -12,7 +12,7 @@
 
 <script setup lang="ts">
 import type { ContentHtmlElement, ContentHtmlNode, ContentHtmlResource, ContentHtmlView } from '@shared/content-html-view'
-import type { ContentStoryAttachment, ContentStorySummary } from '@shared/types/content'
+import type { ContentAttachment, ContentStorySummary } from '@shared/types/content'
 
 const route = useRoute()
 const default_fixture = ! route.query.fixture
@@ -131,17 +131,17 @@ title: 图注内的表格
 
 <p><file-card id="captioned-missing-file" src="att://missing.txt">保留的文件说明</file-card></p>
 
-<p><story-card id="captioned-story" src="content://示例档案">档案图注 <a href="#captioned-file">附件说明</a></story-card></p>
+<p><content-card id="captioned-story" src="story://示例档案">档案图注 <a href="#captioned-file">附件说明</a></content-card></p>
 
-<p><link-card id="plain-story-link" src="content://示例档案" /></p>`
-const surface_attachments: ContentStoryAttachment[] = [
-  { id: 2, file_name: 'palette.txt', version: 'fixture', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: false, url: 'https://example.test/palette.txt' },
-  { id: 3, file_name: 'restricted.txt.good', version: 'fixture', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: true, url: 'https://example.test/restricted-original.txt' },
-  { id: 4, file_name: 'restricted.txt', version: 'fixture', mime_type: 'text/plain', file_size: 20, is_image: false, is_redaction: true, url: 'https://example.test/restricted.txt' },
+<p><link-card id="plain-story-link" src="story://示例档案" /></p>`
+const surface_attachments: ContentAttachment[] = [
+  { id: 2, file_name: 'palette.txt', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: false, url: 'https://example.test/palette.txt' },
+  { id: 3, file_name: 'restricted.txt.good', mime_type: 'text/plain', file_size: 42, is_image: false, is_private: true, url: 'https://example.test/restricted-original.txt' },
+  { id: 4, file_name: 'restricted.txt', mime_type: 'text/plain', file_size: 20, is_image: false, is_redaction: true, url: 'https://example.test/restricted.txt' },
 ]
 
-const attachments: ContentStoryAttachment[] = [{
-  id: 1, file_name: 'private.png.good', version: 'fixture', mime_type: 'image/png', file_size: 500, is_image: true, is_private: true, url: null,
+const attachments: ContentAttachment[] = [{
+  id: 1, file_name: 'private.png.good', mime_type: 'image/png', file_size: 500, is_image: true, is_private: true, url: null,
 }]
 
 const text = (value: string): ContentHtmlNode => ({ type: 'text', text: value })
@@ -173,7 +173,6 @@ const cover_stories = covers.map(({ title, width, height, lqip }, index) => ({
   desc: null,
   cover: `https://example.test/parity/story-${index}.png`,
   cover_image: { revision: 1, width, height, lqip, has_original: false },
-  cover_label: null,
   cover_version: null,
   cover_url: `https://example.test/parity/story-${index}.png`,
   event_dates: [],
@@ -186,9 +185,14 @@ const caption_stories: ContentStorySummary[] = [{
   title: '示例档案',
   desc: '档案摘要',
   cover: null,
+  cover_url: null,
   cover_image: null,
 }]
-const cover_source = cover_stories.map(story => `<story-card src="content://${story.title}" />`).join('\n\n')
+const cover_cards = cover_stories.map(story => `<content-card src="story://${story.title}" />`).join('\n\n')
+const cover_source = `---
+title: 档案封面对照
+---
+${cover_cards}`
 const draft_source = computed(() => carousel_fixture
   ? carousel_source
   : fit_width_fixture
@@ -201,10 +205,10 @@ const draft_source = computed(() => carousel_fixture
 const cover_view: ContentHtmlView = {
   meta: { title: '档案封面对照' },
   nodes: cover_stories.map(story => paragraph({
-    type: 'element', tag: 'story-card', sourceKind: 'story', block: false, attrs: {}, children: [],
+    type: 'element', tag: 'content-card', sourceKind: 'story', block: false, attrs: {}, children: [],
     resource: {
       status: 'ready',
-      url: `/content/${story.id}`,
+      url: `/story/${story.id}`,
       story: { ... story, cover: { status: 'ready', url: story.cover, image: story.cover_image } },
     },
   })),

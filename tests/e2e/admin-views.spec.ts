@@ -4,6 +4,7 @@ import type { AdminUserList } from '@shared/types/user'
 import { expect } from '@playwright/test'
 import { settings } from '@shared/settings'
 import { login, ready, set_page_visibility, test } from '../support/e2e-browser'
+import { answer_pending_terms } from '../support/policies'
 
 async function expect_run_layout(page: Page, columns: 1 | 2) {
   const main = page.getByRole('main')
@@ -51,6 +52,13 @@ async function expect_run_layout(page: Page, columns: 1 | 2) {
     }
   }).toPass({ timeout: 5000 })
   await expect(main.locator('details, summary')).toHaveCount(0)
+}
+
+async function expect_settled_height(container: Locator) {
+  await expect.poll(() => container.evaluate(el =>
+    ! el.hasAttribute('data-height-animating')
+    && Math.abs(el.getBoundingClientRect().height - el.firstElementChild!.getBoundingClientRect().height) < 1,
+  )).toBe(true)
 }
 
 function observe_height(container: Locator) {
@@ -118,14 +126,15 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       })
       expect(frame).toEqual({ background: 'rgba(0, 0, 0, 0)', border: '0px', padding: '0px', margin: '0px' })
     }
-    const poll_label = header.getByText(`每 ${seconds} 秒自动更新`, { exact: true })
+    const poll_label = header.getByText(`每 ${seconds} 秒；`, { exact: true })
     await expect(poll_label).toBeVisible()
     const time = header.locator('time')
+    await expect(time).toBeVisible()
     await expect(time).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
     await expect(time).toHaveText(/(刚刚|\S+前)\s*更新$/)
     const poll = await poll_label.boundingBox()
     const latest = await time.boundingBox()
-    expect(latest!.x).toBeGreaterThan(poll!.x + poll!.width)
+    expect(latest!.x).toBeCloseTo(poll!.x + poll!.width, 0)
     expect(Math.abs(latest!.y - poll!.y)).toBeLessThan(4)
     return time
   }
@@ -138,7 +147,7 @@ test('the console combines runtime status, keeps legacy links and loads storage 
     await page.context().addCookies([{ name: settings.app.client.colorMode.cookieName, value: 'light', url: new URL(page.url()).origin }])
     await page.goto('/admin?view=tasks')
     await ready(page)
-    await expect(views.getByRole('button')).toHaveCount(2)
+    await expect(views.getByRole('button')).toHaveText(['用户', '操作日志', '运行状态'])
     await expect_view_header('运行状态', settings.app.admin.statusPollIntervalSeconds)
     await expect_run_layout(page, 2)
     await expect(page.getByRole('cell', { name: '存储对象清理', exact: true })).toBeVisible()
@@ -171,9 +180,9 @@ test('the console combines runtime status, keeps legacy links and loads storage 
     const findings_heading = page.getByRole('heading', { name: '异常明细', level: 2, exact: true })
     await expect(findings_heading).toBeVisible()
     const storage_card = main.getByRole('region', { name: '存储审计', exact: true })
-    await expect(storage_card.getByRole('button', { name: '读取异常明细', exact: true })).toHaveCount(0)
+    await expect(storage_card.getByRole('button', { name: '查看明细', exact: true })).toHaveCount(0)
     const findings_section = main.getByRole('region', { name: '异常明细', exact: true })
-    const read_findings = findings_section.getByRole('button', { name: '读取异常明细', exact: true })
+    const read_findings = findings_section.getByRole('button', { name: '查看明细', exact: true })
     await expect(read_findings).toBeVisible()
     expect(admin_detail_requests).toBe(0)
     await page.getByRole('main').locator(':scope > div').screenshot({
@@ -243,7 +252,7 @@ test('the console combines runtime status, keeps legacy links and loads storage 
     const results_height = list.locator(':scope > .my-height-transition')
     await expect(results_height.getByRole('list', { name: '用户卡片' })).toBeVisible()
     for (const container of [controls_height, results_height])
-      await expect.poll(() => container.evaluate(el => Math.abs(el.getBoundingClientRect().height - el.firstElementChild!.getBoundingClientRect().height))).toBeLessThan(1)
+      await expect_settled_height(container)
     const before = await controls_height.evaluate(el => el.getBoundingClientRect().height)
     expect(await results_height.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(0)
     const previous_update = await time.getAttribute('datetime')
@@ -255,6 +264,8 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       await expect.poll(() => events.jsonValue()).toEqual(expect.arrayContaining(['transitionrun', 'transitionend']))
       await events.dispose()
     }
+    // A transitionend can belong to the loading state, before the empty state resizes the controls again.
+    await expect_settled_height(controls_height)
     expect(Math.abs(await controls_height.evaluate(el => el.getBoundingClientRect().height) - before)).toBeGreaterThan(1)
     await expect(results_height).toHaveCSS('height', '0px')
     await expect(time).not.toHaveAttribute('datetime', previous_update!)
@@ -287,17 +298,18 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       expect((await grant([{ field: 'admin_access', level: 'readonly' }])).ok()).toBe(true)
       try {
         await login(reader, 'user')
+        await answer_pending_terms(reader)
         await reader.goto('/admin?view=storage')
         await ready(reader)
         await expect(reader.getByRole('heading', { name: '存储审计', level: 3, exact: true })).toBeFocused()
         const findings = reader.getByRole('region', { name: '异常明细', exact: true })
-        const read_findings = findings.getByRole('button', { name: '读取异常明细', exact: true })
+        const read_findings = findings.getByRole('button', { name: '查看明细', exact: true })
         await expect(read_findings).toBeVisible()
         expect(detail_requests).toBe(0)
         const [response] = await Promise.all([reader.waitForResponse(response => response.url().includes('getStorageAuditFindings')), read_findings.click()])
         expect(response.ok()).toBe(true)
         expect(detail_requests).toBe(1)
-        await expect(findings.getByRole('list', { name: '对象异常记录' }).or(findings.getByText('当前存储桶没有未关闭的异常', { exact: true }))).toBeVisible()
+        await expect(findings.getByRole('table', { name: '对象异常记录' }).or(findings.getByText('当前存储桶没有未关闭的异常', { exact: true }))).toBeVisible()
       }
       finally {
         expect((await grant(account.permissions)).ok()).toBe(true)
@@ -307,6 +319,80 @@ test('the console combines runtime status, keeps legacy links and loads storage 
       await reader_context.close()
     }
   })
+})
+
+test('masks other phones in both SSR payloads and marks phone filters before execution', async ({ page }) => {
+  await login(page)
+  await page.setViewportSize({ width: 320, height: 812 })
+  const sensitive: string[] = []
+  page.on('request', (request) => {
+    if (/admin\.(?:viewPhone|filterUsersByPhone)/.test(request.url()))
+      sensitive.push(request.method())
+  })
+  const list = await page.goto('/admin')
+  expect(await list!.text()).not.toContain('10000000001')
+  await ready(page)
+  const card = page.getByRole('listitem').filter({ has: page.getByText('user', { exact: true }) })
+  await expect(card).toContainText('100****0001')
+  const masked_phone = '100****0001（受审计）'
+  const card_phone = card.getByRole('button', { name: masked_phone })
+  await expect(card_phone).toBeVisible()
+  await expect(card_phone).toHaveClass(/\blink\b/)
+  await expect(card_phone.locator('.link')).toHaveCount(0)
+  const input = page.getByRole('combobox', { name: '筛选条件或管理命令' })
+  await input.fill('id > 0 ORDER BY u.PHONE')
+  await expect(page.getByRole('button', { name: '执行筛选或命令（受审计）' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  const profile = await page.goto('/u/2')
+  expect(await profile!.text()).not.toContain('10000000001')
+  await ready(page)
+  const profile_phone = page.getByRole('button', { name: masked_phone })
+  await expect(profile_phone).toBeVisible()
+  await expect(profile_phone).toHaveText(masked_phone)
+  await expect(profile_phone.locator('.link')).toHaveCount(0)
+  expect(sensitive).toEqual([])
+  const pending = Promise.withResolvers<void>()
+  await page.route(/admin\.viewPhone/, async (route) => {
+    await pending.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    await profile_phone.click()
+    const loading = page.getByRole('button', { name: '正在加载手机号' })
+    await expect(loading).toBeDisabled()
+    await expect(loading.locator('.iconify')).toBeVisible()
+    await expect(loading.locator('.iconify')).toHaveCSS('animation-name', 'spin')
+  }
+  finally {
+    pending.resolve()
+  }
+  await expect(page.getByText('10000000001', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '10000000001', exact: true }).click()
+  await expect(profile_phone).toBeVisible()
+  await page.goto('/admin')
+  await ready(page)
+  await input.fill('phone = \'10000000001\'')
+  const [search] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('admin.filterUsersByPhone')),
+    page.getByRole('button', { name: '执行筛选或命令（受审计）' }).click(),
+  ])
+  expect(search.ok()).toBe(true)
+  expect(search.url()).not.toContain('10000000001')
+  expect(await search.text()).not.toContain('10000000001')
+  await expect(card).toContainText('100****0001')
+  await expect(page.getByRole('button', { name: '刷新（受审计）', exact: true })).toBeVisible()
+  await card_phone.click()
+  await expect(card).toContainText('10000000001')
+  expect(sensitive).toEqual(['POST', 'POST', 'POST'])
+  const audit = await page.request.post('/api/trpc/admin.actions.list', { data: { scope: 'audit', action: ['phone_filter', 'phone_view'], limit: 3 } })
+  expect(audit.ok()).toBe(true)
+  const { result } = await audit.json()
+  expect(result.data.items).toMatchObject([
+    { action: 'phone_view', target_user_id: '2' },
+    { action: 'phone_filter', match_count: '1' },
+    { action: 'phone_view', target_user_id: '2' },
+  ])
+  expect(JSON.stringify(result.data)).not.toContain('10000000001')
 })
 
 test('an administrator can grant, edit and remove a verification note', async ({ page }) => {
@@ -337,6 +423,44 @@ test('an administrator can grant, edit and remove a verification note', async ({
   await expect(card.getByText('认证', { exact: true })).toHaveCount(0)
   await grant.click()
   await expect(note).toHaveValue('')
+
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  const table = page.getByRole('table', { name: '操作记录' })
+  const removal = table.getByRole('row').filter({ hasText: '移除用户认证' }).first()
+  await expect(removal.getByRole('cell').first()).toHaveText('UID #1 → UID #2')
+  await removal.getByRole('rowheader').click()
+  const detail = page.getByRole('dialog', { name: '操作详情' })
+  await expect(detail.getByText('大手发力者', { exact: true })).toBeVisible()
+  await expect(detail.getByText('UID #1', { exact: true })).toBeVisible()
+  await expect(detail.getByText('操作对象', { exact: true })).toBeVisible()
+  await expect(detail.getByText('UID #2', { exact: true })).toBeVisible()
+  await expect(detail).not.toContainText('更新后的认证说明')
+})
+
+test('finds a delegated profile change by either account and a rejected self-ban only by the actor', async ({ page }) => {
+  await login(page)
+  const delegated = await page.request.post('/api/trpc/profile.updateBirthday', { data: { operate_for: 2, birthday: null } })
+  expect(delegated.ok()).toBe(true)
+  const rejected = await page.request.post('/api/trpc/admin.setBanned', { data: { id: 1, banned: true } })
+  expect(rejected.status()).toBe(400)
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  const table = page.getByRole('table', { name: '操作记录' })
+  for (const id of ['2', '1']) {
+    await page.locator('#field-user_id').fill(id)
+    const response = page.waitForResponse(r => r.url().includes('admin.actions.list') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: '查询（受审计）', exact: true }).click()
+    expect((await response).ok()).toBe(true)
+    const birthday = table.getByRole('row').filter({ hasText: '修改用户生日' }).first()
+    await expect(birthday.getByRole('cell').first()).toHaveText('UID #1 → UID #2')
+    await expect(birthday).toContainText('成功')
+    const ban = table.getByRole('row').filter({ hasText: '封禁用户' }).filter({ hasText: 'UID #1 → UID #1' })
+    if (id === '1')
+      await expect(ban.first()).toContainText('失败')
+    else
+      await expect(ban).toHaveCount(0)
+  }
 })
 
 test('the user list polls after two visible seconds and pauses in a hidden tab', async ({ page }) => {
@@ -598,4 +722,225 @@ test('nonzero status examples show separate incident rows at desktop and mobile 
   expect(new URL(all.url()).searchParams.get('input')).not.toContain('"missing_object"')
   await expect(clear).toHaveCount(0)
   await expect(missing).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('separates session audits from actions and opens audit metadata without another lookup', async ({ page }) => {
+  await login(page)
+  const sessions = await page.request.get('/api/trpc/profile.getSessions', { params: { input: JSON.stringify({ operate_for: 2 }) } })
+  expect(sessions.ok()).toBe(true)
+  const lookup = await page.request.post('/api/trpc/admin.actions.list', { data: { scope: 'action', user_id: '2', limit: 1 } })
+  expect(lookup.ok()).toBe(true)
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  const table = page.getByRole('table', { name: '操作记录', exact: true })
+  const audits = page.getByRole('table', { name: '受审计查阅记录', exact: true })
+  const audit = audits.getByRole('row').filter({ hasText: '查看登录记录' }).first()
+  await expect(table.getByText('密码登录').first()).toBeVisible()
+  await expect(table.getByText('查看登录记录')).toHaveCount(0)
+  await page.setViewportSize({ width: 360, height: 800 })
+  const modes = page.getByLabel('记录类型', { exact: true })
+  await modes.getByText('受审计查阅记录', { exact: true }).click()
+  await expect(audits.getByRole('columnheader')).toHaveText(['查阅事项', '查阅人', '查阅对象', '时间'])
+  await expect(audit.getByRole('cell').nth(0)).toHaveText('UID #1')
+  await expect(audit.getByRole('cell').nth(1)).toHaveText('UID #2')
+  const overview = page.getByRole('region', { name: '受审计查阅概览' })
+  const cards = overview.locator('dl > .card')
+  await expect(overview.getByRole('heading', { name: '受审计查阅', exact: true })).toBeVisible()
+  await expect(cards.filter({ hasText: '查看登录记录' })).toHaveCount(1)
+  await expect(cards.filter({ hasText: '查询用户记录' })).toHaveCount(1)
+  await expect(cards.filter({ hasText: '查看登录记录' })).not.toContainText('查询用户记录')
+  await expect(overview.locator('dl')).toHaveCSS('display', 'grid')
+  async function expect_full_grid() {
+    const grid = await overview.evaluate((section) => {
+      const boxes = Array.from(section.querySelectorAll('dl > .card'), card => card.getBoundingClientRect())
+      const widths = boxes.map(box => box.width)
+      return {
+        width_difference: Math.max(... widths) - Math.min(... widths),
+        right_gap: section.getBoundingClientRect().right - Math.max(... boxes.map(box => box.right)),
+      }
+    })
+    expect(grid.width_difference).toBeLessThan(1)
+    expect(Math.abs(grid.right_gap)).toBeLessThan(1)
+  }
+  await expect_full_grid()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect_full_grid()
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect(audits.getByText('密码登录')).toHaveCount(0)
+  await expect(page.locator('#field-request_id')).toHaveCount(0)
+  await page.getByText('全部受审计查阅类型', { exact: true }).click()
+  await page.getByLabel('搜索受审计查阅类型名称或代码').fill('audit.view_sessions')
+  const option = page.getByRole('option', { name: '查看登录记录', exact: true })
+  await expect(option).toContainText('audit.view_sessions')
+  await option.click()
+  await page.keyboard.press('Escape')
+  await page.getByLabel('用户 ID（受审计）', { exact: true }).fill('#2')
+  await page.getByRole('button', { name: '查询（受审计）', exact: true }).click()
+  await expect(page.getByText('翻页或调整每页条数（受审计）', { exact: true })).toBeVisible()
+  await expect(audit).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('查看登录记录')
+  await expect_full_grid()
+  const requests: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('admin.actions.'))
+      requests.push(req.url())
+  })
+  await audit.press('Enter')
+  const dialog = page.getByRole('dialog', { name: '受审计查阅详情' })
+  await expect(dialog.getByText('查看登录记录 (audit.view_sessions)', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('UID #2', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('命中数量')).toHaveCount(0)
+  await expect(dialog.getByText('请求 UUID')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(requests).toEqual([])
+  await modes.getByText('操作记录', { exact: true }).click()
+  await expect(page.locator('#field-user_id')).toHaveValue('')
+  await expect(page.getByRole('button', { name: '查询', exact: true })).toBeVisible()
+  await expect(table.getByText('密码登录').first()).toBeVisible()
+  await expect(audit).toHaveCount(0)
+})
+
+test('jumps directly to the third audit page with one request and the original time window', async ({ page }) => {
+  await login(page)
+  // Each user lookup creates one real audit entry in the isolated database.
+  for (let i = 0; i < 21; i ++) {
+    const lookup = await page.request.post('/api/trpc/admin.actions.list', { data: { user_id: '2', limit: 1 } })
+    expect(lookup.ok()).toBe(true)
+  }
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  await page.getByLabel('记录类型', { exact: true }).getByText('受审计查阅记录', { exact: true }).click()
+  await page.locator('#field-user_id').fill('2')
+  await page.getByRole('button', { name: '查询（受审计）', exact: true }).click()
+  await expect(page.getByText('翻页或调整每页条数（受审计）', { exact: true })).toBeVisible()
+  const pages = page.locator('.p-paginator-page')
+  const report = page.locator('.p-paginator-current')
+  await expect(pages.nth(2)).toHaveText('3')
+  const total = Number((await report.textContent())?.split('/').at(- 1))
+  const requests: unknown[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('admin.actions.list') && request.method() === 'POST')
+      requests.push(... Object.values(request.postDataJSON()))
+  })
+  await pages.nth(2).click()
+  await expect(report).toHaveText(`21 ~ ${Math.min(30, total)} / ${total}`)
+  await expect(pages.nth(2)).toHaveAttribute('aria-current', 'page')
+  expect(requests).toEqual([expect.objectContaining({ scope: 'audit', user_id: '2', offset: 20, limit: 10 })])
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('follows a typed operation ID from an audit and returns to the same narrow list', async ({ page }) => {
+  await login(page)
+  const lookup = await page.request.post('/api/trpc/admin.actions.list', { data: { action: 'auth.login.password', limit: 1 } })
+  expect(lookup.ok()).toBe(true)
+  const [loginRecord] = (await lookup.json()).result.data.items
+  expect(loginRecord).not.toHaveProperty('request_id')
+  const id = loginRecord.id
+  const inspection = await page.request.post('/api/trpc/admin.actions.inspect', { data: { id } })
+  expect(inspection.ok()).toBe(true)
+  const query = await page.request.post('/api/trpc/admin.actions.list', { data: { scope: 'audit', action: 'inspect', limit: 1 } })
+  const [audit] = (await query.json()).result.data.items
+  expect(audit.action_log_id).toBe(id)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  const operation = page.getByLabel('操作编号', { exact: true })
+  const submit = page.getByRole('button', { name: '查询', exact: true })
+  await expect(submit).toBeEnabled()
+  await operation.fill(`AUD #${audit.id}`)
+  await operation.press('Enter')
+  await expect(page.getByText(/编号类型不匹配/)).toBeVisible()
+  await operation.fill(`OP #${id}`)
+  const searched = page.waitForResponse(r => r.url().includes('admin.actions.list') && r.request().method() === 'POST')
+  await operation.press('Enter')
+  expect((await searched).ok()).toBe(true)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1)
+  await page.getByLabel('记录类型', { exact: true }).getByText('受审计查阅记录', { exact: true }).click()
+  const number = page.getByLabel('审计编号', { exact: true })
+  await expect(number).toHaveValue('')
+  await expect(submit).toBeEnabled()
+  await number.fill(`AUD #${audit.id}`)
+  await number.press('Enter')
+  const table = page.getByRole('table', { name: '受审计查阅记录' })
+  await expect(table.locator('tbody tr')).toHaveCount(1)
+  const lookupRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('admin.actions.'))
+      lookupRequests.push(request.url())
+  })
+  await table.getByRole('rowheader').click()
+  const origin = page.getByRole('dialog', { name: '受审计查阅详情' })
+  const jump = origin.getByRole('button', { name: `OP #${id}`, exact: true })
+  await expect(origin.getByRole('link', { name: 'UID #1' })).toHaveAttribute('href', '/u/1')
+  await jump.click()
+  const detail = page.getByRole('dialog', { name: '操作详情' })
+  await expect(detail.getByText(`OP #${id}`, { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(detail.getByText('请求 UUID')).toHaveCount(0)
+  await detail.getByRole('button', { name: '返回上一条查阅详情' }).click()
+  await expect(jump).toBeFocused()
+  await expect(origin.getByText(`AUD #${audit.id}`, { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(origin).toBeHidden()
+  await expect(number).toHaveValue(`AUD #${audit.id}`)
+  expect(lookupRequests).toHaveLength(1)
+  expect(lookupRequests[0]).toContain('admin.actions.detail')
+})
+
+test('reads the login reservation without automatically requesting sensitive data', async ({ page }) => {
+  await login(page)
+  await page.goto('/admin?view=actions')
+  await ready(page)
+  await expect(page.getByRole('heading', { level: 1, name: '操作日志' })).toBeVisible()
+  await expect(page.getByLabel('TSI UUID')).toHaveCount(0)
+  const table = page.getByRole('table', { name: '操作记录' })
+  await expect(table.getByRole('columnheader')).toHaveText(['操作', '主体', '时间'])
+  const record = table.locator('tbody tr').first()
+  await expect(record.getByRole('rowheader')).toContainText('密码登录')
+  await expect(record.getByRole('cell').first()).toHaveText(/^登录用户 UID #\d+$/)
+  const userLink = record.getByRole('link', { name: /^UID #\d+$/ })
+  await expect(userLink.locator('..')).toHaveCSS('vertical-align', 'baseline')
+  await expect(record.getByRole('cell')).toHaveCount(2)
+  await expect(record.getByRole('cell').last().locator('time')).toBeVisible()
+  await record.getByRole('rowheader').click()
+  const dialog = page.getByRole('dialog', { name: '操作详情' })
+  await expect(dialog.getByText('登录用户', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: /^UID #\d+$/ })).toBeVisible()
+  await expect(dialog.getByRole('separator').filter({ hasText: '技术信息' })).toBeVisible()
+  await expect(dialog.getByText('规则版本')).toBeVisible()
+  await expect(dialog.getByText('成功 (ok)', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('未配置')).toBeVisible()
+  await expect(dialog.getByText(/^业务信息：/)).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /查看敏感/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await page.setViewportSize({ width: 360, height: 800 })
+  async function select_filter(field: string, option: string) {
+    const combo = page.getByRole('combobox', { name: field, exact: true })
+    await page.getByText(`全部${field}`, { exact: true }).click()
+    await expect(combo).toHaveAttribute('aria-expanded', 'true')
+    const list = page.locator(`[role="listbox"][id="${await combo.getAttribute('aria-controls')}"]`)
+    if (field === '操作') {
+      const search = page.getByLabel('搜索操作名称或代码')
+      await search.fill('legal.')
+      await expect(list.getByRole('option')).toHaveCount(1)
+      await expect(list.getByRole('option', { name: '提交协议回答', exact: true })).toContainText('legal.respond')
+      await search.fill('policy.')
+      await expect(list.getByText('找不到匹配项', { exact: true })).toBeVisible()
+      await search.clear()
+    }
+    await list.getByRole('option', { name: option, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(list).toBeHidden()
+  }
+  await select_filter('操作', '短信发送')
+  await select_filter('拒绝规则', '短信发送')
+  await select_filter('结果码', '达到每日上限')
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  await expect(page.getByText('全部结果码', { exact: true })).toBeVisible()
 })

@@ -16,6 +16,9 @@ it('keeps the denied image caption without a fetch target or a gallery trigger',
     expect(card.get('.carousel-caption').text()).toBe('留在公开视图的图片说明')
     expect(card.find('img, iframe, [data-preview-index]').exists()).toBe(false)
     expect(card.emitted('preview')).toBeUndefined()
+    await card.setProps({ resource: { status: 'denied', reason: 'original_denied' } })
+    expect(card.get('.img-frame > .content-placeholder-denied').text()).toBe('你无权查看此处的原图')
+    expect(card.find('img, iframe, [data-preview-index]').exists()).toBe(false)
   }
   finally { card.unmount() }
 })
@@ -39,13 +42,14 @@ it('keeps a failed request inside the supplied image frame and distinguishes an 
     expect(card.get('.attachment-privacy-brand-redacted').text()).toBe('机密附件删减版')
     Object.defineProperties(image.element, {
       complete: { value: true },
-      naturalWidth: { value: 120 },
+      naturalWidth: { value: 120, configurable: true },
       naturalHeight: { value: 80 },
     })
     await image.trigger('load')
     expect(card.get('.img-frame').attributes('data-image-loaded')).toBe('')
     await image.trigger('click')
     expect(card.emitted('preview')).toEqual([['/readable.webp']])
+    Object.defineProperty(image.element, 'naturalWidth', { value: 0 })
     await image.trigger('error')
     expect(card.get('.img-frame').attributes('data-image-error')).toBe('')
     expect(card.get('.img-frame > .image-unavailable').attributes('aria-label')).toBe('图片加载失败')

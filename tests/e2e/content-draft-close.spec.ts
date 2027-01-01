@@ -9,7 +9,7 @@ test('saves the final draft edit and releases the lease when the writer tab clos
   const { snapshot: initial } = await content_mutation<DraftResult>(page, 'createDraft', { request_id: randomUUID().replaceAll('-', '') })
   expect(initial).not.toBeNull()
   const draft = { id: initial!.id }
-  const edit_url = `/content/draft-${draft.id}/edit`
+  const edit_url = `/story/draft-${draft.id}/edit`
   const other = await browser.newContext({ storageState: await context.storageState(), baseURL: new URL(page.url()).origin })
   try {
     const writer_page = await other.newPage()
@@ -42,13 +42,13 @@ test('saves the final draft edit and releases the lease when the writer tab clos
     await writer.fill(saved)
     await writer_page.clock.runFor(50)
     await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', draft)).snapshot)
-      .toMatchObject({ occupied: true, markdown: saved })
+      .toMatchObject({ occupied: true, source: saved })
     await expect.poll(() => pending_commands.size).toBe(0)
     const last_edit = html_document('Draft close test', '<p>Final edit saved on close</p>')
     await writer.fill(last_edit)
     const observed_at = performance.now()
     const { snapshot } = await content_mutation<DraftResult>(page, 'getDraft', draft)
-    expect(snapshot).toMatchObject({ occupied: true, markdown: saved })
+    expect(snapshot).toMatchObject({ occupied: true, source: saved })
     const remaining_ms = snapshot!.lease_remaining_ms
     const expiry = observed_at + remaining_ms
 
@@ -62,7 +62,7 @@ test('saves the final draft edit and releases the lease when the writer tab clos
     ])
 
     await expect.poll(async () => (await content_mutation<DraftResult>(page, 'getDraft', draft)).snapshot, { timeout: remaining_ms })
-      .toMatchObject({ occupied: false, markdown: last_edit })
+      .toMatchObject({ occupied: false, source: last_edit })
     await set_page_visibility(page, 'visible')
     await expect(reader).toBeEditable({ timeout: remaining_ms })
     expect(performance.now(), 'The second tab acquired the draft before the old lease expired').toBeLessThan(expiry)

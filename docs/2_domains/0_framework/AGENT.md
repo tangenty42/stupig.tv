@@ -6,6 +6,7 @@
 - 核对基线：2026-11-15 01:00:58 +08:00（Asia/Shanghai）；提交 `722c1cd3392cb4cdb5c8b051f3354c8e3905e355` 及未提交工作区
 - 核对范围：导航、提示、时间、自动更新及首屏遮罩。浏览器回归结果见『落实与验证』，尚待目视核对的项目见『待办』
 - 实现设计：[SID#2.0.AGENT-DESIGN](AGENT-DESIGN.md)
+- 2026-12-27 按[本次基线](../../AGENT.md#2026-12-27-历史清单与领域记录)静态核对时间、全局查询与界面反馈，历史验收沿用原记录。
 
 ## 人类裁定
 
@@ -60,7 +61,7 @@ PR #122 的 CI 日志确认，原定向检查涉及的 4 个文件在隔离 Chro
 
 ## 其他出入
 
-1. **退出登录绕开 tRPC 客户端。** `useAuth().logout()` 用 `$fetch` 直接请求 `auth.logout`，失败一律忽略。这是为了避免 401 处理再次调用 `logout()` 形成循环，代码有注释说明，记录在此。
+1. **主动退出与登录失效分开处理。** [旧版 `logout()`](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/composables/useAuth.ts#L65-L87) 也处理 401，退出请求失败时仍清理本地身份。现行 [useAuth().logout()](../../../app/composables/useAuth.ts) 用 `$fetch` 主动请求 `auth.logout`。按 2026-12-27 裁定，主动退出收到 401 时清理该次登录，断网或其他错误时保留当前登录并提示重试。只有成功退出才显示告别。普通请求收到 401 时，[tRPC 客户端](../../../app/composables/useTrpcClient.ts#L137)核对请求发出时的 UID 和登录代次。两者都与当前登录一致才调用 `handle_session_expired()` 清理本地状态，避免再次请求退出时误退新会话。
 2. **退出提示的实际显示时机。** 告别提示随 `onNuxtReady` 调度，整页刷新可能先完成。2026-11-25 修复 UI-B02 后，Toast 抑制按 Nuxt 应用实例存放，只在浏览器的退出流程启用。本页和跨标签退出都绕过 Nuxt 的短时间刷新防重。
 
 ## 待办
@@ -70,6 +71,17 @@ PR #122 的 CI 日志确认，原定向检查涉及的 4 个文件在隔离 Chro
 | 场景 | 核对点 |
 | --- | --- |
 | 删除确认框 | 核对说明小字在明暗主题下的位置和颜色 |
+| 初次访问、客户端导航与焦点 | 在慢加载、取消导航、请求失败和减少动态效果下检查首屏遮罩、切页渐变、骨架屏、焦点及读屏顺序。比较首次失败、真实空数据、已有快照刷新失败和恢复 |
+| 反馈和身份切换 | 检查长提示、连续失败只提示一次、错误恢复、确认框忙时关闭限制、跨标签退出与已打开弹窗中撤权。区分关闭和有业务含义的取消 |
+| 应用更新 | 普通页面和两类编辑页分别触发版本更新，覆盖保存阻塞、上传待确认、下载期间继续输入、就绪检查失败与恢复。按[版本更新](AGENT-DESIGN.md#应用版本更新)判断是否能安全刷新 |
+
+### 文案与交互复核
+
+按[早期全站场景](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L19-L73)和[公共组件](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L232-L245)逐类对照现行界面，记录屏幕实际文案、变量替换实例、触发条件和呈现结果。图形、辅助名称和可见文字分开核对。检查全角标点、成对引号、句尾及省略号「……」。按钮和结果提示沿用同一操作名，失败后说明可以如何恢复。已有明确成功反馈时，按各领域裁定决定是否再提示。
+
+[批次 10 裁定](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1227-L1247)已确认权限名称保留中点、管理员徽章用「管理员·大权独揽」、系统和浏览器用 ` - ` 分隔，管理操作用「设为管理员」，草稿用「保存」。其他新增或语义不清的中点、文案仍交人类审核。关闭和取消同义时只保留一个入口，提交中拦住关闭按钮、遮罩和 Esc，保留业务需要的独立取消。详见[原裁定与弹窗记录](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1256-L1279)。
+
+[2026-11-26 收尾](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1249-L1254)记录了当时的 2,632 项单测、441 项工具测试、250 项组件测试通过和 1 项工具测试跳过。原批次另有[加载失败复核](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1169-L1176)和[骨架与弹窗验收](https://github.com/tangenty42/stupig.tv/blob/5bbbf7363d7355dc009bcb423901ad65a89dceee/docs/TMP-UI-AUDIT.md#L1219-L1226)。版本刷新已上线，未提交弹窗与更新的协作仍[暂缓](../../TODO.md#暂缓)。
 
 ## 传统与工作经验
 
@@ -96,11 +108,13 @@ PR #122 的 CI 日志确认，原定向检查涉及的 4 个文件在隔离 Chro
 
 | 事项 | 现状与影响 | 可采用的表述或验证依据 |
 | --- | --- | --- |
-| 心跳说明的范围过宽 | [AGENT-DESIGN 第 121 行](AGENT-DESIGN.md#L121)写『没有任何请求』。[tRPC 客户端第 94 行](../../../app/composables/useTrpcClient.ts#L94)和[头像上传第 175 行](../../../app/composables/useTrpcClient.ts#L175)记录请求时间。[心跳判断第 246 行](../../../app/composables/useTrpcClient.ts#L246)读取这个时间。独立的[版本探测](../../../app/features/app-update/browser.ts#L16)与[退出登录](../../../app/composables/useAuth.ts#L73)使用 `$fetch`。泛化后会误判哪些请求能推迟心跳。**已更新（2026-12-08）。** 设计文档改为「经 `useTrpcClient` 发出的上次请求（含头像上传）已过去至少 4 秒」，并注明实际间隔随共用时钟调度，版本探测与退出登录走 `$fetch`、不计入这段时间。 | 『已登录且标签页可见时，若通过 tRPC 客户端发出的上次请求已间隔至少 4 秒，则发送在线心跳。』实际间隔随共用时钟调度。 |
-| 同步查询的注释混淆资源键和查询键 | [`immediate` 注释第 10 行](../../../app/composables/useSyncedData.ts#L10)写资源变化会取数。[第 313 行](../../../app/composables/useSyncedData.ts#L313)在建立查询且尚无数据时取数，[第 328 行](../../../app/composables/useSyncedData.ts#L328)对查询键不变的情况只调整订阅。依照旧注释设计调用方，可能漏掉影响请求参数的查询键。**已更新（2026-12-08）。** `useSyncedData.ts` 的 `immediate` 注释改为「首次订阅或查询键改变且该查询尚无数据时取数；只改资源时仅移动订阅」。 | 建议注释说明，开启此选项时，首次订阅或查询键改变且该查询尚无结果才发起读取。查询键固定时，资源变化只移动订阅，通知送达后的刷新仍由订阅机制触发。 |
-| `get_last_trpc_request_at()` 可删除，`get_trpc_error_status()` 可改私有 | [定义第 65 行](../../../app/composables/useTrpcClient.ts#L65)只出现在源码定义和 `.nuxt/imports.d.ts` 等生成声明。搜索了显式和自动导入调用、测试、脚本及字符串入口。[第 50 行](../../../app/composables/useTrpcClient.ts#L50)的状态提取实际由[同文件第 134 行](../../../app/composables/useTrpcClient.ts#L134)使用。**已核对（2026-12-08）。** `get_last_trpc_request_at()` 已由 #102 删除；`get_trpc_error_status()` 仍是同文件使用的导出函数。 | 生成声明提供自动导入候选，删除 getter 后应重新生成并检查类型。保留时间戳写入与心跳读数、错误状态提取及[请求回归](../../../app/composables/useTrpcClient.test.ts)。 |
-| `QueryClient.invalidate_all()` 的仓内调用仅见单测 | [定义第 322 行](../../../app/utils/sync/query.ts#L322)和[测试第 346 行](../../../app/utils/sync/query.test.ts#L346)是仅有引用。Nuxt 自动挂载的[同步插件第 22 行](../../../app/plugins/data-sync.client.ts#L22)使用 `invalidate_unsignalled_queries()`，它经[第 47 行](../../../app/composables/useSyncedData.ts#L47)调用 `invalidate_without_subscription()`。表单的[验证码刷新](../../../app/components/MyFormField.vue#L178)走按查询键前缀失效。**已核对（2026-12-08）。** `invalidate_all()` 已由 #103 删除，定义与专测均已移除。 | 全失效方法可退役。原测试保护无订阅查询在身份变化时丢弃在途旧结果，改用实际的身份失效入口仍可保住这个断言。订阅查询的身份失效另走[跨页传输](../../../app/composables/useDataSync.ts#L722)。 |
+| 心跳说明的范围过宽 | [原说明](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/docs/2_domains/0_framework/AGENT-DESIGN.md#L121)写『没有任何请求』，容易误判哪些请求能推迟心跳。**已更新（2026-12-08）。** [自动更新](AGENT-DESIGN.md#自动更新)已限定为经 `useTrpcClient` 发出的请求，含头像上传。 | [tRPC 请求](../../../app/composables/useTrpcClient.ts#L83)和[头像上传](../../../app/composables/useTrpcClient.ts#L170)都调用 `stamp_request_activity()`。[心跳判断](../../../app/composables/useTrpcClient.ts#L250)要求距上次请求至少 4 秒，实际间隔随共用时钟调度。[版本探测](../../../app/features/app-update/browser.ts#L16)和 [useAuth().logout()](../../../app/composables/useAuth.ts) 直接用 `$fetch`，不计入这段时间。 |
+| 同步查询的注释混淆资源键和查询键 | [`immediate` 原注释](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/composables/useSyncedData.ts#L10)写资源变化会取数，调用方可能漏掉影响请求参数的查询键。**已更新（2026-12-08）。** [现行注释](../../../app/composables/useSyncedData.ts#L10)区分了查询键变化和仅移动资源订阅。 | 开启 `immediate` 时，首次订阅或查询键改变后，[`start_subscription()`](../../../app/composables/useSyncedData.ts#L314) 仅在查询尚无数据时取数。查询键不变时只用 [`set_resources()`](../../../app/composables/useSyncedData.ts#L329) 调整订阅，收到通知后仍会刷新。 |
+| `get_last_trpc_request_at()` 可删除，`get_trpc_error_status()` 可改私有 | 盘点时已搜索显式和自动导入、测试、脚本及字符串入口，前者只见于[原定义](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/composables/useTrpcClient.ts#L65-L67)及 `.nuxt/imports.d.ts` 等生成声明。**已核对（2026-12-08）。** #102 已删除前者。现由 [`http_error_status()`](../../../app/utils/error.ts#L31) 统一取状态码，供 [`normalize_error()`](../../../app/composables/useTrpcClient.ts#L127)、`useApi` 和主动退出共用。 | 生成声明提供自动导入候选，删除 getter 后应重新生成并检查类型。保留时间戳写入与心跳读数、错误状态提取及[请求回归](../../../app/composables/useTrpcClient.test.ts)。 |
+| `QueryClient.invalidate_all()` 的仓内调用仅见单测 | 盘点时只有[原定义](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/utils/sync/query.ts#L322-L326)和[专属测试](https://github.com/tangenty42/stupig.tv/blob/fb379525dcb6fcdf71758d59ef9be46aa4db501f/app/utils/sync/query.test.ts#L346-L359)引用该方法。**已核对（2026-12-08）。** #103 已移除二者。现有[回归用例](../../../app/composables/useSyncedData.test.ts#L130)通过实际入口验证无订阅查询在身份变化后丢弃在途旧结果。 | [同步插件](../../../app/plugins/data-sync.client.ts#L22)经 [`invalidate_unsignalled_queries()`](../../../app/composables/useSyncedData.ts#L47) 调用 `invalidate_without_subscription()`。已有订阅的查询由 [`refresh_identity()`](../../../app/composables/useDataSync.ts#L619) 通知刷新。[验证码冷却](../../../app/components/MyFormField.vue#L198)按查询键前缀失效。 |
 
-已有兼容仍有运行入口。[`/content/drafts` 页面中间件](../../../app/pages/content/drafts.vue#L3)把旧地址跳到草稿视图，[浏览器用例](../../../tests/e2e/content-draft-cards.spec.ts#L31)经过该入口。[旧浏览器构建模块](../../../nuxt.config.ts#L210)与[运行配置](../../../nuxt.config.ts#L401)仍启用，相关入口见 [package.json](../../../package.json#L45) 和[历史浏览器验收裁定](../../1_workflows/2_test/AGENT.md#L27)。扩展验收暂停期间保留构建及运行分支。
+档案页面迁到 `/story` 后，旧草稿跳转页已按裁定退役。[草稿卡片用例](../../../tests/e2e/content-draft-cards.spec.ts#L32)直接访问 `/story?view=drafts` 并核对当前地址。
 
-LAW 对两类边界可结合既有人类裁定复核。[导航栏条文](LAW.md#导航栏)称『每个页面』。未知地址沿用 Nuxt 自带报错页，且[人类已确认不用制作自定义报错页](../2_pages/AGENT.md#1-不存在的网址显示什么)。如需把范围写清，可用『各常规页面顶上都有』。[自动更新条文](LAW.md#自动更新)与控制台异常明细的按需手动模式之间的边界，参见[控制台盘点](../3_admin/AGENT.md#文档注释和遗留代码盘点)。
+[`@teages/nuxt-legacy`](../../../nuxt.config.ts#L225) 和 [`legacy.vite` 配置](../../../nuxt.config.ts#L419)仍启用。[历史浏览器验收裁定](../../1_workflows/2_test/AGENT.md#已知边界与既有决定)暂停扩展覆盖，保留构建分支和 [`test:e2e:legacy`](../../../package.json#L47) 等测试入口。
+
+12 月 28 日复核，[导航栏条文](LAW.md#导航栏)已限定为『各常规页面』。未知地址仍按[人类裁定](../2_pages/AGENT.md#1-不存在的网址显示什么)沿用 Nuxt 报错页。[自动更新条文](LAW.md#自动更新)另列手动查询的快照例外。控制台异常明细的读取方式见[控制台盘点](../3_admin/AGENT.md#文档注释和遗留代码盘点)。

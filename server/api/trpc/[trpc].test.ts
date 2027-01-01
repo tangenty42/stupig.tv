@@ -18,11 +18,25 @@ vi.mock('@server/trpc/router', async () => {
     return next()
   })
   return { app_router: t.router({
+    profile: t.router({
+      get: t.procedure.query(() => ({})),
+      getMe: private_procedure.query(() => ({})),
+      getSessions: private_procedure.query(() => ({})),
+    }),
+    admin: t.router({
+      listUsers: private_procedure.query(() => []),
+      actions: t.router({
+        inspect: private_procedure.mutation(() => state.secret),
+        search: private_procedure.mutation(() => state.secret),
+        resource: private_procedure.mutation(() => state.secret),
+      }),
+    }),
     content: t.router({
+      getStoryVisitors: t.procedure.query(() => ({})),
       listStories: t.procedure.query(() => []),
-      listDrafts: private_procedure.query(() => ({ markdown: state.secret })),
-      getDraft: private_procedure.mutation(() => ({ markdown: state.secret })),
-      getStoryBody: t.procedure.query(({ ctx }) => ({ markdown: ctx.allowed ? 'authorized body' : 'public body' })),
+      listDrafts: private_procedure.query(() => ({ items: [{ title: state.secret }] })),
+      getDraft: private_procedure.mutation(() => ({ snapshot: { source: state.secret } })),
+      getStoryBody: t.procedure.query(({ ctx }) => ({ html: { nodes: [ctx.allowed ? 'authorized body' : 'public body'] } })),
       getDeleteImpact: private_procedure.query(() => ({ sources: [] })),
     }),
   }) }
@@ -86,7 +100,7 @@ it('protects encoded draft paths and errors before the adapter knows the procedu
   expect(JSON.stringify(state.log_error.mock.calls)).not.toContain(state.secret)
 })
 
-it.each(['content.getStoryBody', 'content.getDeleteImpact'])('marks a published projection private and non-cacheable (%s)', async (procedure) => {
+it.each(['content.getStoryBody', 'content.getDeleteImpact', 'content.getStoryVisitors', 'profile.get', 'profile.getMe', 'profile.getSessions', 'admin.listUsers'])('marks a published projection private and non-cacheable (%s)', async (procedure) => {
   state.allowed = true
   const response = await fetch(`${base}/${procedure}`)
 
@@ -107,4 +121,17 @@ it.each(['content.listStories?note=content.getStoryBody', 'content.getStoryBodyE
   const response = await fetch(`${base}/${path}`)
 
   expect(response.headers.get('cache-control')).toBeNull()
+})
+
+it.each(['inspect', 'search', 'resource'])('protects sensitive action responses and early failures (%s)', async (method) => {
+  for (const status of [401, 200, 500]) {
+    state.allowed = status === 200
+    state.context_error = status === 500
+    const response = await fetch(`${base}/admin.actions.${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    expect(response.status).toBe(status)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect((await response.text()).includes(state.secret)).toBe(status === 200)
+    expect(state.error_fields).not.toHaveBeenCalled()
+    expect(JSON.stringify(state.log_error.mock.calls)).not.toContain(state.secret)
+  }
 })

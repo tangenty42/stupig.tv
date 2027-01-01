@@ -23,7 +23,8 @@
       :alt="alt"
       :width="frame.size?.width"
       :height="frame.size?.height"
-      loading="lazy"
+      :loading="priority ? 'eager' : 'lazy'"
+      :fetchpriority="priority === 'high' ? 'high' : undefined"
       :decoding="layout !== 'inline' ? 'async' : undefined"
       :referrerpolicy="layout !== 'inline' ? 'no-referrer' : undefined"
       :data-private="privateImage ? '' : undefined"
@@ -50,26 +51,27 @@
 </template>
 
 <script setup lang="ts">
-import type { ContentStoryAttachment } from '@shared/types/content'
+import type { ContentAttachment } from '@shared/types/content'
 import { settings } from '@shared/settings'
 import { image_frame_presentation } from '~/features/content/image-frame'
 import { observe_image_placeholders } from '~/features/content/image-placeholders'
-import { observe_cropped_images } from '~/features/content/markdown/preview/cropped-images'
+import { observe_cropped_images } from '~/features/content/stml/preview/cropped-images'
 
 const props = withDefaults(defineProps<{
   src?: string
   alt: string
-  image?: ContentStoryAttachment['image']
+  image?: ContentAttachment['image']
   layout?: 'inline' | 'cover' | 'constrained-cover'
   kind?: 'image' | 'iframe'
   privateImage?: boolean
   previewIndex?: number
+  priority?: 'high' | 'eager'
 }>(), { layout: 'inline', kind: 'image' })
 const emit = defineEmits<{ preview: [url: string] }>()
 const root = useTemplateRef<HTMLElement>('root')
 const frame = computed(() => image_frame_presentation(
   props.src && props.kind === 'image' ? { url: props.src, image: props.image } : undefined,
-  settings.app.content.image.lqipMaxBytes,
+  settings.app.content.attachment.image.lqipMaxBytes,
   props.layout,
 ))
 
@@ -95,7 +97,7 @@ function activate(event: MouseEvent | KeyboardEvent) {
   if (props.previewIndex === undefined || ! props.src || root.value?.hasAttribute('data-image-error'))
     return
   event.preventDefault()
-  emit('preview', props.src)
+  emit('preview', (event.currentTarget as HTMLImageElement).getAttribute('src') ?? props.src)
 }
 
 watch([root, () => frame.value.lqip, () => props.kind, () => props.previewIndex !== undefined], observe, { flush: 'post' })

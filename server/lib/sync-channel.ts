@@ -1,6 +1,9 @@
+import type { ContentKind } from '@shared/content/kinds'
 import type { SyncResourceType } from '@shared/types/sync'
 import { createHmac } from 'node:crypto'
 import { runtime_config } from '@config/loader'
+import { content_kinds } from '@shared/content/kinds'
+import { draft_resource_types, is_draft_resource, sync_resource } from '@shared/types/sync'
 
 // Server-only channel derivation for sync resources whose ids are personal
 // identifiers (phone numbers, device identity tokens). Those ids must not
@@ -28,9 +31,22 @@ function get_channel_key() {
 const secret_id_types = new Set<string>([
   'otp_cooldown',
   'otp_cooldown_by_identity',
-  'content_draft',
-  'content_drafts',
+  ... draft_resource_types,
 ] satisfies SyncResourceType[])
+
+// The broker authorizes a kind, never an id. Only this first topic level
+// stays readable. The digest covers the kind, resource type and full id.
+export function draft_topic_filters(kind: ContentKind) {
+  return draft_resource_types.map(type => `${sync_resource(type, kind)}/+`)
+}
+
+export function draft_resource(kind: ContentKind, id?: string) {
+  return `${sync_resource(id === undefined ? 'content_drafts' : 'content_draft', kind)}/${id ?? 'all'}`
+}
+
+export function draft_channel(kind: ContentKind, id?: string) {
+  return wire_resource(draft_resource(kind, id))
+}
 
 /** Leave non-sensitive and malformed resources untouched; only MAC secret ids. */
 export function wire_resource(resource: string) {
@@ -43,13 +59,18 @@ export function wire_resource(resource: string) {
     return resource
   }
   const id = createHmac('sha256', get_channel_key()).update(resource).digest('base64url').slice(0, 22)
+  if (is_draft_resource(resource)) {
+    const slash = resource.indexOf('/', separator + 1)
+    if (slash !== - 1 && Object.hasOwn(content_kinds, resource.slice(separator + 1, slash)))
+      return `${resource.slice(0, slash)}/v1.${id}`
+  }
   return `${type}:v1.${id}`
 }
 
 /** Channels a cooldown subscriber should watch: per typed phone and per device identity. */
-export function otp_cooldown_channels(phone: string | undefined, identity_token: string) {
+export function otp_cooldown_channels(phone: string | undefined, device_id: string) {
   return {
     phone: phone ? wire_resource(`otp_cooldown:${phone}`) : null,
-    identity: wire_resource(`otp_cooldown_by_identity:${identity_token}`),
+    identity: wire_resource(`otp_cooldown_by_identity:${device_id}`),
   }
 }

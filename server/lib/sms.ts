@@ -2,8 +2,8 @@ import type DypnsapiClass from '@alicloud/dypnsapi20170525'
 import DypnsapiModule, { CheckSmsVerifyCodeRequest, SendSmsVerifyCodeRequest } from '@alicloud/dypnsapi20170525'
 import { Config } from '@alicloud/openapi-client'
 import { runtime_config } from '@config/loader'
-import { ApiError } from '@server/errors/ApiError'
-import { error_fields, log_error } from '@server/lib/log'
+import { ApiError, SmsUnconfirmed } from '@server/errors/ApiError'
+import { log_error } from '@server/lib/log'
 import { dev_phone_pattern } from '@shared/schemas'
 
 const config = runtime_config()
@@ -20,6 +20,7 @@ const Dypnsapi = is_dypnsapi_module_default(DypnsapiModule)
 const client = new Dypnsapi(new Config({
   accessKeyId: config.aliyun.dypns.accessKeyId,
   accessKeySecret: config.aliyun.dypns.accessKeySecret,
+  connectTimeout: 5000, readTimeout: 10000,
   endpoint: config.aliyun.dypns.endpoint,
   regionId: config.aliyun.dypns.regionId,
 }))
@@ -62,14 +63,17 @@ export async function send_otp_sms(input: SendOtpSmsInput) {
     const response = await client.sendSmsVerifyCode(request)
     const body = response.body
 
-    if (! body?.success || body.code !== 'OK') {
-      log_error('sms send failed', { response_body: body })
+    if (! body?.code)
+      throw new SmsUnconfirmed()
+    if (! body.success || body.code !== 'OK') {
       throw new ApiError(502, '短信发送失败')
     }
   }
   catch (error) {
-    log_error('sms send threw', error_fields(error))
-    throw new ApiError(502, '短信发送失败')
+    if (error instanceof ApiError)
+      throw error
+    log_error('SMS provider outcome unknown')
+    throw new SmsUnconfirmed()
   }
 }
 

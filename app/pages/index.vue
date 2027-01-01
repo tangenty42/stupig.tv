@@ -16,7 +16,9 @@
         </div>
       </div>
       <div class="band mt-20 text-blue-400 lg:mt-12 dark:text-gray-500">
-        <MyIcon name="stupig:good" mode="css" class="band-texture" />
+        <div class="band-fade" aria-hidden="true">
+          <MyIcon name="stupig:good" mode="css" class="band-texture" />
+        </div>
         <div class="home-source h-full w-full flex flex-col pt-8 pb-24 text-xl text-slate-600/80 dark:text-slate-400/80">
           <div class="self-center text-[80%] text-slate-600/60 dark:text-slate-400/50 flex items-center gap-2">
             <MySpacedText text="我们来自" />
@@ -29,7 +31,7 @@
             <div><MySpacedText text="高三1班" /></div>
           </div>
           <NuxtLink
-            class="home-archive-link link self-center text-[70%] mt-8" to="/content"
+            class="home-archive-link link self-center text-[70%] mt-8" :to="story_list_path"
             @pointerenter="set_emoji_speed($event, emoji_hover_rate)" @pointerleave="set_emoji_speed($event, emoji_normal_rate)"
           >
             快查看『蠢猪档案』<span aria-hidden="true" class="inline-block w-[1.5em] text-center">{{ archive_emoji }}</span>了解我们
@@ -50,6 +52,8 @@
 </template>
 
 <script setup lang="ts">
+import { story_list_path } from '@shared/content/story-path'
+
 const archive_emoji = useState('home_archive_emoji', () => random_emoji())
 const emoji_normal_rate = 1 / 100
 const emoji_hover_rate = 1 / 500
@@ -110,11 +114,36 @@ onUnmounted(() => clearTimeout(emoji_timer))
   .band {
     position: relative;
   }
+  .band-fade {
+    @apply pointer-events-none absolute inset-y-0 -z-[233] overflow-hidden;
+    /* The band starts at the left padding of the centered main column. */
+    --half-screen: var(--app-half-viewport, 50vw);
+    left: calc(min(0px, theme('maxWidth.5xl') / 2 - var(--half-screen)) - 1rem);
+    width: calc(2 * var(--half-screen));
+    mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+    container-type: size;
+  }
   .band-texture {
-    @apply pointer-events-none absolute inset-y-0 -left-[100vw] h-auto w-[200vw] -z-[233] bg-transparent
-      bg-gradient-to-t from-current to-transparent to-80% opacity-10 dark:opacity-5;
+    @apply absolute inset-y-0 left-0 h-auto w-full bg-transparent
+      bg-gradient-to-t from-current to-transparent to-80% opacity-20 dark:opacity-15;
     /* Nuxt Icon provides the bundled SVG as --svg. Repeat it across the band. */
-    mask: var(--svg, linear-gradient(transparent, transparent)) center repeat-x;
+    mask: var(--svg, linear-gradient(transparent, transparent)) center / auto 100% repeat-x;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (width: 1cqh) {
+      .band-texture {
+        /* One square tile spans the full height of the band. */
+        width: calc(100% + 100cqh);
+        animation: band-scroll 14s linear infinite;
+      }
+    }
+  }
+
+  @keyframes band-scroll {
+    to {
+      transform: translateX(-100cqh);
+    }
   }
 
   @media (max-width: 47.999rem), (max-width: 63.999rem) and (max-height: 31rem) {

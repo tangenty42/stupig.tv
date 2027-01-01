@@ -61,44 +61,27 @@
               <NuxtLink
                 v-for="segment in row.segments"
                 :key="segment.event.story.id"
-                :to="`/content/${segment.event.story.id}`"
+                :to="story_path(segment.event.story.id)"
                 :title="segment.event.story.title"
-                class="pointer-events-auto absolute flex items-center text-xs text-white transition-[opacity,filter]"
-                :class="[
-                  bar_state_class(segment),
-                ]"
+                class="pointer-events-auto absolute flex items-center pb-1 text-xs motion-safe:transition-colors motion-safe:duration-200"
+                :class="event_color(segment)"
                 :style="segment_style(segment)"
                 @mouseenter="hovered_id = segment.event.story.id"
                 @mouseleave="hovered_id = null"
+                @focus="focused_id = segment.event.story.id"
+                @blur="focused_id = null"
               >
                 <span
-                  class="pointer-events-none absolute inset-y-0"
-                  :class="[
-                    segment_background_class(segment),
-                    ! segment.stretch_back && ! segment.continues_before ? 'rounded-l-full' : '',
-                    ! segment.stretch_forward && ! segment.continues_after ? 'rounded-r-full' : '',
-                  ]"
-                  :style="{
-                    left: segment.stretch_back ? `${MONTH_STRETCH}px` : '0',
-                    right: segment.stretch_forward ? `${MONTH_STRETCH}px` : '0',
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-x-0 bottom-0 bg-current motion-safe:transition-[height]"
+                  :class="{
+                    'h-1': active_segment(segment),
+                    'h-0.5': ! active_segment(segment),
+                    'continues-left': segment.stretch_back || segment.continues_before,
+                    'continues-right': segment.stretch_forward,
                   }"
                 />
-                <span
-                  v-if="segment.stretch_back"
-                  class="pointer-events-none absolute inset-y-0 left-0 rounded-tl-full"
-                  :class="segment_background_class(segment)"
-                  :style="{ width: `${MONTH_STRETCH}px` }"
-                />
-                <span
-                  v-if="segment.stretch_forward"
-                  class="pointer-events-none absolute inset-y-0 right-0 rounded-br-full"
-                  :class="segment_background_class(segment)"
-                  :style="{ width: `${MONTH_STRETCH}px` }"
-                />
-
-                <MyIcon v-if="segment.stretch_back" name="lucide:chevrons-left" class="relative ml-3 shrink-0 text-sm" />
                 <span class="relative min-w-0 truncate px-1.5">{{ segment.event.story.title }}</span>
-                <MyIcon v-if="segment.stretch_forward" name="lucide:chevrons-right" class="relative ml-auto mr-3 shrink-0 text-sm" />
               </NuxtLink>
             </div>
           </div>
@@ -111,7 +94,8 @@
 <script setup lang="ts">
 import type { ContentStorySummary } from '@shared/types/content'
 import type { Dayjs } from 'dayjs'
-import { format_event_entry } from '~/features/content/event'
+import { story_path } from '@shared/content/story-path'
+import { format_event_entry } from '~/features/content/kinds/story/event'
 
 interface CalendarEvent {
   story: ContentStorySummary
@@ -132,11 +116,10 @@ interface CalendarSegment {
   start_col: number
   end_col: number
   lane: number
-  /** Event started in a previous month: the bar pokes out to the left with the title on it. */
+  /** Extend the line beyond the first or last day of the month. */
   stretch_back: boolean
-  /** Event ends in a later month: the bar pokes out to the right with a » marker. */
   stretch_forward: boolean
-  /** Segment continues from the previous week of the same month: flush left edge, no title. */
+  /** Segment continues from the previous week of the same month. */
   continues_before: boolean
   /** Segment continues into the next week of the same month: flush right edge. */
   continues_after: boolean
@@ -164,12 +147,12 @@ const week_labels = ['一', '二', '三', '四', '五', '六', '日']
 // Bar colors ignore ratings: events cycle through this palette in start-date
 // order, so neighboring bars rarely share a color.
 const bar_palette = [
-  'bg-rose-500',
-  'bg-sky-500',
-  'bg-amber-500',
-  'bg-violet-500',
-  'bg-emerald-500',
-  'bg-pink-500',
+  'text-rose-500',
+  'text-sky-500',
+  'text-amber-500',
+  'text-violet-500',
+  'text-emerald-500',
+  'text-pink-500',
 ]
 
 // Fixed pixel metrics keep the lane math exact on every device width.
@@ -231,6 +214,7 @@ const month_label = computed(() => format_event_entry('month', displayed_month.v
 
 // Hovering any segment applies the hover effect to every segment of that event.
 const hovered_id = ref<number | null>(null)
+const focused_id = ref<number | null>(null)
 
 function parse_initial_month() {
   if (props.initial_month) {
@@ -359,18 +343,14 @@ function measure_body_floor() {
 onMounted(measure_body_floor)
 watch(rows, measure_body_floor, { flush: 'post' })
 
-function bar_state_class(segment: CalendarSegment) {
-  const hovered = hovered_id.value === segment.event.story.id
-  if (props.highlight_id === null)
-    return hovered ? 'brightness-90' : ''
-  if (segment.event.story.id === props.highlight_id)
-    return 'z-10 font-bold dark:text-slate-800'
-  return hovered ? 'opacity-100' : 'opacity-30'
+function active_segment(segment: CalendarSegment) {
+  const id = segment.event.story.id
+  return id === hovered_id.value || id === focused_id.value
 }
 
-function segment_background_class(segment: CalendarSegment) {
-  if (segment.event.story.id === props.highlight_id)
-    return '!bg-slate-700/80 dark:!bg-slate-200/80'
+function event_color(segment: CalendarSegment) {
+  if (props.highlight_id !== null && segment.event.story.id !== props.highlight_id && ! active_segment(segment))
+    return 'text-slate-400 dark:text-slate-500'
   return segment.event.color_class
 }
 
@@ -396,3 +376,26 @@ function shift_month(delta: number) {
   displayed_month.value = displayed_month.value.add(delta, 'month')
 }
 </script>
+
+<style scoped>
+/* Anchor the lower half of the arrow while the underline grows upwards. */
+.continues-left::before,
+.continues-right::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  width: 9px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(0 0, 3px 0, 100% 100%, 0 2px);
+}
+
+.continues-left::before {
+  left: 0;
+}
+
+.continues-right::after {
+  right: 0;
+  transform: scaleX(-1);
+}
+</style>

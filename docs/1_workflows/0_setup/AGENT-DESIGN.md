@@ -19,6 +19,13 @@
 4. 先补齐本机启动用的 JWT、设备签名、MySQL、MQTT 配置，云服务凭据按后面的步骤取得后再填。开发依赖由项目 Compose 启动，地址和端口沿用开发模板；生产填写实际容器网络内可达的地址。开发环境的短信和人机验证调试开关默认开启，可分别关闭。
 5. 首次在 Windows 使用该项目，执行 `pnpm dev:cert --install` 并确认当前用户的证书安装提示，再执行 `pnpm dev`。已有开发身份的电脑会复用原证书，同一用户的新检出可直接启动。证书只在本机生成、不入库；要在另一台机器复用同一身份，把 `ca.pem`、`localhost.pem`、`localhost.key` 一起放进 `.dev/https/`。生成、信任与轮换见[本机 HTTPS 证书](../1_develop/AGENT-DESIGN.md#本机-https-证书)。
 
+### 可选的 ThirdSword 接入
+
+默认关闭。普通检出由 [SDK 别名](../../../config/thirdsword.ts)选择禁用实现。联调前先取得维护人员提供的 `@tangenty42/thirdsword@0.4.0` 私有压缩包。可按 ThirdSword 仓库根 README 的「为主站准备私有制品」从对应源码打包。`pnpm sdk:pack` 生成的无作用域包仅供独立项目使用。
+
+1. 核对压缩包 SHA-256 与[安装器](../../../scripts/dev/thirdsword.mjs)中的 `digest`。在主站运行 `pnpm thirdsword:install <压缩包路径>`。安装器校验包名、版本和摘要，将文件放在 `.cache/thirdsword/` 下。校验失败时先核对原包和本地缓存。省略路径会从 GitHub Packages 拉取指定版本，须已发布且本机有读取权限。
+2. 按 ThirdSword 的开发说明启动独立服务，再按[配置示例](../../../config/local.example.yaml)填写开发应用、接口来源和密钥引用。实际值留在 `.env.dev`。重启 Nuxt，按[账号设备检查](../../2_domains/1_accounts/AGENT-DESIGN.md#认证前设备限流)核对签发、采集与核验。
+
 ## 2. 在 OSS 建桶
 
 1. 在 OSS 控制台分别建一个开发桶和生产桶，访问权限选「私有」，开启「阻止公共访问」和「版本控制」。现有两桶都在深圳，开发是 `stupig-static-dev`，生产是 `stupig-static`。桶内 `content/att/` 放档案附件，`assets/` 放需要通过 OSS 发布的静态素材，`avatar/` 放头像。对象 ACL 保持私有，公开素材经 ESA 读取。应用内联 SVG 放在仓库的 `public/imgs/`。
@@ -32,7 +39,7 @@
    | 暴露 Headers（每行一个） | `ETag`、`x-oss-request-id` | `ETag`、`x-oss-request-id` |
 
    保存后按第 9 节验证分片上传。现有开发桶的切换进度见[开发桶跨域待办](AGENT.md#开发桶跨域待办)。
-3. 设置生命周期规则。开发桶 `stupig-static-dev` 和生产桶 `stupig-static` 均已在全桶启用的规则中配置：非当前版本满 7 天清理（`NoncurrentDays=7`）、过期删除标记清理（`ExpiredObjectDeleteMarker=true`）、未完成分片上传初始化满 7 天自动终止。未设置当前对象按天过期删除。应用已有基于上传会话和尝试账本的分片清扫（`server/services/content/upload-lifecycle.service.ts`），覆盖取消、过期、失败或被替换的上传，按已知 UploadId 和精确对象 key 发现分片并终止，失败后继续重试。OSS 生命周期规则用于应用长期停机、账本丢失或外部遗留分片的兜底。[OSS 生命周期规则](https://help.aliyun.com/en/oss/developer-reference/putbucketlifecycle)
+3. 设置生命周期规则。开发桶 `stupig-static-dev` 和生产桶 `stupig-static` 均已在全桶启用的规则中配置：非当前版本满 7 天清理（`NoncurrentDays=7`）、过期删除标记清理（`ExpiredObjectDeleteMarker=true`）、未完成分片上传初始化满 7 天自动终止。未设置当前对象按天过期删除。应用已有基于上传会话和尝试账本的分片清扫（`server/services/content/attachments/uploads/upload-lifecycle.service.ts`），覆盖取消、过期、失败或被替换的上传，按已知 UploadId 和精确对象 key 发现分片并终止，失败后继续重试。OSS 生命周期规则用于应用长期停机、账本丢失或外部遗留分片的兜底。[OSS 生命周期规则](https://help.aliyun.com/en/oss/developer-reference/putbucketlifecycle)
 4. 在各环境 YAML 填 `aliyun.oss.bucket`、`region`、`endpoint`、`publicBaseUrl`。SDK endpoint 用 OSS 官方 HTTPS 地址，`publicBaseUrl` 用对应 ESA 分发地址。把静态资源的 `oss.buckets.public` 也指到同一个桶。浏览器使用后端签发的 UploadPart URL，`uploadRoleArn` 保持 `null`。
 
 ## 3. 在 ESA 准备分发和授权
@@ -45,13 +52,19 @@
 
    | 控制台设置 | 怎么填 |
    | --- | --- |
-   | 缓存规则 | 缓存键忽略全部查询参数。给成功对象设置独立的长边缘 TTL，4xx 和 5xx 不缓存。现有边缘 TTL 为 94,608,000 秒，浏览器策略跟随源站，并由下方出站规则强制设置。 |
+   | 缓存规则 | Content 缓存键忽略全部查询参数。给成功对象设置独立的长边缘 TTL，4xx 和 5xx 不缓存。现有边缘 TTL 为 94,608,000 秒，浏览器策略跟随源站，并由下方出站规则强制设置。 |
    | 回源规则 | HTTPS 回源，开启 Range 分片回源。现有分片大小为 1 MB。 |
-   | 重写 URL | 保留路径，只在回源阶段把查询字符串改为静态空串。鉴权函数继续收到原始签名和参数。 |
+   | 重写 URL | 保留路径，回源时静态清空查询串。鉴权函数继续收到原始签名和参数。 |
    | 修改出站响应头（ESA 到客户端） | 设置 `Cache-Control: private, no-store`、`Access-Control-Allow-Origin: *`、`X-Content-Delivery: esa-bypass`，暴露 `Content-Disposition, Content-Length, Content-Range, Accept-Ranges, ETag`，删除 `Access-Control-Allow-Credentials`。给带 `response-content-disposition` 参数的 Content 请求另设动态文件名规则。 |
 
 6. 动态文件名规则在 host 和 `/content/` 条件上再加参数判断：`http.request.full_uri` 包含 `?response-content-disposition=` 或 `&response-content-disposition=`。动态值填 `concat("", http.request.uri.args["response-content-disposition"])`。确认最终响应头没有被同站其他规则覆盖。
 7. 在每套 env 中生成独立的 `ALIYUN_ESA_AUTH_KEY`（32–128 个不含空格的可见 ASCII 字符）。在 YAML 的 `esaFunction.name` 填目标函数名，`esaFunction.callbackUrl` 填完整 HTTPS 授权地址。开发使用第 6 节的专用回调域名，生产使用 `https://www.stupig.tv/api/hooks/esa/authorize`。等回调应用就绪后，发布工具会把密钥作为加密变量写入，同时同步回调地址和超时。生产部署在应用通过健康检查后发布 ESA 函数，由发布工具同步回调地址、超时和鉴权变量；部署后核对变量并验证真实附件授权读取。首次发布前，站点、函数、路由和规则要已经建好。
+
+### 3.1 冻结协议附件验收
+
+冻结协议附件也由 ESA 分发。应用在鉴权回调中使用已有权限查询 OSS 当前对象元数据，不转发文件。无需给 ESA 回源角色追加历史版本权限，无需更改缓存键或 URL 重写规则。保留桶版本控制，供身份核对和恢复使用。
+
+在开发环境用已发布协议引用的测试附件验证固定链接跳转到 ESA，签名 URL 不带 `versionId`。验证 GET、HEAD、Range、下载文件名、图片显示版、回退版和原图权限。先预热缓存，只在隔离测试对象上模拟同键覆盖，确认下一次请求在鉴权阶段被拒绝。普通档案和未冻结草稿不增加 OSS 元数据查询。详见[附件读取](../../2_domains/4_content/6_access/AGENT-DESIGN.md#冻结协议附件)。
 
 ## 4. 建 RAM 用户并填各自的密钥
 
@@ -66,7 +79,7 @@
    | 号码认证短信 | `stupig-sms-<env>` | [stupig-sms-access.json](../../../config/ram/stupig-sms-access.json) | `ALIYUN_DYPNS_ACCESS_KEY_ID`、`ALIYUN_DYPNS_ACCESS_KEY_SECRET` |
 
 3. 核对权限范围。OSS 对象读写限于本环境的业务前缀，列举对象和未完成上传的元数据则覆盖本桶；策略拒绝非 HTTPS 请求，并对 `content/att/*` 拒绝公共 ACL 和永久删除历史版本。ESA 缓存用户只能刷新、预热及查询配额，不能改 DNS、规则或函数；发布用户能上传代码、设置变量和发布，不能新建函数或修改路由；短信用户只负责验证码发送和核验。具体动作以各 JSON 为准。
-4. 两套 ESA 缓存凭据都能操作整个共用站点的缓存，两套发布凭据都能操作账号内相应的函数发布接口。独立用户用于区分使用方和轮换密钥；发布时由工具核对实际站点、域名和函数。
+4. 两套 ESA 缓存凭据都能操作整个共用站点的缓存，两套发布凭据都能操作账号内相应的函数发布接口。独立用户用于区分使用方和轮换密钥；发布时由工具核对实际站点、域名和函数。仓库中的发布脚本不调用 `esa:ListCacheRules` 或 `esa:ListRewriteUrlRules`，发布策略维持原授权范围，未增加这两项权限。如另需人工核对本站缓存和 URL 重写规则，单独确认这两项读取权限的使用方及站点范围。
 5. **盘点策略。** 专项盘点需要查询历史版本、生命周期及额外的分片元数据时，单独建 `stupig-oss-inventory-{dev,prod}` 用户并绑定 [开发盘点策略](../../../config/ram/stupig-oss-inventory-dev-readonly.json) 或 [生产盘点策略](../../../config/ram/stupig-oss-inventory-prod-readonly.json)，不绑到应用用户上。接手时如果发现应用用户挂了盘点策略，解绑后确认业务不受影响。旧 ACR 的备用 RAM 策略和用户见 [历史盘点](../../../config/ram/CLOUD-AUDIT-2026-11-09.md)。现行镜像交付凭据见第 8 节。
 
 ### 更新静态素材的 OSS 权限
@@ -97,7 +110,7 @@
 4. 开发时分别设置 `NUXT_OTP_DEBUG` 和 `NUXT_CAPTCHA_DEBUG`。设为 `true` 时跳过对应服务，设为 `false` 时启用真实调用。联调 Turnstile 可保留短信调试。真实短信仅发给受控号码，测试账号改用密码登录。
 5. 迁移旧环境时，用本分支的 `pnpm env:build:dev` 和 `pnpm env:build:prod` 更新配置。生成器会移除旧阿里云图形认证应用密钥，保留号码认证 RAM 凭据和已有调试选择。生产填写新键后重新加密并校验。待旧版本不再需要回滚时再停用对应图形认证方案。
 
-重建开发库后，按日常开发需要另行注册账号并设置权限。`pnpm dev` 初始化数据库结构，E2E 启动器在自己的隔离测试库创建夹具账号。
+`pnpm dev` 为开发空库初始化结构和协议事项。需要验证注册时，先按[首个管理员与首版用户协议](#首个管理员与首版用户协议)在本地预置管理员并发布首版。E2E 启动器在自己的隔离测试库创建夹具账号。
 
 ## 6. 连上开发回调并启动
 
@@ -112,7 +125,7 @@
 2. 建 MySQL 8.4 专用业务库和账号。字符集与排序规则用 `utf8mb4`／`utf8mb4_unicode_ci`，账号要能增删改查并执行项目迁移所需的 DDL。应用连接使用 UTC。把容器网络内实际可达的地址和凭据填到 `.env.prod` 的 `MYSQL_*`，填好服务端 MQTT 账号和密码。
 3. 配主站 HTTPS 反代。宿主机上的反代转到 `127.0.0.1:APP_PORT`（默认 3042），反代也在容器里时用同网络的应用地址。保留 Cookie、请求体、方法和转发头，对 API 和授权回调关闭缓存。ESA 直接访问主站的 HTTPS 授权接口。
 
-   匿名档案访客限流按宿主机 OpenResty → 回环发布端口 → Linux 应用容器部署。上线前核对主站 API 的 `X-Forwarded-For` 由下方示例追加直连地址，且没有信任任意来源的 real_ip 配置。已按示例配置时无需改动。若透传原头，改成下方的 `proxy_set_header` 后运行 `nginx -t`，通过再由运维重载。用 `docker exec stupig-tv cat /proc/net/route` 核对默认路由（网关为小端十六进制），从容器连接信息确认反代对端与此网关一致。只有这个对端可提供最右一段地址。反代走容器直连或路由不同会按对端共享额度，切换前须另行核实并指定可信对端。以后主站接 ESA 时先限制源站入口，仅让可信边缘还原地址，再由反代写入末段。开发直连忽略转发头。登录 IP 沿用原有读取逻辑。
+   核对主站 API 反代按下方示例追加直连地址至 `X-Forwarded-For`，避免信任任意来源的真实 IP 头。修改配置后先运行 `nginx -t`，通过后再重载。匿名浏览档案只累计浏览量，不再依赖网关地址划分限额。
 4. 配 MQTT 的两个 WSS 入口。将浏览器的 `/mqtt` 转给 `MQTT_WS_PORT`，将 `/mqtt-drafts` 转给 `MQTT_DRAFT_WS_PORT`，两个上游请求路径都用 `/mqtt`。保留 WebSocket Upgrade，完整公网地址填到 `MQTT_WEB_URL`、`MQTT_DRAFT_WEB_URL`。
 
 应用容器中的回环地址指向应用自身。宿主机或 host 网络反代使用宿主机回环端口，bridge 反代接入应用外部网络后可用 `stupig-tv:<APP_PORT>`。保留其他项目的网络与服务。禁用旧 `cleanup --delete` cron，后台任务随应用运行时停用旧任务执行器。
@@ -131,11 +144,16 @@
 
 3. 给 `main` 的 GitHub Actions 状态检查选 `check`，并启用合并前分支须为最新。核对仓库允许工作流使用的 GitHub 官方 Actions 和 `pnpm/action-setup`。工作流入口见 [Check](../../../.github/workflows/check.yml) 和 [Deploy](../../../.github/workflows/deploy.yml)。
 4. 把 `.env.prod` 的占位符补齐。在本机设置与 GitHub Secret 相同的 `ENV_PASSPHRASE`，执行 `pnpm env:encrypt`、`pnpm env:check`，提交生成的 `.env.prod.gpg`。CI 使用解密后的完整配置做 ESA 预检和发布，交给服务器的运行 env 会移除 ESA 发布凭据。缓存维护凭据和应用签名密钥仍由服务器使用。
-5. 首次空库先让 Deploy 生成 `action: initialize` 的预检计划。按[维护发布流程](../3_deliver/AGENT-DESIGN.md#授权维护计划)核对库和计划，再运行 Maintenance Deploy。空库基线包含正文版本触发器，需同时确认 `confirm_maintenance` 和 `confirm_temporary_trigger_creation`。[空库备份与触发器权限](../4_maintain/AGENT-DESIGN.md#备份与恢复) 接管已有库时先备份并在副本预演，按实际计划授权。应用通过健康门后，使用同一版本发布生产 ESA 函数。空库首次注册站点所有者账号后，由获授权的数据库维护人员设置首个管理员并验收登录：
-   - 迁移只建结构，不建管理员或开发账号，也没有管理员初始化命令；
-   - 站点所有者用可接收验证码的受控号码走正常注册，生产不能开启验证码调试；
-   - 核对该用户的 ID、用户名和手机号，只把这一行的 `is_admin` 改为 1、`permissions` 改为 `NULL`（与控制台「设为管理员」相同），再读回确认。管理员拥有全部权限，不用拼权限列表；
-   - 留下操作记录，重新登录后验证管理页和档案权限。已有库保留原身份数据，不重复初始化，也不复制开发账号的密码。
+5. 首次空库先让 Deploy 生成 `action: initialize` 的预检计划。按[维护发布流程](../3_deliver/AGENT-DESIGN.md#授权维护计划)核对库和计划，再运行 Maintenance Deploy。空库基线包含正文版本触发器，需同时确认 `confirm_maintenance` 和 `confirm_temporary_trigger_creation`。[空库备份与触发器权限](../4_maintain/AGENT-DESIGN.md#备份与恢复) 接管已有库时先备份并在副本预演，按实际计划授权。应用通过健康门后，使用同一版本发布生产 ESA 函数。开放注册前完成下列初始设置。
+
+### 首个管理员与首版用户协议
+
+[协议迁移](../../../migrations/20261214100000_policies.sql)只登记事项。首版 `terms` 生效前，注册和注册短信暂停，已有账号可登录。已有库沿用获授权的发布者，只在全新空库执行首个管理员预置。
+
+1. 获授权的维护人员在线下确认目标环境、迁移完成状态和站点所有者身份。核对库中尚无账号，并确认用户名及可接收登录短信的受控手机号。若已有账号或操作结果不明，先核对记录，避免重复建号。
+2. 在目标库按当前 `users` 结构预置这一个账号，填写用户名和手机号，令 `password_hash` 为 `NULL`、`is_admin` 为 1、`permissions` 为 `NULL`。读回核对账号 ID、身份和权限，记录操作人、时间、环境和账号 ID。不要复制开发凭据或代填协议决定。
+3. 站点所有者通过[手机验证码登录](../../../server/services/auth.service.ts)，按提示设置初始密码，核验控制台和协议管理权限。生产保持短信和人机验证调试关闭。
+4. 由该管理员在 `/legal` 发布首版用户协议。若定时生效，等到生效后再验证公开阅读、注册页所示版本和受控号码的正常注册流程。
 
 ## 9. 检查一遍再开放流量
 
@@ -165,6 +183,7 @@
 | aliyun.dypns | ALIYUN_DYPNS_ACCESS_KEY_ID/SECRET | PNVS 短信身份 |
 | turnstile.siteKey / secretKey | TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY | 仅 siteKey 公开。secretKey 仅供服务端调用 Siteverify |
 | app.auth.jwt.secret | JWT_SECRET | 至少 32 字符，轮换影响既有令牌 |
+| app.actionKeys.versions | ACTION_SUBJECT_SECRET | 各环境独立生成 48 随机字节转 base64url。所有写实例使用同一版本及密钥，勿复用 JWT、设备、第三方或票据密钥。轮换见[账号配置](../../2_domains/1_accounts/AGENT-DESIGN.md#认证前设备限流) |
 | app.identity.secret | IDENTITY_SECRET | 两套环境各自生成独立的随机密钥（建议 48 随机字节转 base64url），至少 32 字符，禁止复用 JWT 密钥 |
 | app.identity.previousSecret | IDENTITY_PREVIOUS_SECRET | 默认留空。计划轮换时填原密钥并同时更新当前密钥，重新加密、校验、部署。30 天后清空再发布。泄露时立即撤掉旧密钥，旧设备身份会重发，登录令牌仍独立校验 |
 | app.otp / captcha | NUXT_OTP_DEBUG、NUXT_CAPTCHA_DEBUG | 开发分别默认 true，可单独关闭。生产均须 false |

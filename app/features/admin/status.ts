@@ -1,5 +1,6 @@
 import { settings } from '@shared/settings'
-import { duration_build_string } from '~/utils/time'
+import { get_error_status } from '~/composables/useApi'
+import { relative_time_format } from '~/utils/time'
 
 export type AdminBackgroundStatus = Awaited<ReturnType<ReturnType<typeof useApi>['admin']['get_background_status']>>
 export type AdminTaskLedger = AdminBackgroundStatus['database']['ledgers'][number]
@@ -15,6 +16,9 @@ export const admin_tasks = [
   { id: 'preload', name: '边缘预热' },
   { id: 'sync', name: '同步通知' },
   { id: 'receipts', name: '回执压缩' },
+  { id: 'action_retention', name: '操作日志清理' },
+  { id: 'device_observations', name: '设备记录清理' },
+  { id: 'policies', name: '协议生效与清理' },
   { id: 'storage_audit', name: '存储审计' },
 ]
 
@@ -32,6 +36,7 @@ export function useAdminBackgroundStatus() {
   const loading = ref(false)
   const updated_at = ref<Date | null>(null)
   const stale = ref(false)
+  const access_denied = ref(false)
   const ready = useSyncedData(null, () => admin.get_background_status(), status, loading, {
     server: false,
     share: false,
@@ -43,31 +48,28 @@ export function useAdminBackgroundStatus() {
         stale.value = false
       }
     },
-    on_error: () => {
+    on_error: (error) => {
+      // A denial ends access even if the previous poll already reported an interruption.
+      if (get_error_status(error) === 403) {
+        status.value = null
+        updated_at.value = null
+        stale.value = true
+        access_denied.value = true
+        return
+      }
       if (stale.value)
         return
       stale.value = true
       toast_error('WTF，运行状态更新失败？！')
     },
   }).then(() => undefined)
-  return { status, updated_at, stale, ready }
+  return { status, updated_at, stale, access_denied, ready }
 }
 
-/**
- * Relative time against the shared clock. `precise` keeps seconds, which matter for sweeps that run every
- * few seconds; a moment still ahead reads as "…后". A sub-second difference is clock noise — the suffix
- * would flip between 前/后 on every tick — so it reads as "刚刚".
- */
+/** Console timestamps describe recorded events. Sweeps also need second precision. */
 export function useAdminRelativeTime() {
   const time_context = useDisplayTimeContext()
-  const date_now = useReactiveDateNow()
-  return (time: string, precise = false) => {
-    const suffix = date_now.value.isBefore(time) ? '后' : '前'
-    if (precise && Math.abs(date_now.value.diff(time)) < 1000)
-      return '刚刚'
-    const template: string | [string, string] = precise ? `{formated_expand}${suffix}` : [`{formated}${suffix}`, suffix === '后' ? '马上' : '刚刚']
-    return duration_build_string([time, date_now.value], template, { timezone: time_context.value.timezone }).trim()
-  }
+  return (time: string, precise = false) => relative_time_format(time, time_context.value, { expected: 'past', precise })
 }
 
 /** Known tasks in display order first, then any task the server reports that this build has no name for. The console renders them as rows of one table. */

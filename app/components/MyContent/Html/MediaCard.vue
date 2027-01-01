@@ -44,8 +44,10 @@ const iframe_player = computed(() => props.kind === 'iframe' && props.resource.s
 
 const MediaFrame: FunctionalComponent = () => {
   const { resource, kind } = props
+  if (resource.status === 'pending')
+    return h(Placeholder, { kind: 'pending', size: 'media', reason: 'image_pending' })
   if (resource.status === 'denied') {
-    return h('span', { class: 'img-frame' }, [h(Placeholder, { kind: 'denied', size: 'media', reason: 'attachment_denied' })])
+    return h('span', { class: 'img-frame' }, [h(Placeholder, { kind: 'denied', size: 'media', reason: resource.reason ?? 'attachment_denied' })])
   }
   if (kind === 'iframe') {
     const player = iframe_player.value

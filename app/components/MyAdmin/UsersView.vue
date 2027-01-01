@@ -1,8 +1,9 @@
 <template>
   <div class="space-y-8 sm:space-y-12">
-    <slot name="header" :updated_at="updated_at" />
+    <slot name="header" :updated_at="updated_at" :manual="audited_filter" />
     <MyAdminSectionCard title="命令">
       <MyAdminCmdBar
+        :key="`${auth_user?.id}:${can_manage}`"
         :selected_ids="selected_ids"
         :can_manage="can_manage"
         @execute-filter="apply_filter"
@@ -15,7 +16,7 @@
         <MyBadge outlined :type="active_filter ? 'warning' : 'info'" class="max-w-full gap-2">
           <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="font-medium">筛选条件</span>
-            <span class="ms-2 font-mono">{{ active_filter || '全部用户，按 UID 倒序' }}</span>
+            <span class="ms-2 font-mono">{{ audited_filter ? '涉及手机号（受审计）' : active_filter || '全部用户，按 UID 倒序' }}</span>
           </span>
           <Button
             v-if="active_filter"
@@ -37,7 +38,7 @@
             </Button>
           </Transition>
           <Button
-            severity="secondary" outlined :disabled="users_loading" label="刷新" size="small"
+            severity="secondary" outlined :disabled="users_loading" :label="audited_filter ? '刷新（受审计）' : '刷新'" size="small"
             class="whitespace-nowrap !border-slate-300 !font-medium !text-slate-700 dark:!border-slate-600 dark:!text-slate-300" @click="reload_users()"
           >
             <template #icon>
@@ -78,6 +79,9 @@
         </div>
       </div>
 
+      <p v-if="audited_filter" class="mt-3 text-xs text-slate-500 dark:text-slate-400">
+        已暂停自动刷新。翻页和更改每页条数也会留下查阅记录。管理用户后请手动刷新。
+      </p>
       <Paginator
         aria-label="用户列表分页"
         class="mt-3"
@@ -91,16 +95,15 @@
         @page="change_page"
       />
 
-      <p v-if="! users_loading && ! users.length" role="status" class="mt-3 text-center text-sm text-slate-600 dark:text-slate-400">
-        <MyIcon name="lucide:search-x" class="me-1" />{{ users_query.failed.value ? '用户列表读取失败' : '没有匹配的用户' }}
+      <MyLoadError v-if="! users_loading && ! users.length && users_query.failed.value" message="用户列表读取失败" />
+      <p v-else-if="! users_loading && ! users.length" role="status" class="mt-3 text-center text-sm text-slate-600 dark:text-slate-400">
+        <MyIcon name="lucide:search-x" class="me-1" />没有匹配的用户
       </p>
 
       <template #after>
         <MyHeightTransition>
-          <div v-if="users_loading && ! users.length" class="mt-4 grid gap-4 md:grid-cols-2">
-            <div v-for="index in 4" :key="index" class="admin-skeleton-card" />
-          </div>
-          <div v-else-if="users.length" role="list" aria-label="用户卡片" class="user-card-grid mt-4 columns-1 gap-4 pb-3 md:columns-2">
+          <MyLoading :active="users_loading && ! users.length" label="正在加载用户" />
+          <div v-if="users.length" role="list" aria-label="用户卡片" class="user-card-grid mt-4 columns-1 gap-4 pb-3 md:columns-2">
             <MyAdminUserCard
               v-for="user in users"
               :key="user.id"
@@ -178,10 +181,11 @@
     </MyDialog>
 
     <MyDialog
-      v-model:visible="permission_dialog_visible"
+      :visible="permission_dialog_visible"
       header="修改权限"
       :pending="permission_pending"
       :closable="! permission_pending"
+      @update:visible="! $event && ! permission_pending && reset_permission_dialog()"
     >
       <div v-if="permission_target" class="space-y-5">
         <div class="text-sm text-slate-500 dark:text-slate-400">
@@ -190,8 +194,8 @@
           </MyBadge>
         </div>
 
-        <div v-for="item in permission_options" :key="item.field" class="flex items-center justify-between gap-3">
-          <div class="min-w-0">
+        <div v-for="item in permission_options" :key="item.field" class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere]">
             <div class="font-medium text-slate-900 dark:text-slate-100">
               {{ item.name }}
             </div>
@@ -201,7 +205,9 @@
           </div>
           <SelectButton
             v-model="permission_draft[item.field]"
-            class="shrink-0"
+            :aria-label="item.name"
+            class="max-w-full"
+            size="small"
             :options="item.options"
             option-label="label"
             option-value="value"
@@ -228,13 +234,12 @@ import type { AdminUser } from '@shared/types/user'
 import { has_permission, is_valid_permission_grant, PERMISSIONS } from '@shared/permissions'
 import { get_error_status } from '~/composables/useApi'
 import { TrpcApiError } from '~/composables/useTrpcClient'
+import { rows_per_page_options } from '~/features/admin/pagination'
 import { render_user_toast_line } from '~/features/admin/user-toast'
 import { useAdminUsers } from '~/features/admin/users'
 import { error_message } from '~/utils/error'
 
 const emit = defineEmits<{ 'access-denied': [] }>()
-
-const rows_per_page_options = [10, 50, 100, 154800]
 
 const shortcut_commands = [
   { key: 'BAN', label: '封禁', severity: 'danger', icon: 'lucide:ban' },
@@ -262,13 +267,14 @@ const permission_options = PERMISSIONS.map(item => ({
 }))
 
 const active_filter = ref('')
+const audited_filter = ref(false)
 const page = ref(1)
 const page_size = ref(rows_per_page_options[0]!)
 
 const selected_ids = ref(new Set<number>())
-const users_query = useAdminUsers({ page, page_size, filter: active_filter }, (result) => {
+const users_query = useAdminUsers({ page, page_size, filter: active_filter, audited: audited_filter }, (result) => {
   if (result)
-    prune_selection(result.users)
+    reconcile_targets(result.users)
   else
     reset_management()
 })
@@ -304,23 +310,28 @@ const verify_remove_available = computed(() => {
     && Boolean(users.value.find(user => user.id === verify_target_ids.value[0])?.is_verified)
 })
 
-// Changing the result set or losing write access invalidates any targets a dialog or batch captured.
-let management_revision = 0
+// A batch owns its original targets even if the operator changes the selection while it runs.
+let command_target_ids: number[] | undefined
 let view_active = true
 function reset_management() {
-  management_revision ++
+  command_target_ids = undefined
   clear_selection()
-  verify_note_dialog_visible.value = false
-  verify_note_value.value = ''
-  verify_target_ids.value = []
+  reset_verify_note_dialog(true)
+  reset_permission_dialog()
+}
+
+function reset_permission_dialog() {
   permission_dialog_visible.value = false
   permission_target.value = null
   permission_draft.value = {}
 }
 
-watch(can_manage, (allowed) => {
-  if (! allowed)
+watch([() => auth_user.value?.id, can_manage], ([id, allowed], [previous_id]) => {
+  if (! allowed || id !== previous_id) {
     reset_management()
+    if (audited_filter.value)
+      clear_filter()
+  }
 }, { flush: 'sync' })
 watch(users_query.access_denied, (denied) => {
   if (denied)
@@ -354,9 +365,17 @@ function remove_pending(set_ref: Ref<Set<number>>, ids: number[]) {
   set_ref.value = next
 }
 
-function prune_selection(visible_users: AdminUser[]) {
+function reconcile_targets(visible_users: AdminUser[]) {
   const visible_ids = new Set(visible_users.map(user => user.id))
+  const missing = (id: number) => ! visible_ids.has(id)
   selected_ids.value = new Set(Array.from(selected_ids.value).filter(id => visible_ids.has(id)))
+  if (command_target_ids?.some(missing))
+    command_target_ids = undefined
+  if (verify_target_ids.value.some(missing))
+    reset_verify_note_dialog(true)
+  const target = permission_target.value
+  if (target && ! visible_users.some(user => user.id === target.id && ! user.is_admin))
+    reset_permission_dialog()
 }
 
 function clear_selection() {
@@ -391,16 +410,15 @@ function reload_users() {
   return users_query.refresh()
 }
 
-function apply_filter(filter: string) {
+function apply_filter(filter: string, audited = false) {
+  audited_filter.value = audited
   active_filter.value = filter.trim()
   page.value = 1
   void reload_users()
 }
 
 function clear_filter() {
-  active_filter.value = ''
-  page.value = 1
-  void reload_users()
+  apply_filter('')
 }
 
 function change_page(event: { first: number, rows: number }) {
@@ -415,10 +433,14 @@ function permission_description(item: (typeof permission_options)[number]) {
 }
 
 async function perform_command(command: BatchCommand, ids: number[], verified_note?: string | null) {
-  if (! ids.length || ! can_manage.value || batch_busy.value) {
+  if (! ids.length || ! view_active || ! can_manage.value || batch_busy.value) {
     return false
   }
 
+  const usernames = new Map(users.value.map(user => [user.id, user.username]))
+  if (ids.some(id => ! usernames.has(id)))
+    return false
+  command_target_ids = ids
   if (command === 'BAN' || command === 'UNBAN') {
     add_pending(pending_disable_user_ids, ids)
   }
@@ -437,10 +459,7 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
     DEMOTE: '撤销管理员身份',
   }
 
-  const revision = management_revision
-  const actor_id = auth_user.value?.id
-  const current = () => view_active && can_manage.value && revision === management_revision && actor_id === auth_user.value?.id
-  const usernames = new Map(users.value.map(user => [user.id, user.username]))
+  const current = () => command_target_ids === ids
   const targets = ids.map(id => ({ id, username: usernames.get(id) || `#${id}` }))
   const username = targets[0]!.username
   const rejected = new Map<string, { username: string, count: number }>()
@@ -487,14 +506,16 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
     if (stopped)
       error(stopped.error)
     if (rejected.size || stopped) {
-      await reload_users()
+      if (! audited_filter.value)
+        await reload_users()
       return false
     }
 
     ok(() => render_user_toast_line(`${success_map[command]}：`, username, ids.length > 1 ? `等，共 ${ids.length} 名用户` : ''))
     clear_selection()
-    await reload_users()
-    return true
+    if (! audited_filter.value)
+      await reload_users()
+    return current()
   }
   catch (ex) {
     if (! current() || get_error_status(ex) === 401)
@@ -503,6 +524,7 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
     return false
   }
   finally {
+    command_target_ids = undefined
     if (command === 'BAN' || command === 'UNBAN') {
       remove_pending(pending_disable_user_ids, ids)
     }
@@ -513,8 +535,8 @@ async function perform_command(command: BatchCommand, ids: number[], verified_no
   }
 }
 
-function reset_verify_note_dialog() {
-  if (verify_dialog_pending.value) {
+function reset_verify_note_dialog(force = false) {
+  if (! force && verify_dialog_pending.value) {
     return
   }
   verify_note_dialog_visible.value = false
@@ -638,19 +660,20 @@ async function submit_permissions() {
     }
   }
 
-  const revision = management_revision
   permission_pending.value = true
   try {
     await users_query.set_permissions(target.id, grants)
-    if (revision !== management_revision)
+    if (permission_target.value !== target)
       return
     const username = target.username || `#${target.id}`
     ok(() => render_user_toast_line('已更新', username, '的权限'))
-    permission_dialog_visible.value = false
-    await reload_users()
+    reset_permission_dialog()
+    if (! audited_filter.value)
+      await reload_users()
   }
   catch (ex) {
-    error(ex)
+    if (permission_target.value === target && get_error_status(ex) !== 401)
+      error(ex)
   }
   finally {
     permission_pending.value = false
@@ -659,11 +682,6 @@ async function submit_permissions() {
 </script>
 
 <style scoped>
-  .admin-skeleton-card {
-    @apply h-56 rounded-[1.5rem] border border-slate-200/80 bg-gradient-to-br from-white via-slate-50 to-slate-100 dark:border-slate-700 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800;
-    animation: admin-pulse 1.4s ease-in-out infinite;
-  }
-
   .user-card-grid :deep(> *) {
     @apply mb-4 last:mb-0;
   }
@@ -678,17 +696,5 @@ async function submit_permissions() {
   .cancel-select-enter-from,
   .cancel-select-leave-to {
     opacity: 0;
-  }
-
-  @keyframes admin-pulse {
-    0%, 100% {
-      opacity: 0.72;
-      transform: scale(1);
-    }
-
-    50% {
-      opacity: 1;
-      transform: scale(0.992);
-    }
   }
 </style>

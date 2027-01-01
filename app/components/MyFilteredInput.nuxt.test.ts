@@ -1,5 +1,5 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { link_file_name_illegal_chars } from '@shared/content-markdown'
+import { link_file_name_illegal_chars } from '@shared/content-reference'
 import { afterEach, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import MyFileNameInput from './MyFileNameInput.vue'

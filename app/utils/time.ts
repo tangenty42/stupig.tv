@@ -180,6 +180,22 @@ export function duration_format(duration: Durationlike, options: DurationFormatO
   }
 }
 
+/** Clamp clock skew only for display. Without an expectation, keep both directions. */
+export function relative_time_format(
+  date: DateLike,
+  { now_ms, timezone }: { now_ms: number, timezone: string },
+  { expected, precise = false }: { expected?: 'past' | 'future', precise?: boolean } = {},
+) {
+  const time = localize_date(date, false, timezone)
+  const delta = time.valueOf() - now_ms
+  const future = expected ? expected === 'future' : delta > 0
+  if ((future ? delta : - delta) < (precise ? SECOND_MS : MINUTE_MS))
+    return future ? '马上' : '刚刚'
+
+  const duration = duration_format([time, now_ms], { timezone, expand: precise })
+  return duration.trim() + (future ? '后' : '前')
+}
+
 const milliseconds = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
 /** Technical timings always read in milliseconds, grouped like other numbers on the site. */
@@ -227,10 +243,19 @@ export function date_format(date: DateLike, timezone: string) {
   return datetime_build_string(date, '{YYYY}/{M}/{D}', timezone)
 }
 
+function with_timezone(value: Dayjs, format: string) {
+  const offset = value.utcOffset() === 0 ? '' : value.format('Z').replace(/^([+-])0/, '$1').replace(/:00$/, '')
+  return `(UTC${offset}) ${value.format(format)}`
+}
+
 export function time_format(date: DateLike, timezone: string) {
-  return datetime_build_string(date, '{HH}:{mm}:{ss}', timezone)
+  return with_timezone(localize_date(date, false, timezone), 'HH:mm:ss')
 }
 
 export function datetime_format(date: DateLike, timezone: string) {
-  return datetime_build_string(date, '{YYYY}/{M}/{D} {HH}:{mm}:{ss}', timezone)
+  return with_timezone(localize_date(date, false, timezone), 'YYYY/M/D HH:mm:ss')
+}
+
+export function local_datetime_input(date: Date) {
+  return with_timezone(dayjs(date), 'YYYY-MM-DD HH:mm')
 }

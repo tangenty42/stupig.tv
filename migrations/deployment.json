@@ -1,6 +1,9 @@
 {
   "version": 1,
   "automatic_sql": {
-    "20261211102900_create_content_story_visits.sql": "eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29"
+    "20261211102900_create_content_story_visits.sql": "eb6e05206403623926393d3144066358f16c76f708a766942d1c506aaacfdd29",
+    "20261214010000_device_observation_consents.sql": "071e8e2e98fdcca3b2f57901d1b45975536d3673249b5bd1e5c35c699f7f0318",
+    "20261214020000_social_privacy.sql": "cf565b1a94fdcb54700b91d7b25b9e86e02c79d873833e472608cb15008cbc03",
+    "20261214030000_auth_device_limits.sql": "6ad97373eed7f1e25e5f72a089687f9c3bab99574340bd1b4c313f0d513df20f"
   }
 }

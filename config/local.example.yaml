@@ -2,6 +2,16 @@
 # local.yaml 仅在 NODE_ENV=development 时加载，不进仓库。
 # 覆盖顺序：shared.yaml -> dev.yaml -> local.yaml。
 
+# 短信、登录和注册前的设备限流。先运行 pnpm thirdsword:install <私有 0.4.0 压缩包路径>，再按需启用。
+# 账号、入口和密钥都用独立开发环境的值，缺省关闭。
+# thirdsword:
+#   appId: stupig_tv_dev
+#   apiOrigin: https://api.example.invalid
+#   collectOrigin: https://collect.example.invalid
+#   keyId: ${THIRDSWORD_KEY_ID}
+#   secret: ${THIRDSWORD_SECRET}
+#   proofKey: ${THIRDSWORD_PROOF_KEY}
+
 # 默认随 pnpm dev 启动 runner。独立 worker 请先停应用，再覆盖为 worker：
 # app:
 #   backgroundRunner:

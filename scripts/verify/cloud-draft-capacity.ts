@@ -1,6 +1,6 @@
 import type { create_aliyun_oss } from '@server/lib/aliyun-oss'
 import type { copy_oss_image_original, create_oss_image_processor } from '@server/lib/oss-image-processing'
-import type { ImageAccessRow } from '@server/services/content/attachment-access.service'
+import type { ImageAccessRow } from '@server/services/content/attachments/attachment-access.service'
 import type { AuthUser } from '@server/types/auth'
 import type { DraftCommand, DraftLease } from '@shared/types/content-draft'
 import type { RowDataPacket } from 'mysql2/promise'
@@ -12,15 +12,14 @@ import { runtime_config } from '@config/loader'
 import { db } from '@server/lib/db'
 import { create_esa } from '@server/lib/esa'
 import { upload_observation_snapshot, upload_process_resources } from '@server/lib/upload-observation'
-import { resolve_attachment_delivery } from '@server/services/content/attachment-access.service'
-import { get_attachment_workspace } from '@server/services/content/attachment-workspace.service'
-import { acquire_draft, command_draft, create_draft, get_draft } from '@server/services/content/draft.service'
-import { authorize_edge_read } from '@server/services/content/edge-read.service'
-import { create_image_jobs } from '@server/services/content/image-job.service'
-import { with_namespace_change } from '@server/services/content/reference-history.service'
-import { append_reference_journal } from '@server/services/content/reference-journal.repository'
+import { resolve_attachment_delivery } from '@server/services/content/attachments/attachment-access.service'
+import { get_attachment_workspace } from '@server/services/content/attachments/attachment-workspace.service'
+import { authorize_edge_read } from '@server/services/content/attachments/edge-read.service'
+import { create_image_jobs } from '@server/services/content/attachments/images/image-job.service'
+import { ensure_workspace_folders } from '@server/services/content/attachments/workspace.repository'
+import { acquire_draft, command_draft, create_draft, get_draft } from '@server/services/content/kinds/story/draft.service'
+import { with_namespace_change } from '@server/services/content/references/reference-history.service'
 import { create_content_sync_dispatcher } from '@server/services/content/sync-outbox.service'
-import { ensure_workspace_folders } from '@server/services/content/workspace.repository'
 import { settings } from '@shared/settings'
 import sharp from 'sharp'
 
@@ -37,18 +36,18 @@ export async function verify_draft_capacity(actor: AuthUser) {
   assert(acquisitions().count >= initial_acquisitions + 3, 'Pool observations must include query, execute and explicit transactions')
   const id = () => randomBytes(16).toString('hex')
   const front_matter = (title: string) => `---\ntitle: ${title}\ntime: 2026/10/30\n---\n`
-  const reference_body = (title: string, text: string) => `<story-card src="content://${title}" />\n\n<p>${text}</p>`
+  const reference_body = (target: number, text: string) => `<content-card src="story-id://${target}" />\n\n<p>${text}</p>`
   async function editor(title: string) {
     const head = (await create_draft(actor, id())).snapshot!
     const page_id = id()
     const token = randomBytes(32).toString('hex')
     const acquired = (await acquire_draft(actor, { id: head.id, expected_epoch: 0, page_id, token })).snapshot!
-    const lease: DraftLease = { page_id, token, epoch: acquired.lease_epoch }
+    let lease: DraftLease = { page_id, token, epoch: acquired.lease_epoch }
     let seq = 0
     let current = acquired
-    async function send(kind: DraftCommand['kind'], text?: string, base_title_revision = current.title_revision) {
-      const result = await command_draft(actor, { id: head.id, lease, seq: ++ seq, kind, base_namespace_revision: current.namespace_revision, base_title_revision,
-        ... (text === undefined ? {} : { markdown: text }), ... (kind === 'publish' ? { expected_revision: current.draft_revision } : {}) })
+    async function send(kind: DraftCommand['kind'], source?: string) {
+      const result = await command_draft(actor, { id: head.id, lease, seq: ++ seq, kind, source,
+        ... (kind === 'publish' ? { expected_revision: current.draft_revision } : {}) })
       assert(result.receipt?.ok, result.receipt?.message ?? 'Capacity command was rejected')
       current = result.snapshot!
       return current
@@ -56,7 +55,19 @@ export async function verify_draft_capacity(actor: AuthUser) {
     const body = front_matter(title)
     await send('sync', body)
     const main = await send('publish')
-    return { send, body, story: main.story_id!, draft: main.id }
+    async function renew() {
+      const snapshot = (await get_draft(actor, { id: head.id, lease })).snapshot!
+      if (snapshot.owned) {
+        await send('sync')
+      }
+      else {
+        current = (await acquire_draft(actor, { id: head.id, expected_epoch: snapshot.lease_epoch, page_id, token })).snapshot!
+        assert(current.owned)
+        lease = { page_id, token, epoch: current.lease_epoch }
+        seq = 0
+      }
+    }
+    return { send, renew, body, story: main.story_id!, draft: main.id }
   }
   let workspace!: Awaited<ReturnType<typeof editor>>
   for (const depth of [0, 8]) {
@@ -76,7 +87,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
           const name = `file${inserted + offset}.txt`
           return [workspace.story, parent, name, name, path ? `${path}/${name}` : name, 0, `content/att/qa/${workspace.story}/${name}`, 'v1', 'aliyun']
         })
-        await db.query('INSERT INTO content_story_attachments (story_id,parent_id,name,name_key,file_name,is_folder,object_key,version,storage_provider) VALUES ?', [values])
+        await db.query('INSERT INTO content_attachments (entry_id,parent_id,name,name_key,file_name,is_folder,object_key,version,storage_provider) VALUES ?', [values])
         inserted += size
       }
       const times: number[] = []
@@ -91,31 +102,6 @@ export async function verify_draft_capacity(actor: AuthUser) {
       console.log(`cloud-draft capacity: workspace files=${count}, depth=${depth}, max_ms=${Math.max(... times).toFixed(1)}, response_bytes=${bytes}`)
     }
   }
-  // Model already-consumed unrelated history, including a 250-row batch, as
-  // the retention browser fixtures do. Future input must replay all 200 batches.
-  const history = await db.getConnection()
-  try {
-    await history.beginTransaction()
-    const [[title]] = await history.query<RowDataPacket[]>('SELECT revision FROM content_title_namespace WHERE id = 1 FOR UPDATE')
-    const [[scope]] = await history.execute<RowDataPacket[]>('SELECT namespace_revision FROM content_stories WHERE id = ? FOR UPDATE', [workspace.story])
-    for (const [scope_id, base] of [[0, Number(title!.revision)], [workspace.story, Number(scope!.namespace_revision)]]) {
-      for (let batch = 1; batch <= 200; batch ++) {
-        await append_reference_journal(history, scope_id!, base! + batch, Array.from({ length: batch === 2 ? 250 : 1 }, (_, index) => ({
-          node_id: index + 1, from: `${scope_id ? 'att' : 'content'}://unused${batch}-${index}`, to: `${scope_id ? 'att' : 'content'}://moved${batch}-${index}`,
-        })))
-      }
-    }
-    await history.execute('UPDATE content_title_namespace SET revision = revision + 200 WHERE id = 1')
-    await history.execute('UPDATE content_stories SET namespace_revision = namespace_revision + 200 WHERE id = ?', [workspace.story])
-    await history.execute('UPDATE content_story_drafts SET title_revision = title_revision + 200, draft_revision = draft_revision + 200')
-    await history.execute('UPDATE content_story_drafts SET namespace_revision = namespace_revision + 200 WHERE story_id = ?', [workspace.story])
-    await history.commit()
-  }
-  catch (error) {
-    await history.rollback()
-    throw error
-  }
-  finally { history.release() }
   const objects = new Map<string, Buffer>()
   const etag = (bytes: Uint8Array) => createHash('md5').update(bytes).digest('hex')
   const storage = {
@@ -138,7 +124,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
   const lqip = await sharp(display_bytes).resize(24, 24, { fit: 'inside' }).jpeg({ quality: 40 }).toBuffer()
   const cloud: typeof create_oss_image_processor = () => async ({ prefix, signal, checkpoint }) => {
     await delay(5, undefined, { signal })
-    const put = async (key: string, bytes: Buffer) => ({ key, ... await storage.put_object(key, bytes), size: bytes.length, sha256: null })
+    const put = async (key: string, bytes: Buffer) => ({ key, ... await storage.put_object(key, bytes), size: bytes.length })
     const display = await put(`${prefix}.webp`, display_bytes)
     const fallback = await put(`${prefix}.jpg`, fallback_bytes)
     await checkpoint()
@@ -147,7 +133,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
   const copy: typeof copy_oss_image_original = async (_storage, source, target, signal) => {
     signal.throwIfAborted()
     const receipt = await storage.copy_object(source.key, target)
-    return { key: target, ... receipt, size: source.size, sha256: source.sha256 }
+    return { key: target, ... receipt, size: source.size }
   }
   const images = create_image_jobs(db, storage as unknown as ReturnType<typeof create_aliyun_oss>, image_config.leaseSeconds, image_config.heartbeatSeconds, cloud, copy)
   const image_jobs: string[] = []
@@ -157,29 +143,31 @@ export async function verify_draft_capacity(actor: AuthUser) {
     objects.set(key, bytes)
     const job = await images.enqueue(randomUUID(), { scope_id: workspace.story, actor_id: actor.id, mode: 'upload', source: null, is_private: false,
       original_name: 'capacity.png', original_mime: 'image/png', processor: 'oss', profile_version: image_config.profileVersion, profile: image_config.profile,
-      input: { key, size: bytes.length, etag: etag(bytes), version_id: key, sha256: null } })
+      input: { key, size: bytes.length, etag: etag(bytes), version_id: key } })
     image_jobs.push(job.id)
   }
   runtime_config().aliyun.esa = { baseUrl: 'https://capacity.invalid', authKey: randomBytes(32).toString('hex'), urlTtlSeconds: 300 }
-  const [[file]] = await db.execute<(RowDataPacket & ImageAccessRow)[]>('SELECT * FROM content_story_attachments WHERE story_id = ? AND is_folder = 0 ORDER BY id DESC LIMIT 1', [workspace.story])
+  const [[file]] = await db.execute<(RowDataPacket & ImageAccessRow)[]>('SELECT * FROM content_attachments WHERE entry_id = ? AND is_folder = 0 ORDER BY id DESC LIMIT 1', [workspace.story])
   const delivery = await resolve_attachment_delivery(file!, 'auto', actor)
   const read_url = create_esa().signed_read_url(delivery.key, 300, 'GET', undefined, 'inline', delivery.grant)
   assert(await authorize_edge_read({ url: read_url, method: 'GET', nonce: randomUUID() }))
-  // Publishing advances all draft revisions; prepare writers in sequence so
-  // setup itself does not intentionally publish a stale confirmed snapshot.
-  const writers = [await editor('CapacityWriterA'), await editor('CapacityWriterB')]
   const target_title = 'CapacityTitleTarget'
-  const renamed_title = 'CapacityTitleRenamed'
   const target = await editor(target_title)
-  const [[window]] = await db.query<RowDataPacket[]>('SELECT revision_floor FROM content_title_namespace WHERE id = 1')
-  const input_baseline = Number(window!.revision_floor) + 1
-  const [[title_head]] = await db.query<RowDataPacket[]>('SELECT revision FROM content_title_namespace WHERE id = 1')
-  const reference_draft_ids = Array.from({ length: 100 }, id)
+  const renamed_title = 'CapacityTitleRenamed'
+  const reference_draft_ids: string[] = []
   const reference_header = front_matter('CapacityReference')
   const reference_text = 'x'.repeat(64 * 1024)
-  const original_source = reference_header + reference_body(target_title, reference_text)
-  const references = reference_draft_ids.map(draft_id => [draft_id, original_source, title_head!.revision, actor.id])
-  await db.query('INSERT INTO content_story_drafts (id,markdown,title_revision,created_by) VALUES ?', [references])
+  const original_source = reference_header + reference_body(target.story, reference_text)
+  for (let i = 0; i < 100; i ++) {
+    const head = (await create_draft(actor, id())).snapshot!
+    const page_id = id()
+    const token = randomBytes(32).toString('hex')
+    const result = (await acquire_draft(actor, { id: head.id, expected_epoch: 0, page_id, token })).snapshot!
+    const saved = await command_draft(actor, { id: head.id, lease: { page_id, token, epoch: result.lease_epoch }, seq: 1, kind: 'release',
+      source: original_source })
+    assert(saved.receipt?.ok)
+    reference_draft_ids.push(head.id)
+  }
   const saves: number[] = []
   const renewals: number[] = []
   const connection_waits: number[] = []
@@ -206,7 +194,16 @@ export async function verify_draft_capacity(actor: AuthUser) {
     const [[row]] = await db.query<RowDataPacket[]>('SELECT COUNT(*) AS n, COALESCE(TIMESTAMPDIFF(MICROSECOND, MIN(created_at), CURRENT_TIMESTAMP(3)) / 1000, 0) AS age FROM content_sync_outbox')
     return { n: Number(row!.n), age: Number(row!.age) }
   }
-  while ((await pending()).n) await dispatch()
+  const drain = async () => {
+    const deadline = performance.now() + 90_000
+    while ((await pending()).n) {
+      assert(performance.now() < deadline, 'Capacity outbox did not drain')
+      await dispatch()
+    }
+  }
+  await drain()
+  // Start the test leases after the fixture writes and outbox warm-up.
+  const writers = [await editor('CapacityWriterA'), await editor('CapacityWriterB')]
   let running = true
   let lock_peak = 0
   let outbox_peak = 0
@@ -233,29 +230,33 @@ export async function verify_draft_capacity(actor: AuthUser) {
       const renewal = command % 2 === 0
       const started = performance.now()
       const bytes = [4096, 65536, 262144][command % 3]!
-      await writer.send('sync', renewal ? undefined : writer.body + reference_body(target_title, `${'x'.repeat(bytes)}${command}`), renewal ? undefined : input_baseline)
+      await writer.send('sync', renewal ? undefined : writer.body + reference_body(target.story, `${'x'.repeat(bytes)}${command}`))
       ;(renewal ? renewals : saves).push(performance.now() - started)
     }
   })
   const rename = (async () => {
+    await target.renew()
     await target.send('sync', front_matter(renamed_title))
     const started = performance.now()
     await target.send('publish')
     const publish_ms = performance.now() - started
-    const [updated] = await db.query<RowDataPacket[]>('SELECT id, markdown FROM content_story_drafts WHERE id IN (?)', [reference_draft_ids])
+    const [updated] = await db.query<RowDataPacket[]>(`SELECT d.id,v.source,v.revision FROM content_story_drafts d
+      JOIN content_versions v ON v.entry_id=d.entry_id AND v.draft_slot=1 WHERE d.id IN (?)`, [reference_draft_ids])
     assert.equal(updated.length, reference_draft_ids.length, 'Every seeded reference draft must still exist')
-    const expected_source = reference_header + reference_body(renamed_title, reference_text)
-    for (const draft of updated)
-      assert(draft.markdown === expected_source, `STML reference or surrounding text is incorrect in draft ${draft.id}`)
-    console.log(`cloud-draft capacity: title_publish_ms=${publish_ms.toFixed(1)}, referenced_drafts=${reference_draft_ids.length}, rewritten_drafts=${updated.length}, body_bytes=${reference_text.length}`)
+    const expected_source = original_source
+    for (const draft of updated) {
+      assert(draft.source === expected_source, `STML reference or surrounding text is incorrect in draft ${draft.id}`)
+      assert.equal(Number(draft.revision), 2)
+    }
+    console.log(`cloud-draft capacity: title_publish_ms=${publish_ms.toFixed(1)}, referenced_drafts=${reference_draft_ids.length}, unchanged_drafts=${updated.length}, body_bytes=${reference_text.length}`)
   })()
   const publication = (async () => {
     const started = performance.now()
     await with_namespace_change(workspace.story, async (connection) => {
-      const [files] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_story_attachments WHERE story_id = ? AND is_folder = 0 ORDER BY id LIMIT 250', [workspace.story])
-      await connection.execute(`UPDATE content_story_attachments SET file_name = CONCAT('a/b/c/d/e/f/g/h/moved-', name), name_key = CONCAT('moved-', name_key), name = CONCAT('moved-', name), node_revision = node_revision + 1 WHERE id IN (${files.map(() => '?').join(',')})`, files.map(row => row.id))
+      const [files] = await connection.execute<RowDataPacket[]>('SELECT id FROM content_attachments WHERE entry_id = ? AND is_folder = 0 ORDER BY id LIMIT 250', [workspace.story])
+      await connection.execute(`UPDATE content_attachments SET file_name = CONCAT('a/b/c/d/e/f/g/h/moved-', name), name_key = CONCAT('moved-', name_key), name = CONCAT('moved-', name), node_revision = node_revision + 1 WHERE id IN (${files.map(() => '?').join(',')})`, files.map(row => row.id))
     })
-    console.log(`cloud-draft capacity: namespace_publication_ms=${(performance.now() - started).toFixed(1)}, batch_rows=250, scope_files=10000, history_batches=200`)
+    console.log(`cloud-draft capacity: namespace_publication_ms=${(performance.now() - started).toFixed(1)}, batch_rows=250, scope_files=10000`)
   })()
   const reads = (async () => {
     for (let request = 0; request < 40; request ++)
@@ -270,7 +271,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
     db.getConnection = get_connection
     db.off('enqueue', enqueued)
   }
-  while ((await pending()).n) await dispatch()
+  await drain()
   const [[image_count]] = await db.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM content_image_jobs WHERE status = \'ready\'')
   assert.equal(Number(image_count!.n), 2)
   console.log('cloud-draft capacity: images=2, pixels=512x512, provider=fixture, delay_ms=5, real_oss_performance=not_measured')
@@ -283,7 +284,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
   }
   // Saturate the actual ten-connection pool, expire a queued writer, then free
   // capacity. It must reject the old write rather than renew from ingress time.
-  const before = (await get_draft(actor, { id: writers[0]!.draft })).snapshot!.markdown
+  const before = (await get_draft(actor, { id: writers[0]!.draft })).snapshot!.source
   const held: Awaited<ReturnType<typeof db.getConnection>>[] = []
   let rejected: Promise<void>
   try {
@@ -299,7 +300,7 @@ export async function verify_draft_capacity(actor: AuthUser) {
     for (const connection of held) connection.release()
   }
   await rejected
-  assert.equal((await get_draft(actor, { id: writers[0]!.draft })).snapshot!.markdown, before)
+  assert.equal((await get_draft(actor, { id: writers[0]!.draft })).snapshot!.source, before)
   assert.equal(acquisitions().active, 0)
   console.log(`cloud-draft observations: ${JSON.stringify({ database: acquisitions(), resources: upload_process_resources() })}`)
   console.log('cloud-draft capacity: saturated pool resumes; expired queued write rejected without text change')

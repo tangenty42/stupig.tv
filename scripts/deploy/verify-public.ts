@@ -14,13 +14,13 @@ function packet(type: number, body: Buffer) {
 }
 
 async function mqtt_probe(url: string, mode: 'public' | 'private-topic' | 'anonymous' | 'invalid-ticket') {
-  await new Promise<void>((resolve, reject) => {
+  return new Promise<'ack' | 'disconnect'>((resolve, reject) => {
     const socket = new WebSocket(url, 'mqtt')
     socket.binaryType = 'arraybuffer'
     let finished = false
     let subscribing = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const finish = (passed: boolean) => {
+    const finish = (passed: boolean, result: 'ack' | 'disconnect' = 'ack') => {
       if (finished)
         return
       finished = true
@@ -30,7 +30,7 @@ async function mqtt_probe(url: string, mode: 'public' | 'private-topic' | 'anony
       }
       catch { /* A failed HTTP upgrade may already have closed the socket. */ }
       if (passed)
-        resolve()
+        resolve(result)
       else reject(new Error(`Public MQTT acceptance failed: ${mode}`))
     }
     timer = setTimeout(finish, 10000, false)
@@ -44,7 +44,7 @@ async function mqtt_probe(url: string, mode: 'public' | 'private-topic' | 'anony
     })
     socket.addEventListener('message', (event) => {
       const bytes = Buffer.from(event.data as ArrayBuffer)
-      if (bytes[0] >> 4 === 2) {
+      if (! subscribing && bytes.length === 4 && bytes[0] === 0x20 && bytes[1] === 2 && bytes[2] === 0) {
         if (mode === 'anonymous' || mode === 'invalid-ticket') {
           finish(bytes[3] === 5)
           return
@@ -56,11 +56,14 @@ async function mqtt_probe(url: string, mode: 'public' | 'private-topic' | 'anony
         subscribing = true
         socket.send(packet(0x82, Buffer.concat([Buffer.from([0, 1]), mqtt_string(mode === 'public' ? `${settings.integrations.mqtt.topicPrefix}/__release_probe` : `${settings.integrations.mqtt.privateTopicPrefix}/#`), Buffer.from([0])])))
       }
-      else if (bytes[0] >> 4 === 9) {
-        finish(bytes[4] === (mode === 'public' ? 0 : 0x80))
+      else {
+        finish(subscribing && bytes.equals(Buffer.from([0x90, 3, 0, 1, mode === 'public' ? 0 : 0x80])))
       }
     })
-    socket.addEventListener('close', () => finish(mode === 'private-topic' && subscribing))
+    socket.addEventListener('close', (event) => {
+      // EMQX can disconnect on denial. A failed upgrade or transport reset is not an ACL decision.
+      finish(mode === 'private-topic' && subscribing && event.wasClean && [1000, 1005, 1008].includes(event.code), 'disconnect')
+    })
     socket.addEventListener('error', () => finish(false))
   })
 }
@@ -76,7 +79,11 @@ export async function verify_public(targets: PublicTargets) {
       await response.body?.cancel()
   }
   await mqtt_probe(targets.public_ws, 'public')
-  await mqtt_probe(targets.public_ws, 'private-topic')
+  if (await mqtt_probe(targets.public_ws, 'private-topic') === 'disconnect') {
+    // Bound the uncertainty of an unlabelled close with a positive control and a second negative probe.
+    await mqtt_probe(targets.public_ws, 'public')
+    await mqtt_probe(targets.public_ws, 'private-topic')
+  }
   await mqtt_probe(targets.draft_ws, 'anonymous')
   await mqtt_probe(targets.draft_ws, 'invalid-ticket')
 }

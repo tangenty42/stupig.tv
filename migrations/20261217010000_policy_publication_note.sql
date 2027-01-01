@@ -1,0 +1,1 @@
+ALTER TABLE policy_version_settings DROP COLUMN confirmation_reason;

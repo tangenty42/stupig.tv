@@ -1,5 +1,5 @@
 import type { ImageEditAction } from './image-edit'
-import { attachment_path_violation } from '@shared/content-markdown'
+import { attachment_path_violation } from '@shared/content/attachment-path'
 import { describe, expect, it, vi } from 'vitest'
 import { append_image_edit, assert_editor_size, export_editor_blob, image_edit_has_paint, image_edit_size, normalize_editor_crop, suggested_image_name } from './image-edit'
 
@@ -64,16 +64,16 @@ describe('image edit operations', () => {
     const canvas = { toBlob } as unknown as HTMLCanvasElement
     const png = new Blob(['png'], { type: 'image/png' })
     toBlob.mockImplementationOnce(callback => callback(png))
-    expect(await export_editor_blob(canvas, 'image/png')).toBe(png)
-    toBlob.mockImplementationOnce(callback => callback(png))
-    await expect(export_editor_blob(canvas, 'image/webp')).rejects.toThrow('无法导出指定图片格式')
+    expect(await export_editor_blob(canvas)).toBe(png)
+    toBlob.mockImplementationOnce(callback => callback(new Blob(['webp'], { type: 'image/webp' })))
+    await expect(export_editor_blob(canvas)).rejects.toThrow('无法导出指定图片格式')
     toBlob.mockImplementationOnce(callback => callback(null))
-    await expect(export_editor_blob(canvas, 'image/png')).rejects.toThrow('无法导出指定图片格式')
+    await expect(export_editor_blob(canvas)).rejects.toThrow('无法导出指定图片格式')
     toBlob.mockImplementationOnce(callback => callback(new Blob([], { type: 'image/png' })))
-    await expect(export_editor_blob(canvas, 'image/png')).rejects.toThrow('无法导出指定图片格式')
+    await expect(export_editor_blob(canvas)).rejects.toThrow('无法导出指定图片格式')
     toBlob.mockImplementationOnce(() => {
       throw new DOMException('Tainted canvas', 'SecurityError')
     })
-    await expect(export_editor_blob(canvas, 'image/png')).rejects.toThrow('Tainted canvas')
+    await expect(export_editor_blob(canvas)).rejects.toThrow('Tainted canvas')
   })
 })

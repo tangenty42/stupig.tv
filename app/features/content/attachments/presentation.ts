@@ -1,6 +1,12 @@
-import type { ContentStoryAttachment } from '@shared/types/content'
-import { attachment_path_is_private } from '@shared/content-markdown'
+import type { ContentAttachment } from '@shared/types/content'
+import { attachment_path_is_private } from '@shared/content/attachment-path'
 import { file_icon } from '~/features/content/attachments/rules'
+
+export const system_folder_badges = {
+  current: { icon: 'lucide:folder-plus', label: '可编辑' },
+  version: { icon: 'lucide:lock', label: '已冻结' },
+} as const
+export const system_folder_badge_class = 'content-accent-neutral ml-auto flex shrink-0 items-center gap-1 pl-2 text-xs'
 
 export const unused_attachment_icon = 'lucide:link-2-off'
 export const unused_attachment_class = 'ml-auto shrink-0 text-violet-600 dark:text-violet-400'
@@ -15,7 +21,7 @@ export interface ContentItemPresentation {
 
 /** Shared by attachment rows and editor reference options; contains no actions. */
 export function attachment_item_presentation(
-  file: Pick<ContentStoryAttachment, 'file_name' | 'mime_type' | 'is_private' | 'is_redaction'>,
+  file: Pick<ContentAttachment, 'file_name' | 'mime_type' | 'is_private' | 'is_redaction'>,
   upload_status?: string,
 ): ContentItemPresentation {
   // A stored file's flag is authoritative: a 删减版 stays public inside a private folder.

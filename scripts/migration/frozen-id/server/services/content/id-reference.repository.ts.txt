@@ -1,0 +1,203 @@
+import type { ArchiveDocument } from '@stupig/stml'
+import type { IdReference } from '@stupig/stml/id-references'
+import type { ReferenceOccurrence } from '@stupig/stml/reference-occurrences'
+import type { Connection, RowDataPacket } from 'mysql2/promise'
+import { ApiError } from '@server/errors/ApiError'
+import { attachment_mime_type } from '@shared/content-markdown'
+import { formatIdReference, parseIdReference } from '@stupig/stml/id-references'
+import { applyReferenceChanges, encodeReferenceReplacement, referenceOccurrences } from '@stupig/stml/reference-occurrences'
+import { parseArchiveReference } from '@stupig/stml/references'
+import { current_content_version, effective_content_version } from './version.repository'
+
+type Executor = Pick<Connection, 'execute'>
+
+interface EntryTarget extends RowDataPacket {
+  id: string
+  kind: 'story' | 'legal'
+  title: string
+  key: string | null
+  requested_version: number | null
+  version_id: string
+}
+
+interface AttachmentTarget extends RowDataPacket {
+  id: string
+  file_name: string
+  is_folder: number
+  is_private: number
+  mime_type: string | null
+  object_key: string | null
+  version: string | null
+  storage_bucket: 'public' | 'private'
+  oss_version_id: string | null
+  link_version_seed: number
+}
+
+export function entryReferenceKey(ref: Pick<IdReference, 'scheme' | 'id' | 'version'>) {
+  return `${ref.scheme}/${ref.id}/${ref.version ?? ''}`
+}
+
+export async function resolve_entry_references(c: Executor, references: readonly IdReference[]) {
+  const requested = [... new Map(references.filter(ref => ref.scheme !== 'att').map(ref => [entryReferenceKey(ref), ref])).values()]
+  if (! requested.length)
+    return new Map<string, EntryTarget>()
+  const [rows] = await c.execute<EntryTarget[]>(`SELECT CAST(e.id AS CHAR) id,e.kind,e.\u0060key\u0060,v.title_lookup title,
+    requested.version requested_version,CAST(v.id AS CHAR) version_id
+    FROM JSON_TABLE(?, '$[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', kind VARCHAR(5) PATH '$.scheme', version INT UNSIGNED PATH '$.version')) requested
+    JOIN content_entries e ON e.id=requested.id AND e.kind=requested.kind
+    JOIN content_versions v ON v.entry_id=e.id AND ${effective_content_version('v')}
+      AND (v.version=requested.version OR (requested.version IS NULL AND v.id=${current_content_version('e.id')}))`, [JSON.stringify(requested)])
+  return new Map(rows.map(row => [entryReferenceKey({ scheme: row.kind, id: row.id, version: row.requested_version ?? undefined }), row]))
+}
+
+export async function resolve_attachment_references(c: Executor, scope: string, ids: readonly string[]) {
+  if (! ids.length)
+    return new Map<string, AttachmentTarget>()
+  const [rows] = await c.execute<AttachmentTarget[]>(`SELECT CAST(a.id AS CHAR) id,a.file_name,a.is_folder,a.is_private,a.mime_type,a.object_key,a.version,
+    a.storage_bucket,a.oss_version_id,a.link_version_seed
+    FROM JSON_TABLE(?, '$[*]' COLUMNS (id BIGINT UNSIGNED PATH '$')) requested
+    JOIN content_attachments a ON a.id=requested.id AND a.entry_id=? AND a.file_name<>''`, [JSON.stringify([... new Set(ids)]), scope])
+  return new Map(rows.map(row => [row.id, row]))
+}
+
+function referenceProblem(source: string, from: number, message: string): never {
+  const lines = source.slice(0, from).split('\n')
+  throw new ApiError(400, `第 ${lines.length} 行第 ${lines.at(- 1)!.length + 1} 列，${message}`)
+}
+
+export function read_id_references(source: string, document: ArchiveDocument, legal = false) {
+  const badRanges = new Set(document.diagnostics
+    .filter(issue => issue.source === 'reference' && ['E41', 'E42', 'E43', 'E44', 'W04', 'W07', 'W08', 'W09'].includes(issue.code ?? ''))
+    .map(issue => `${issue.from}:${issue.to}`))
+  return referenceOccurrences(source, document, true).map((occurrence) => {
+    const ref = parseIdReference(occurrence.destination)
+    if (! ref || badRanges.has(`${occurrence.from}:${occurrence.to}`))
+      referenceProblem(source, occurrence.from, '引用须使用有效的稳定 ID，请刷新编辑器后核对引用')
+    if (legal && ref.scheme === 'legal' && ref.version === undefined)
+      referenceProblem(source, occurrence.from, '协议正文中的协议引用需要固定版号')
+    return { occurrence, ref }
+  })
+}
+
+export async function validate_id_references(c: Executor, scope: string, source: string, document: ArchiveDocument,
+  options: { publishingStory?: boolean, legal?: boolean, privateRead?: boolean, inventory?: readonly RowDataPacket[] } = {}) {
+  const items = read_id_references(source, document, options.legal)
+  const [entries, attachments] = await Promise.all([
+    resolve_entry_references(c, items.map(({ ref }) => ref)),
+    resolve_attachment_references(c, scope, items.flatMap(({ ref }) => ref.scheme === 'att' ? [ref.id] : [])),
+  ])
+  const references = items.map(({ occurrence, ref }) => {
+    const entry = entries.get(entryReferenceKey(ref))
+    const file = ref.scheme === 'att' ? attachments.get(ref.id) : undefined
+    if (ref.scheme === 'att') {
+      const media = occurrence.context === 'cover' || occurrence.context === 'media'
+      if (! file || (file.is_private && (! options.privateRead || options.legal || occurrence.context === 'cover'))
+        || (file.is_folder ? occurrence.tag !== 'file-card' && occurrence.tag !== 'link-card' : ! file.object_key || (media && ! (file.mime_type ?? attachment_mime_type(file.file_name))?.startsWith('image/')))) {
+        referenceProblem(source, occurrence.from, '附件已失效、不可访问或不适用于此位置')
+      }
+    }
+    else if (! entry) {
+      referenceProblem(source, occurrence.from, '引用目标或指定版本已不可用，请核对引用')
+    }
+    return { occurrence, ref, entry, file }
+  })
+  // Publication already snapshots the entire frozen workspace. Index its paths once
+  // so repeated references to the same directory share the same member evidence.
+  const directoryEvidence = new Map<string, readonly RowDataPacket[]>()
+  if (options.inventory) {
+    for (const member of options.inventory) {
+      if (member.is_folder)
+        continue
+      for (let end = member.file_name.lastIndexOf('/'); end > 0; end = member.file_name.lastIndexOf('/', end - 1)) {
+        const path = String(member.file_name.slice(0, end))
+        const group = directoryEvidence.get(path) as RowDataPacket[] | undefined
+        if (group)
+          group.push(member)
+        else
+          directoryEvidence.set(path, [member])
+      }
+    }
+  }
+  const inventoryById = new Map(options.inventory?.map(row => [String(row.id), row]))
+  const signedTargets = options.inventory
+    ? references.map(({ file, entry, ref, occurrence }) => {
+        if (! file)
+          return [entry!.id, ref.version === undefined ? null : entry!.version_id]
+        const members = file.is_folder
+          ? (occurrence.context === 'directory' ? directoryEvidence.get(file.file_name) ?? [] : [])
+          : [inventoryById.get(file.id)!]
+        if (members.some(member => ! member || member.is_private || ! member.object_key || ! member.file_sha256))
+          referenceProblem(source, occurrence.from, '引用目录含有尚未就绪的附件')
+        return [file.id, members.map(member => [member.id, member.file_name, member.object_key, member.oss_version_id, member.version,
+          member.file_sha256, member.file_size, member.original_key, member.display_key, member.fallback_key, member.image_metadata])]
+      })
+    : []
+  return { references, entries, signedTargets }
+}
+
+export type ValidatedIdReferences = Awaited<ReturnType<typeof validate_id_references>>
+
+export async function replace_id_reference_index(c: Executor, versionId: string, { references }: Pick<ValidatedIdReferences, 'references'>) {
+  await c.execute('DELETE FROM content_references WHERE version_id=?', [versionId])
+  for (let from = 0; from < references.length; from += 128) {
+    const batch = references.slice(from, from + 128)
+    await c.execute(`INSERT INTO content_references (version_id,source_from,source_to,scheme,destination,
+      target_entry_id,target_version_id,attachment_id,directory,context,confidential) VALUES ${batch.map(() => '(?,?,?,?,?,?,?,?,?,?,?)').join(',')}`,
+    batch.flatMap(({ occurrence, ref, entry, file }) => [versionId, occurrence.from, occurrence.to, ref.scheme, occurrence.destination,
+      ref.scheme === 'att' ? null : ref.id, ref.version === undefined ? null : entry?.version_id ?? null, ref.scheme === 'att' ? ref.id : null,
+      file?.is_folder && occurrence.context === 'directory' ? file.file_name : null, occurrence.context, occurrence.confidential]))
+  }
+}
+
+interface HistoricalBinding extends RowDataPacket {
+  source_from: number
+  source_to: number
+  scheme: string
+  destination: string
+  target_entry_id: string | null
+  target_version_id: string | null
+  attachment_id: string | null
+  target_key: string | null
+  target_number: number | null
+  target_kind: string | null
+  attachment_entry: string | null
+}
+
+export async function historical_reference_bindings(c: Executor, versionId: string) {
+  const [bindings] = await c.execute<HistoricalBinding[]>(`SELECT r.source_from,r.source_to,r.scheme,r.destination,
+    CAST(r.target_entry_id AS CHAR) target_entry_id,CAST(r.target_version_id AS CHAR) target_version_id,CAST(r.attachment_id AS CHAR) attachment_id,
+    e.kind target_kind,e.\u0060key\u0060 target_key,v.version target_number,CAST(a.entry_id AS CHAR) attachment_entry
+    FROM content_references r LEFT JOIN content_entries e ON e.id=r.target_entry_id
+    LEFT JOIN content_versions v ON v.id=r.target_version_id AND v.entry_id=r.target_entry_id
+    LEFT JOIN content_attachments a ON a.id=r.attachment_id WHERE r.version_id=? ORDER BY r.source_from,r.source_to`, [versionId])
+  return new Map(bindings.map(binding => [`${binding.source_from}:${binding.source_to}`, binding]))
+}
+
+export function verify_historical_reference(occurrence: ReferenceOccurrence, binding: HistoricalBinding | undefined, scope: string): IdReference | null {
+  const ref = parseArchiveReference(occurrence.destination)
+  if (! ref || ! binding || binding.scheme !== ref.scheme || binding.destination !== occurrence.destination)
+    return null
+  const id = ref.scheme === 'att' ? binding.attachment_id : binding.target_entry_id
+  const wrongOwner = ref.scheme === 'att'
+    ? binding.attachment_entry !== null && binding.attachment_entry !== scope
+    : binding.target_kind !== null && binding.target_kind !== ref.scheme
+  const wrongLegalKey = ref.scheme === 'legal' && binding.target_key !== null && binding.target_key !== ref.policyKey
+  const wrongEdition = ref.scheme === 'legal' && ref.version !== undefined && (! binding.target_version_id || (binding.target_number !== null && binding.target_number !== ref.version))
+  if (! id || wrongOwner || wrongLegalKey || wrongEdition)
+    return null
+  return { scheme: ref.scheme, id, suffix: ref.suffix, version: ref.scheme === 'legal' ? ref.version : undefined }
+}
+
+export async function version_source_for_editing(c: Executor, versionId: string, scope: string, source: string, document: ArchiveDocument) {
+  const occurrences = referenceOccurrences(source, document).filter(item => ! parseIdReference(item.destination))
+  if (! occurrences.length)
+    return source
+  const bindings = await historical_reference_bindings(c, versionId)
+  return applyReferenceChanges(source, occurrences.flatMap((occurrence) => {
+    const ref = verify_historical_reference(occurrence, bindings.get(`${occurrence.from}:${occurrence.to}`), scope)
+    // An unprovable legacy reference remains visible but cannot be bound by name.
+    if (! ref)
+      return []
+    return [{ ... occurrence, insert: encodeReferenceReplacement(source, occurrence, formatIdReference(ref)) }]
+  }))
+}

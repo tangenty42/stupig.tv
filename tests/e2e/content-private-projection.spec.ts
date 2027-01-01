@@ -33,11 +33,12 @@ test('blocks publication on an uncertain private boundary and keeps private sour
     expect(payload).toContain(public_tail)
     const body = JSON.parse(payload).result.data as ContentStoryBody
     expect(body).toMatchObject({ has_private: true, private_readable: false })
+    expect(body).not.toHaveProperty('source')
     expect(body).not.toHaveProperty('markdown')
     expect(body.html?.nodes).toContainEqual({ type: 'redacted', placement: 'block' })
 
     const guest_page = await guest.newPage()
-    const document = await guest_page.goto(`/content/${story.id}`)
+    const document = await guest_page.goto(`/story/${story.id}`)
     expect(document!.headers()['cache-control']).toContain('no-store')
     expect(await document!.text()).not.toContain(private_text)
     await ready(guest_page)

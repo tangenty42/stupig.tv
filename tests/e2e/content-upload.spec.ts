@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { create_story, local_storage, login, test } from '../support/e2e-browser'
+import { create_story, expect_reference_path, local_storage, login, test } from '../support/e2e-browser'
 
 test('inserts a renamed pasted attachment and keeps the editor writable until publication', async ({ page }) => {
   await login(page)
@@ -43,7 +43,8 @@ test('inserts a renamed pasted attachment and keeps the editor writable until pu
   const adopted = await adoption_response.json()
   const receipt = (Array.isArray(adopted) ? adopted : [adopted]).find(item => item.result?.data?.attachment)?.result.data
   expect(receipt).toMatchObject({ attachment_id: expect.any(Number), attachment: { file_name: 'e2e-note.txt' } })
-  await expect(editor).toContainText(/<file-card src="att:\/\/e2e-note\.txt"><\/file-card>\s*continued while uploading/)
+  await expect(editor).toContainText(`<file-card src="att-id://${receipt.attachment_id}" />continued while uploading`)
+  await expect_reference_path(editor.locator('.cm-reference-att'), 'att://e2e-note.txt')
   const file_row = page.locator('[data-row-key^="node:"]:visible').getByText('e2e-note.txt', { exact: true })
   await expect(file_row).toBeVisible()
   await expect.poll(async () => {

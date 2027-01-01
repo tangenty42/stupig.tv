@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parse as parse_yaml } from 'yaml'
 import { settings } from '../../server/shared/settings'
 import { interpolate_config, load_aliyun_oss_config, load_config, load_content_migration_options, load_database_config, load_development_tunnel_layer, load_migration_source_config, merge_config_layers, public_config_from } from './loader'
-import { aliyun_oss_config_schema, deployment_config_schema, public_config_defaults } from './schema'
+import { aliyun_oss_config_schema, deployment_config_schema, public_config_defaults, settings_schema } from './schema'
 
 const database_env = { MYSQL_HOST: 'db', MYSQL_PORT: '3306', MYSQL_PASSWORD: 'placeholder', MYSQL_USER: 'stupig_tv', MYSQL_DATABASE: 'stupig_tv' }
 const public_env = {
@@ -29,14 +29,44 @@ const deployment_env = {
   ALIYUN_OSS_ACCESS_KEY_ID: 'aliyun-oss-id',
   ALIYUN_OSS_ACCESS_KEY_SECRET: 'aliyun-oss-secret',
   JWT_SECRET: 'x'.repeat(40),
-  IDENTITY_SECRET: 'i'.repeat(40),
+  ACTION_SUBJECT_SECRET: 'k'.repeat(40), IDENTITY_SECRET: 'i'.repeat(40),
+  THIRDSWORD_KEY_ID: `ts_${'a'.repeat(32)}`,
+  THIRDSWORD_SECRET: 'A'.repeat(43),
+  THIRDSWORD_PROOF_KEY: 'b'.repeat(64),
 }
 
 // Deployment tests select an explicit layer; NODE_ENV=test is not a deployment.
 beforeEach(() => vi.stubEnv('NODE_ENV', 'production'))
 afterEach(() => vi.unstubAllEnvs())
 
+it('keeps the presented and renewed generations available for the same authenticated write', () => {
+  const session = settings_schema.shape.app.shape.auth.shape.session
+  expect(session.safeParse({ ... settings.app.auth.session, maxTokenGenerations: 1 }).success).toBe(false)
+  expect(session.safeParse({ ... settings.app.auth.session, maxTokenGenerations: 2 }).success).toBe(true)
+})
+
 describe('deployment configuration', () => {
+  it('keeps the SDK signing configuration and proof key out of the browser', () => {
+    const config = load_config(deployment_env)
+    expect(config.thirdsword).toBeNull()
+    const thirdsword = {
+      appId: 'site_test',
+      collectOrigin: 'https://collect.example.test',
+      apiOrigin: 'https://api.example.test',
+      keyId: `ts_${'a'.repeat(32)}`,
+      secret: 'A'.repeat(43),
+      proofKey: 'b'.repeat(64),
+    }
+    const schema = deployment_config_schema.shape.thirdsword
+    expect(public_config_from({ ... config, thirdsword: schema.parse(thirdsword) }).thirdsword).toEqual({
+      appId: thirdsword.appId, collectOrigin: thirdsword.collectOrigin,
+    })
+    for (const collectOrigin of ['http://collect.example.test', 'https://collect.example.test/x', 'https://u@collect.example.test']) {
+      expect(schema.safeParse({ ... thirdsword, collectOrigin }).success).toBe(false)
+    }
+    expect(schema.safeParse({ ... thirdsword, proofKey: '' }).success).toBe(false)
+  })
+
   it.each(['development', 'production'])('requires independent server-only device keys in %s', (NODE_ENV) => {
     const env = { ... deployment_env, NODE_ENV, IDENTITY_PREVIOUS_SECRET: 'o'.repeat(40) }
     expect(() => load_config({ ... env, IDENTITY_SECRET: undefined })).toThrow(/IDENTITY_SECRET/)
@@ -139,7 +169,7 @@ describe('deployment configuration', () => {
     const config = load_config(deployment_env)
     expect(config.app.contentImages).toMatchObject({ enabled: true, concurrency: 1 })
     expect(config.app.contentImages.cloud).toMatchObject({ enabled: true, profileVersion: 3, profile: { webpQuality: 100, jpegQuality: 85, lqipQuality: 40 } })
-    expect(config.app.contentImages.cloud.profile.maxPixels).toBe(settings.app.content.image.uploadMaxPixels)
+    expect(config.app.contentImages.cloud.profile.maxPixels).toBe(settings.app.content.attachment.image.uploadMaxPixels)
     expect(public_config_from(config).app).not.toHaveProperty('contentImages')
     const image = config.app.contentImages
     for (const invalid of [{ ... image, heartbeatSeconds: image.leaseSeconds }, { ... image, concurrency: 0 }, { ... image, cloud: { ... image.cloud, profile: { ... image.cloud.profile, webpQuality: 101 } } }])
@@ -390,6 +420,7 @@ describe('deployment configuration', () => {
 
   it('projects only public deployment fields out of the full configuration', () => {
     expect(public_config_from(load_config(deployment_env))).toEqual({
+      thirdsword: null,
       site: { url: 'https://www.stupig.tv', indexable: true },
       oss: { buckets: { public: { publicBaseUrl: 'https://stupig-static.oss.tangenty.cn' } } },
       mqtt: { web: { wsUrl: public_env.MQTT_WEB_URL } },
@@ -475,4 +506,10 @@ describe('deployment configuration', () => {
     expect(public_config_defaults).not.toHaveProperty('db')
     expect(public_config_defaults).not.toHaveProperty('JWT_SECRET')
   })
+})
+
+it('requires an independent server-only action key', () => {
+  expect(() => load_config({ ... deployment_env, ACTION_SUBJECT_SECRET: deployment_env.IDENTITY_SECRET })).toThrow(/actionKeys/)
+  expect(() => load_config({ ... deployment_env, ACTION_SUBJECT_SECRET: undefined })).toThrow(/ACTION_SUBJECT_SECRET/)
+  expect(JSON.stringify(public_config_from(load_config(deployment_env)))).not.toContain(deployment_env.ACTION_SUBJECT_SECRET)
 })
