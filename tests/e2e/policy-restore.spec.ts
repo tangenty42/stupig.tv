@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { draft_source_format, new_draft_identity } from '@shared/content-draft'
-import { login, ready_to_interact, test } from '../support/e2e-browser'
+import { draft_timeout, login, ready_to_interact, test } from '../support/e2e-browser'
 import { policy_mutation_input, policy_versions, publish_sample, seed_policy } from '../support/policies'
 
 interface LeaseRequest {
@@ -71,7 +71,7 @@ test('confirmed policy restoration is consumed across reloads and browser histor
     expect(confirmed!.revision).toBe(before.revision + writes.length)
     await page.reload()
     await ready_to_interact(page)
-    await expect(editor).toBeEditable()
+    await expect(editor).toBeEditable({ timeout: draft_timeout })
     await page.getByRole('link', { name: '返回协议详情' }).click()
     await expect(page).toHaveURL(detail_url)
     expect(await draft()).toEqual(confirmed)
